@@ -2,7 +2,7 @@ import hashlib
 from pathlib import Path
 from uuid import uuid4
 
-from app.domain.document import Document
+from app.domain.document import Document, Status
 from app.domain.errors import DocumentNotFound, EmptyFile, FileTooLarge, UnsupportedFileType
 from app.queueing.job_queue import JobQueue
 from app.storage.document_repository import DocumentRepository
@@ -40,6 +40,10 @@ class DocumentService:
         doc = self._repo.add(new_doc)
         if doc is not new_doc:  # same bytes uploaded before: keep the old document, drop our extra copy
             self._files.delete(new_doc.id)
+            if doc.status == Status.FAILED:  # re-uploading a failed document is the user's way to retry it
+                doc.status, doc.error = Status.QUEUED, None
+                self._repo.update(doc)
+                self._jobs.enqueue(doc.id)
             return doc
         self._jobs.enqueue(doc.id)
         return doc

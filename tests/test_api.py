@@ -84,3 +84,27 @@ def test_pipeline_crash_marks_document_failed(tmp_path):
         doc = wait_until_finished(client, upload(client).json()["document_id"])
     assert doc["status"] == "FAILED"
     assert doc["error"] == "ValueError"
+
+
+def test_huge_upload_is_refused_before_it_is_read(client, tmp_path):
+    res = upload(client, content=b"x" * (3 * 1024 * 1024))  # well past 1 MB limit + form overhead
+    assert res.status_code == 413
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_reuploading_a_failed_document_retries_it(tmp_path):
+    calls = []
+
+    def fails_first_time(doc, content):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError()  # e.g. the LLM was down
+        return {"ok": True}
+
+    with make_client(tmp_path, pipeline=fails_first_time) as client:
+        doc_id = upload(client).json()["document_id"]
+        assert wait_until_finished(client, doc_id)["status"] == "FAILED"
+        assert upload(client).json()["document_id"] == doc_id  # same document, not a new one
+        doc = wait_until_finished(client, doc_id)
+    assert doc["status"] == "DONE"
+    assert doc["error"] is None
