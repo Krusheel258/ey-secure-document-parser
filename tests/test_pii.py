@@ -15,9 +15,10 @@ def entities_in(text):
     return {h.entity_type for h in pii.analyzer().analyze(text, language="en", entities=pii.ENTITIES)}
 
 
-def test_aadhaar_needs_the_checksum():
-    assert "IN_AADHAAR" in entities_in(f"Aadhaar {VALID_AADHAAR}")
-    assert "IN_AADHAAR" not in entities_in(f"Aadhaar {FAILING_AADHAAR}")
+def test_aadhaar_needs_the_checksum_or_its_label():
+    assert "IN_AADHAAR" in entities_in(f"ID {VALID_AADHAAR}")
+    assert "IN_AADHAAR" not in entities_in(f"ID {FAILING_AADHAAR}")  # a bare 12-digit number: checksum decides
+    assert "IN_AADHAAR" in entities_in(f"Aadhaar {FAILING_AADHAAR}")  # labelled: the brief's own fake data still counts
 
 
 def test_indian_mobile_is_a_phone_not_a_uk_nhs_number():
@@ -110,3 +111,20 @@ def test_no_personal_data_is_internal():
     result, originals = tables.process(".csv", b"ifsc,amount\nSBIN0001234,100\n")
     assert result["sensitivity"] == "INTERNAL" and originals == {}
     assert [s["stage"] for s in result["processing_trace"]] == ["parse", "detect_pii", "tokenize", "sensitivity"]
+
+
+def test_labelled_values_catch_what_patterns_and_ner_miss():
+    text = ("Sri Ramesh Kumar, S/o Thiru Venkatesan, Aadhaar No. 4991 1866 5247, residing at 12, MG Road, "
+            "Jayanagar, Bengaluru - 560041, hereinafter called the VENDOR. Survey No. 45/2A.")
+    tokens = pii.Tokens()
+    out, counts = pii.redact_text(text, tokens)
+    for raw in ("Ramesh", "Venkatesan", "4991", "MG Road", "45/2A"):
+        assert raw not in out
+    assert "XXXX XXXX XXXX" in out  # an invalid-checksum Aadhaar is still an Aadhaar: masked, never vaulted
+    assert "4991 1866 5247" not in tokens.originals.values()
+    assert "560041" in out  # pincode kept (D24)
+
+
+def test_labelled_rules_leave_plain_numbers_alone():
+    out, counts = pii.redact_text("Units consumed 245 in period 2026-10-01 to 2026-10-31. Total Rs. 1,234.", pii.Tokens())
+    assert not counts

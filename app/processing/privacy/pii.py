@@ -1,12 +1,13 @@
 """PII detection + masking, shared by every document type.
 Detection = Presidio recognizers (regex + checksum + context) and spaCy NER for names/places.
-Masking = one policy (mask_value): PII → <TYPE_n> token, Aadhaar → all digits X, IFSC/pincode kept."""
+Masking = one policy (mask_value): PII → <TYPE_n> token, Aadhaar → all digits X, IFSC/pincode kept.
+Context rules (LabelledValue) add Aadhaar-by-label, ADDRESS, honorific names and survey numbers."""
 
 import re
 from collections import Counter
 from functools import cache
 
-from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
+from presidio_analyzer import AnalyzerEngine, EntityRecognizer, Pattern, PatternRecognizer, RecognizerResult
 from presidio_analyzer.predefined_recognizers import InAadhaarRecognizer, InPanRecognizer
 from presidio_anonymizer import AnonymizerEngine, OperatorConfig
 
@@ -46,7 +47,8 @@ KEEP = {"IFSC", "IN_PINCODE"}
 AADHAAR_DIGITS = 12
 
 # Only these are asked of Presidio: its US/UK recognizers otherwise report an Indian mobile as a UK NHS number.
-ENTITIES = ["PERSON", "LOCATION", "EMAIL_ADDRESS", "IN_AADHAAR", "IN_PAN", "PHONE_NUMBER", "IFSC"]
+ENTITIES = ["PERSON", "LOCATION", "EMAIL_ADDRESS", "IN_AADHAAR", "IN_PAN", "PHONE_NUMBER", "IFSC", "ADDRESS",
+            "SURVEY_NUMBER"]
 
 # Column header words → entity. Used after the data: to name an ID column, or when the data found nothing.
 HEADER_HINTS = {
@@ -67,6 +69,38 @@ VOTE_SAMPLE = 50  # values checked per column
 VOTE_SHARE = 0.5  # share of sampled values that must agree for the whole column to count as PII
 
 
+class LabelledValue(EntityRecognizer):
+    """Context rule: a value right after its label ("Aadhaar No. 2345 …", "residing at …", "Thiru Ramesh").
+    Only the value is reported, so the label word stays readable. Catches what patterns and NER miss:
+    invalid-checksum Aadhaars (the brief's own fake data), street addresses, names after Indian honorifics."""
+
+    def __init__(self, entity: str, label: str, value: str, score: float):
+        super().__init__(supported_entities=[entity], name=f"labelled_{entity.lower()}")
+        self.rx = re.compile(rf"(?:{label})\s*[:.\-]?\s*(?:no\.?|number)?\s*[:.\-]?\s*({value})", re.IGNORECASE)
+        self.score = score
+
+    def load(self) -> None:  # nothing to load
+        pass
+
+    def analyze(self, text, entities, nlp_artifacts=None):
+        out = []
+        for m in self.rx.finditer(text):
+            value = m.group(1).rstrip(" ,-")  # trailing separators before a pincode stay readable
+            if value and not value.startswith("<"):  # "<LOCATION_1>" is our own token, already hidden
+                out.append(RecognizerResult(self.supported_entities[0], m.start(1), m.start(1) + len(value), self.score))
+        return out
+
+
+# label regex, value regex, score: higher than Presidio's guesses so the labelled reading wins an overlap
+LABELLED = [
+    ("IN_AADHAAR", r"\b(?:aadhaa?r|uid)\b", r"\d{4}[ -]?\d{4}[ -]?\d{4}\b", 0.95),  # whatever its checksum
+    ("ADDRESS", r"\b(?:residing at|resident of|r/o|address)", r"[^\n;]{3,120}?(?=,?\s*-?\s*\b\d{6}\b|\n|;|$|,?\s*hereinafter)", 0.85),
+    ("PERSON", r"\b(?:thiru|tmt|selvi|sri|smt|shri|kumari|s/o|d/o|w/o|c/o)\.?",
+     r"(?-i:[A-Z][a-zA-Z.]*(?:\s+[A-Z][a-zA-Z.]*){0,3})", 0.85),
+    ("SURVEY_NUMBER", r"\b(?:survey|s\.\s?no|sy)", r"\d+(?:[/-]\d+[A-Z]?)*\b", 0.85),
+]
+
+
 @cache
 def analyzer() -> AnalyzerEngine:
     """Built once per process: loading spaCy en_core_web_lg takes seconds and ~600 MB (D22)."""
@@ -75,6 +109,8 @@ def analyzer() -> AnalyzerEngine:
     engine.registry.add_recognizer(InPanRecognizer())  # off by default
     engine.registry.add_recognizer(PatternRecognizer(
         supported_entity="IFSC", patterns=[Pattern("ifsc", r"\b[A-Z]{4}0[A-Z0-9]{6}\b", 0.6)]))
+    for entity, label, value, score in LABELLED:
+        engine.registry.add_recognizer(LabelledValue(entity, label, value, score))
     return engine
 
 
