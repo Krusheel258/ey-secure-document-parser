@@ -1,17 +1,31 @@
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.worker import Worker
 
 
 @pytest.fixture
 def client():
-    return TestClient(create_app(Settings(max_upload_mb=1)))
+    with TestClient(create_app(Settings(max_upload_mb=1))) as c:  # "with" runs startup/shutdown, so the worker runs
+        yield c
 
 
 def upload(client, name="bill.pdf", content=b"%PDF-1.7 hello"):
     return client.post("/documents", files={"file": (name, content)})
+
+
+def wait_until_finished(client, doc_id, timeout=5):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        doc = client.get(f"/documents/{doc_id}").json()
+        if doc["status"] in ("DONE", "FAILED"):
+            return doc
+        time.sleep(0.05)
+    raise AssertionError(f"still {doc['status']} after {timeout}s")
 
 
 def test_health(client):
@@ -23,9 +37,9 @@ def test_upload_then_get(client):
     assert res.status_code == 202
     doc_id = res.json()["document_id"]
 
-    doc = client.get(f"/documents/{doc_id}").json()
-    assert doc["status"] == "QUEUED"
-    assert doc["file_type"] == ".pdf"
+    doc = wait_until_finished(client, doc_id)
+    assert doc["status"] == "DONE"
+    assert doc["result"]["file_type"] == ".pdf"
     assert "bill" not in str(doc)  # filename is never echoed back
 
 
@@ -52,3 +66,15 @@ def test_rejects_empty(client):
 
 def test_unknown_id_is_404(client):
     assert client.get("/documents/nope").status_code == 404
+
+
+def test_pipeline_crash_marks_document_failed():
+    def broken_pipeline(doc):
+        raise ValueError("Ramesh Kumar, Aadhaar 1234")  # text that must not leak into the error
+
+    app = create_app()
+    app.state.worker = Worker(app.state.documents, broken_pipeline)
+    with TestClient(app) as client:
+        doc = wait_until_finished(client, upload(client).json()["document_id"])
+    assert doc["status"] == "FAILED"
+    assert doc["error"] == "ValueError"

@@ -41,9 +41,10 @@ async def upload(file: UploadFile, request: Request) -> UploadResponse:
     if not content:
         raise HTTPException(400, "File is empty")
 
-    doc = request.app.state.documents.add(
-        Document(id=str(uuid4()), file_type=file_type, sha256=hashlib.sha256(content).hexdigest(), content=content)
-    )
+    new_doc = Document(id=str(uuid4()), file_type=file_type, sha256=hashlib.sha256(content).hexdigest(), content=content)
+    doc = request.app.state.documents.add(new_doc)
+    if doc is new_doc:  # a repeat upload returns the existing doc, which is already queued or processed
+        request.app.state.worker.submit(doc.id)
     return UploadResponse(document_id=doc.id, status=doc.status)
 
 

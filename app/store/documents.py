@@ -27,6 +27,7 @@ class Document:
 class DocumentRepo(Protocol):
     def add(self, doc: Document) -> Document: ...
     def get(self, doc_id: str) -> Document | None: ...
+    def update(self, doc: Document) -> None: ...
 
 
 class InMemoryDocumentRepo:
@@ -48,3 +49,7 @@ class InMemoryDocumentRepo:
 
     def get(self, doc_id: str) -> Document | None:
         return self._by_id.get(doc_id)
+
+    def update(self, doc: Document) -> None:
+        with self._lock:
+            self._by_id[doc.id] = doc
