@@ -1,18 +1,20 @@
 from app.processing.stages import eb_bill, pdf_text
-from synthetic.eb_bills import BESCOM_BILL, bescom_pdf, tangedco_pdf
+from synthetic.eb_bills import BESCOM_BILL, bescom_pdf, msedcl_pdf, tangedco_pdf
 
 
 def run(pdf: bytes):
     return eb_bill.process(pdf_text.extract(pdf))
 
 
-def test_two_boards_two_layouts_same_fields():
-    for pdf, board, total in ((bescom_pdf(), "BESCOM", "2153.84"), (tangedco_pdf(), "TANGEDCO", "1455.50")):
+def test_three_boards_three_layouts_same_fields():
+    boards = ((bescom_pdf(), "BESCOM", "2153.84"), (tangedco_pdf(), "TANGEDCO", "1455.50"),
+              (msedcl_pdf(), "MSEDCL", "1800.90"))  # MSEDCL = one YAML file, no code
+    for pdf, board, total in boards:
         result, originals = run(pdf)
         fields = result["fields"]
         assert fields["board_name"] == board and fields["total_amount"] == total
         assert None not in fields.values() and result["validation_errors"] == [] and result["warnings"] == []
-        assert fields["consumer_name"] == "<PERSON_1>" and originals["<PERSON_1>"] in ("Priya Sharma", "Anil Kumar")
+        assert fields["consumer_name"] == "<PERSON_1>" and originals["<PERSON_1>"] in ("Priya Sharma", "Anil Kumar", "Sneha Patil")
 
 
 def test_tangedco_period_and_dates_use_its_own_format():

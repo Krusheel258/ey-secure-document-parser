@@ -1,0 +1,21 @@
+# MSEDCL / Mahavitaran (Maharashtra). Added with this file only: no code change (REQUIREMENTS §4.3).
+# Labels are a best guess for synthetic bills; confirm against a public sample bill before relying on them.
+board: MSEDCL
+state: Maharashtra
+match_any: ["MSEDCL", "Maharashtra State Electricity Distribution", "Mahavitaran"]
+date_formats: ["%d-%b-%Y", "%d-%m-%Y"]
+labels:
+  consumer_number: ["Consumer No", "Consumer No."]
+  consumer_name: ["Consumer Name", "Name"]
+  service_address: ["Address"]
+  tariff_category: ["Tariff Category", "Tariff"]
+  bill_date: ["Bill Date"]
+  billing_period: ["Billing Period", "Bill Period"]
+  due_date: ["Due Date"]
+  previous_reading: ["Previous Reading"]
+  current_reading: ["Current Reading"]
+  units_consumed: ["Units Consumed", "Consumption"]
+  fixed_charges: ["Fixed Charges", "Fixed/Demand Charges"]
+  energy_charges: ["Energy Charges"]
+  taxes: ["Electricity Duty", "Tax"]
+  total_amount: ["Net Bill Amount", "Bill Amount"]

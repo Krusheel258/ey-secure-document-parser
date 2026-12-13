@@ -21,6 +21,13 @@ TANGEDCO_BILL = {
     "fixed": "120.00", "energy": "1335.50", "tax": "0.00", "total": "1455.50",
 }
 
+MSEDCL_BILL = {
+    "name": "Sneha Patil", "address": "Flat 7, Shanti Niwas, Kothrud, Pune 411038",
+    "consumer_no": "170012345678", "tariff": "LT-I Res 1-Phase", "bill_date": "18-Nov-2026", "due_date": "08-Dec-2026",
+    "period": ("17-Oct-2026", "16-Nov-2026"), "previous": 8120, "current": 8305,
+    "fixed": "128.00", "energy": "1424.50", "tax": "248.40", "total": "1800.90",
+}
+
 
 def _pdf(lines: list[tuple[float, float, str]]) -> bytes:
     doc = pymupdf.open()
@@ -79,7 +86,29 @@ def tangedco_pdf(b: dict = TANGEDCO_BILL) -> bytes:
     return _pdf(lines)
 
 
-GENERATORS = {"bescom_bill.pdf": bescom_pdf, "tangedco_bill.pdf": tangedco_pdf}
+def msedcl_pdf(b: dict = MSEDCL_BILL) -> bytes:
+    """MSEDCL style: 'Label : value', dd-Mon-yyyy dates, 'To' in the period."""
+    rows = [
+        "Maharashtra State Electricity Distribution Co. Ltd. (MSEDCL)",
+        f"Consumer No : {b['consumer_no']}",
+        f"Consumer Name : {b['name']}",
+        f"Address : {b['address']}",
+        f"Tariff Category : {b['tariff']}",
+        f"Bill Date : {b['bill_date']}",
+        f"Billing Period : {b['period'][0]} To {b['period'][1]}",
+        f"Due Date : {b['due_date']}",
+        f"Current Reading : {b['current']}",
+        f"Previous Reading : {b['previous']}",
+        f"Units Consumed : {b['current'] - b['previous']}",
+        f"Fixed Charges : {b['fixed']}",
+        f"Energy Charges : {b['energy']}",
+        f"Electricity Duty : {b['tax']}",
+        f"Net Bill Amount : {b['total']}",
+    ]
+    return _pdf([(50, 60 + 20 * i, row) for i, row in enumerate(rows)])
+
+
+GENERATORS = {"bescom_bill.pdf": bescom_pdf, "tangedco_bill.pdf": tangedco_pdf, "msedcl_bill.pdf": msedcl_pdf}
 
 if __name__ == "__main__":
     out = Path(__file__).parent / "out"
