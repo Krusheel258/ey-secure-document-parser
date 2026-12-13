@@ -244,6 +244,10 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     """Fields of an electricity bill, PII fields already tokenized. Returns (result part, trace steps).
     The pipeline redacts the full text afterwards, reusing these tokens."""
     template = match_template(text)
+    if template is None:  # a bill by its content, from a board we haven't configured
+        return {"fields": None, "validation_errors": [],
+                "warnings": ["electricity bill from an unconfigured board: add boards/<board>.yaml"],
+                "redaction_counts": {}}, [{"stage": "extract_fields", "found": 0, "reason": "no board template"}]
     values, warnings = extract_fields(text, template)
     trace = [{"stage": "extract_fields", "method": "value first (Presidio recognizers) + label context",
               "llm_used": False, "found": sum(v is not None for k, v in values.items() if k != "other_charges"),

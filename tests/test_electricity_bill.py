@@ -1,4 +1,6 @@
 from app.processing import pipeline
+from app.processing.extraction.electricity_bill import extractor
+from app.processing.privacy import pii
 from app.processing.reading import reader
 from synthetic.eb_bills import BESCOM_BILL, TSSPDCL_BILL, bescom_pdf, msedcl_pdf, tangedco_pdf, tsspdcl_pdf
 
@@ -58,15 +60,19 @@ def test_units_mismatch_is_flagged():
 
 def test_empty_label_does_not_steal_the_next_value():
     text = "BESCOM\nFixed Charges:\nEnergy Charges: Rs. 1756.00\nNet Amount Payable: Rs. 1756.00"
-    fields = pipeline.process_text([text])[0]["fields"]
+    fields = extract(text)["fields"]
     assert fields["fixed_charges"] is None and fields["energy_charges"] == "1756.00"
 
 
 def test_value_printed_below_its_label_is_found():
-    fields = pipeline.process_text(["BESCOM\nFixed Charges:\nRs. 220.00"])[0]["fields"]
+    fields = extract("BESCOM\nFixed Charges:\nRs. 220.00")["fields"]
     assert fields["fixed_charges"] == "220.00"
 
 
 def test_warnings_never_quote_document_text():
-    result, _ = pipeline.process_text(["BESCOM\nDue Date:\nPriya Sharma\nName: Priya Sharma"])
+    result = extract("BESCOM\nDue Date:\nPriya Sharma\nName: Priya Sharma")
     assert "Priya" not in str(result["warnings"]) and "due_date: not found" in result["warnings"]
+
+
+def extract(text):  # field-extraction tests on snippets: skip the classifier (it needs a whole bill's words)
+    return extractor.extract(text, pii.Tokens())[0]

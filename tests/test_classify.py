@@ -62,13 +62,14 @@ def test_unknown_or_empty_never_goes_to_an_external_llm():
 
 
 def test_eb_bill_still_routes_to_its_extractor():
-    result = run("BESCOM\nBill Date: 01-02-2025\nNet Amount Payable: Rs. 500.00")
+    result = run("BESCOM\nBill Date: 01-02-2025\nUnits Consumed: 120 kWh\nNet Amount Payable: Rs. 500.00")
     assert result["document_type"] == "EB_BILL" and "fields" in result
 
 
 def test_deed_mentioning_bescom_is_a_deed_and_gazette_name_change_is_private():
     # review 12-14: Karnataka deeds name the BESCOM connection; gazette Part IV names private citizens
-    deed = "SALE DEED\nSri Ramesh Gowda, the Vendor, sells with BESCOM electricity connection RR No. 1234."
+    deed = ("SALE DEED\nSri Ramesh Gowda, the Vendor, sells to Smt Kavya Rao, the Purchaser, for a sale consideration of "
+            "Rs. 60,00,000, with BESCOM electricity connection RR No. 1234 and meter no. 55. Stamp duty paid.")
     assert run(deed)["document_type"] == "SALE_DEED"
     name_change = ("THE GAZETTE OF INDIA\nPART IV\nCHANGE OF NAME\nI, Ramesh Kumar, S/o Suresh Kumar, residing at "
                    "12 MG Road, Bengaluru, have changed my name to Ramesh K. Gowda.")

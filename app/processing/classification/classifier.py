@@ -9,7 +9,7 @@ import yaml
 from app.processing.extraction.electricity_bill import extractor as electricity_bill
 
 CONFIG = Path(__file__).parent / "rules.yaml"
-TITLE_LINES = 5
+TITLE_LINES = 5  # the heading: first non-empty lines (stamp-paper lines can come before "SALE DEED")
 
 
 @cache
@@ -27,21 +27,26 @@ def _found(keywords: list[str], text: str) -> set[str]:
 
 
 def classify(text: str) -> tuple[str, str]:
-    """(document_type, the rule that decided it)."""
+    """(document_type, why). Phase by phase, see rules.yaml: content confirms → heading agrees → tie = UNKNOWN."""
     if not text.strip():
         return "UNKNOWN", "no text found, even with OCR"
-    title = "\n".join([line for line in text.splitlines() if line.strip()][:TITLE_LINES])
-    # the title decides first: a title-verification notice also says "sale deed" and "purchaser" in its body,
-    # and a Karnataka deed says "BESCOM electricity connection"; only title phrases count there, else a
-    # one-word heading ("Vendor") would decide
-    first = min(((m.start(), name, t) for name, spec in types().items() for t in spec["titles"]
-                 if (m := _at(t, title))), default=None)
-    if first:  # earliest title phrase wins: a stamp-paper line may come before "SALE DEED"
-        return first[1], f"title says {first[2]!r}"
-    if template := electricity_bill.match_template(text):
-        return "EB_BILL", f"board name found ({template['board']})"
+    heading = "\n".join([line for line in text.splitlines() if line.strip()][:TITLE_LINES])
+    boards = [name for t in electricity_bill.templates() for name in t["match_any"]]
+    confirmed = {}  # type → (its own words found, heading phrases found)
     for name, spec in types().items():
-        if len(hits := _found(spec["keywords"], text)) >= spec["min_hits"]:
-            return name, f"{len(hits)} keywords (needs {spec['min_hits']})"
-    return "UNKNOWN", "no type matched"
-
+        content = _found(spec["keywords"], text)  # phase 1: the whole text must carry the type's own words
+        if len(content) >= spec["min_hits"]:
+            titles = spec["titles"] + (boards if name == "EB_BILL" else [])
+            confirmed[name] = (content, _found(titles, heading))
+    if not confirmed:
+        return "UNKNOWN", "no type has enough of its own words"
+    with_heading = {n: c for n, c in confirmed.items() if c[1]}  # phase 2: heading agrees
+    if len(with_heading) > 1:  # a short notice can say "sale deed" on line 2: the earliest heading is the title
+        first = min(with_heading, key=lambda n: min(_at(h, heading).start() for h in with_heading[n][1]))
+        with_heading = {first: with_heading[first]}
+    pool = with_heading or confirmed
+    if len(pool) > 1:  # phase 3
+        return "UNKNOWN", f"tie between {sorted(pool)}: both confirmed by content"
+    name, (content, heading_hits) = next(iter(pool.items()))
+    why = f"{len(content)} of its words"
+    return name, why + (f" + heading {sorted(heading_hits)[0]!r}" if heading_hits else ", no heading")
