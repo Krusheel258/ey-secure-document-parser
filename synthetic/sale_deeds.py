@@ -2,7 +2,10 @@
 flavours, 3 pages each, structure from take-home/ey-sale-deed-research.md (e-stamp → parties → consideration →
 schedule + boundaries → witnesses → SRO endorsement). Karnataka has two sellers (multi-party).
 Run `uv run python -m synthetic.sale_deeds` to write the PDFs into synthetic/samples/."""
+import io
+import zipfile
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import pymupdf
 
@@ -94,7 +97,20 @@ def deed_pdf(d: dict = TN_DEED) -> bytes:
     return doc.tobytes()
 
 
+def deed_docx(d: dict = TN_DEED) -> bytes:
+    """The same deed as a Word file: a zip with word/document.xml, one <w:p> per line (enough for any reader)."""
+    paras = "".join(f'<w:p><w:r><w:t xml:space="preserve">{escape(line)}</w:t></w:r></w:p>'
+                    for page in deed_pages(d) for line in page.split("\n"))
+    xml = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w='
+           '"http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + paras + '</w:body></w:document>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml", xml)
+    return buf.getvalue()
+
+
 GENERATORS = {"tn_sale_deed.pdf": lambda: deed_pdf(TN_DEED), "ka_sale_deed.pdf": lambda: deed_pdf(KA_DEED),
+              "ka_sale_deed.docx": lambda: deed_docx(KA_DEED),
               "tn_sale_deed_scanned.pdf": lambda: scanned(deed_pdf(TN_DEED), skew=1.0, specks=60)}
 
 if __name__ == "__main__":

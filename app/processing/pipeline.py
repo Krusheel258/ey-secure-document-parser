@@ -32,7 +32,7 @@ def run_pipeline(doc: Document, content: bytes) -> tuple[dict, dict[str, str], b
     if doc.file_type in tables.STRUCTURED_TYPES:
         # shortcut: no redacted CSV/XLSX file; the masked tables in the result are the redacted copy
         return *tables.process(doc.file_type, content), None
-    if doc.file_type == ".pdf" or doc.file_type in reader.IMAGE_TYPES:
+    if doc.file_type in (".pdf", ".docx") or doc.file_type in reader.IMAGE_TYPES:
         pdf = reader.to_pdf(content, doc.file_type)
         pages, method = reader.read(pdf)                                         # 1. read text
         tokens = pii.Tokens()
@@ -40,7 +40,7 @@ def run_pipeline(doc: Document, content: bytes) -> tuple[dict, dict[str, str], b
         redacted, step = document_redaction.redact(pdf, pages, tokens.hidden)    # 6. redact the file itself
         result["processing_trace"].append(step)
         return result, originals, redacted
-    return {"file_type": doc.file_type, "size_bytes": len(content)}, {}, None  # DOCX: loop 4
+    raise ValueError(f"no reader for {doc.file_type}")  # the API's allow-list makes this unreachable
 
 
 # §4.6 source names. A rule reading a text layer is exact; the same rule on OCR text can misread characters.

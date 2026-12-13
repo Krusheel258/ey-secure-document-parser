@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 import pymupdf
 
+from app.processing.reading import docx
 from app.processing.reading.layout import A4_WIDTH_PT, layout
 from app.processing.reading.ocr import ocr_words
 
@@ -32,6 +33,8 @@ def to_pdf(content: bytes, file_type: str) -> bytes:
     (GPS, device) never reaches the redacted copy.
     A rotated PDF page (/Rotate) is turned upright first: words and redaction boxes use unrotated coordinates,
     pixels use rotated ones, and mixing them would put boxes in the wrong place."""
+    if file_type == ".docx":
+        return docx.to_pdf(content)
     if file_type in IMAGE_TYPES:
         with pymupdf.open(stream=content, filetype=file_type.lstrip(".")) as img:
             return img.convert_to_pdf()
