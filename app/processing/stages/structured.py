@@ -17,17 +17,20 @@ def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
         return {"csv": pd.read_csv(io.BytesIO(content), dtype=str, keep_default_na=False)}
     if file_type == ".xlsx":
         return pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=str, keep_default_na=False)
-    data = json.loads(content)
+    data = json.loads(content, parse_int=str, parse_float=str)  # else a missing field turns 9876543210 into "9876543210.0"
     # shortcut: nested objects flatten to "address.city" columns; lists stay one text cell and get the cell scan
     return {"json": pd.json_normalize(data if isinstance(data, list) else [data]).fillna("").astype(str)}
 
 
 def mask_table(df: pd.DataFrame, counts: Counter) -> list[dict]:
-    """Column vote first (mask the whole column, catching cells NER missed), then a cell scan for free text."""
+    """Cheapest check first: header → long numbers → value vote (model) → cell scan (model on every cell).
+    The first three mask the whole column, catching cells the model missed."""
     schema = []
     for col in df.columns:
         values = df[col].tolist()
         entity, detected_by = pii.entity_from_header(str(col)), "header"
+        if entity is None:
+            entity, detected_by = pii.entity_from_numbers(values), "numbers"
         if entity is None:
             entity, detected_by = pii.entity_from_values(values), "values"
         if entity:

@@ -29,6 +29,7 @@ POLICY: dict[str, Callable[[str], str]] = {
     "IN_PAN": _last4,
     "PHONE_NUMBER": _last4,
     "ACCOUNT_NUMBER": _last4,  # bank account / electricity consumer no.: found by column header only
+    "ID_NUMBER": _last4,  # a column of long numbers with no telling header: phone, Aadhaar, account… all keep last 4
     # counted, not masked: an IFSC names a bank branch and a pincode an area of thousands of people;
     # neither identifies a person on its own (DPDP Act s.2(t)), see docs/ASSUMPTIONS.md
     "IFSC": lambda v: v,
@@ -51,6 +52,7 @@ HEADER_HINTS = {
 }
 NOT_A_PERSON = {"bank", "branch", "company", "product", "file", "scheme", "board"}
 
+ID_DIGITS = 8  # phone 10, Aadhaar 12, account 9-18; amounts, units and pincodes (6) are shorter
 VOTE_SAMPLE = 50  # values checked per column
 VOTE_SHARE = 0.5  # share of sampled values that must agree for the whole column to count as PII
 
@@ -76,14 +78,25 @@ _OPERATORS = {e: OperatorConfig("custom", {"lambda": fn}) for e, fn in POLICY.it
 
 def entity_from_header(header: str) -> str | None:
     words = set(re.split(r"[^a-z]+", header.lower()))
-    if "name" in words:  # "account_holder_name" is a person, "bank_name" is not
+    if words & {"name", "person"}:  # "account_holder_name" is a person, "bank_name" is not
         return None if words & NOT_A_PERSON else "PERSON"
     return next((HEADER_HINTS[w] for w in words if w in HEADER_HINTS), None)
 
 
+def _sample(values: list[str]) -> list[str]:
+    return [v for v in values if v.strip()][:VOTE_SAMPLE]
+
+
+def entity_from_numbers(values: list[str]) -> str | None:
+    """Cheap check, no model: most values are long digit strings → an ID column (phone, Aadhaar, account no.)."""
+    sample = _sample(values)
+    ids = sum(1 for v in sample if (d := re.sub(r"[\s+-]", "", v)).isdigit() and len(d) >= ID_DIGITS)
+    return "ID_NUMBER" if sample and ids >= VOTE_SHARE * len(sample) else None
+
+
 def entity_from_values(values: list[str]) -> str | None:
-    """Column vote: the top entity of each sampled value; the column is that entity if enough values agree."""
-    sample = [v for v in values if v.strip()][:VOTE_SAMPLE]
+    """Column vote with the model: the top entity of each sampled value; the column is that entity if enough agree."""
+    sample = _sample(values)
     votes = Counter()
     for v in sample:
         # a value votes only if the match is (almost) all of it: "call Ramesh on …" is free text, not a name column
