@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
-from synthetic.eb_bills import bescom_pdf
+from synthetic.eb_bills import bescom_pdf, photo_png
 
 BILL = bescom_pdf()
 
@@ -152,3 +152,9 @@ def test_rehydrate_after_shredding_is_410(client):
     client.app.state.worker._vault.delete(doc_id)
     res = client.get(f"/documents/{doc_id}?rehydrate=true", headers={"X-API-Key": "k-rehydrate"})
     assert res.status_code == 410
+
+
+def test_image_upload_is_ocrd(client):
+    doc = wait_until_finished(client, upload(client, name="bill.png", content=photo_png(BILL)).json()["document_id"])
+    assert doc["status"] == "DONE" and doc["result"]["document_type"] == "EB_BILL"
+    assert doc["result"]["processing_trace"][0]["method"] == "ocr"

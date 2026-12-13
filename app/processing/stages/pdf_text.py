@@ -1,19 +1,62 @@
-"""Digital PDF → text, page by page (PyMuPDF, D10). Scanned pages have no text layer: OCR comes in loop 3.
+"""PDF or image → text, page by page (PyMuPDF, D10). A page with a text layer is read directly (fast, exact);
+a page without one (a scan, a photo) is OCR'd with Tesseract through PyMuPDF, which returns words with positions,
+so everything after this step is the same for digital and scanned documents.
 
 The text keeps each word's horizontal position: a word printed at x points starts at text column x / CHAR_PT.
 So in a grid ("BILL DATE" over "05-12-2026") a label and the value under it share columns, which is how the
 EB-bill stage tells which label a value belongs to."""
 
+import numpy as np
 import pymupdf
 
 CHAR_PT = 4.0  # page points per text column
 SAME_LINE_PT = 3.0  # words whose baselines differ by less than this are on one line
-WORD_GAP_PT = 6.0  # a smaller gap is the space inside a phrase ("Fixed Charges"), a bigger one is a column gap
+WORD_GAP_PT = 10.0  # a smaller gap is the space inside a phrase ("Fixed Charges"; OCR spaces words loosely), a bigger one is a column gap
+MIN_TEXT_CHARS = 20  # less text than this on a page = a scan (a QR code or page number alone isn't a text layer)
+OCR_DPI = 300  # Tesseract's sweet spot for printed text; lower loses small digits
+IMAGE_TYPES = {".png", ".jpg", ".jpeg"}
+SKEW_ANGLES = [a / 4 for a in range(-12, 13)]  # -3° … +3° in quarter degrees: phone and flatbed scans
+PROFILE_DPI = 40  # small render, enough to see text rows
 
 
-def extract(content: bytes) -> list[str]:
+def extract(content: bytes, file_type: str = ".pdf") -> tuple[list[str], str]:
+    """Returns (text per page, method: "pdf_text_layer", "ocr" or "mixed")."""
+    if file_type in IMAGE_TYPES:  # an image becomes a one-page PDF, so it takes the same path as a scanned PDF
+        with pymupdf.open(stream=content, filetype=file_type.lstrip(".")) as img:
+            content = img.convert_to_pdf()
+    pages, methods = [], set()
     with pymupdf.open(stream=content, filetype="pdf") as doc:
-        return [layout(page.get_text("words")) for page in doc]
+        for page in doc:
+            words = page.get_text("words")
+            if sum(len(w[4]) for w in words) < MIN_TEXT_CHARS:
+                words = ocr_words(page)
+                methods.add("ocr")
+            else:
+                methods.add("pdf_text_layer")
+            pages.append(layout(words))
+    return pages, methods.pop() if len(methods) == 1 else "mixed"
+
+
+def ocr_words(page: pymupdf.Page) -> list[tuple]:
+    """Straighten the page, then OCR it. Words come back with positions, like a text layer."""
+    angle = max(SKEW_ANGLES, key=lambda a: _row_sharpness(page, a))
+    with pymupdf.open() as fixed:
+        upright = fixed.new_page(width=page.rect.width, height=page.rect.height)
+        upright.show_pdf_page(upright.rect, page.parent, page.number, rotate=angle)
+        # shortcut: English only; regional bills need Tesseract's tam/kan/mar packs and a language guess
+        words = upright.get_text("words", textpage=upright.get_textpage_ocr(dpi=OCR_DPI, full=True, language="eng"))
+    return [w for w in words if any(c.isalnum() for c in w[4])]  # dust and specks come back as "°", ":", "." alone
+
+
+def _row_sharpness(page: pymupdf.Page, angle: float) -> float:
+    """Projection profile: count the dark pixels in each pixel row. When text lines are level, rows are either
+    full of ink or empty, so the counts vary most; tilted lines smear ink across rows. Highest variance = level."""
+    with pymupdf.open() as tmp:
+        view = tmp.new_page(width=page.rect.width, height=page.rect.height)
+        view.show_pdf_page(view.rect, page.parent, page.number, rotate=angle)
+        pix = view.get_pixmap(dpi=PROFILE_DPI, colorspace=pymupdf.csGRAY)
+    rows = 255 - np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, :pix.width]
+    return float(rows.sum(axis=1, dtype=np.int64).var())
 
 
 def layout(words: list[tuple]) -> str:

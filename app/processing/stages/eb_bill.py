@@ -49,9 +49,10 @@ FIELD_TYPES = {
     "billing_period": "DATE_VALUE", "previous_reading": "COUNT", "current_reading": "COUNT", "units_consumed": "COUNT",
     "fixed_charges": "AMOUNT", "energy_charges": "AMOUNT", "taxes": "AMOUNT", "total_amount": "AMOUNT",
 }
+LOOK_UP_LINES = 3  # how far up a column label may sit above its value
 SAME_LINE, LINE_ABOVE = 1.0, 0.5  # label right before the value beats a label above it in the same column
 BOUNDARY_TYPES = {"AMOUNT", "DATE_VALUE", "COUNT", "SERVICE_NUMBER"}  # a same-line label is searched after these
-PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–)\s*$", re.I)  # "15-10-2026 to 14-11-2026"
+PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–|—)?\s*$", re.I)  # "15-10-2026 to 14-11-2026"; OCR may drop the dash
 # A leftover amount whose label has one of these words is a charge line: surcharges, FAC, rebates, arrears…
 CHARGE_WORDS = re.compile(r"charge|duty|adjustment|\bfac\b|rebate|discount|cess|rent|wheeling|arrear|outstanding|"
                           r"interest|subsidy", re.I)
@@ -135,9 +136,12 @@ def _label_score(labels: list[str], value: dict, lines: list[str]) -> float:
     pattern = re.compile("|".join(rf"(?<!\w){re.escape(lab)}(?!\w)" for lab in labels), re.I)
     if pattern.search(value["before"]):
         return SAME_LINE
-    above = lines[value["line"] - 1] if value["line"] > 0 else ""
     left, right = value["col"], value["col"] + len(value["text"])
-    return LINE_ABOVE if any(m.start() < right and left < m.end() for m in pattern.finditer(above)) else 0.0
+    # the nearest line above with text in these columns: other columns' rows (a name, an address) may sit between
+    for above in reversed(lines[max(0, value["line"] - LOOK_UP_LINES):value["line"]]):
+        if above[left:right].strip():
+            return LINE_ABOVE if any(m.start() < right and left < m.end() for m in pattern.finditer(above)) else 0.0
+    return 0.0
 
 
 def assign_fields(text: str, template: dict) -> tuple[dict[str, list[dict]], list[dict]]:
@@ -236,14 +240,14 @@ def check(bill: EbBill) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
-def process(pages: list[str]) -> tuple[dict, dict[str, str]]:
+def process(pages: list[str], method: str = "pdf_text_layer") -> tuple[dict, dict[str, str]]:
     """Returns (result with tokens, token → original for the vault)."""
     text = "\n".join(pages)
-    trace = [{"stage": "extract_text", "method": "pdf_text_layer", "pages": len(pages), "chars": len(text.strip())}]
+    trace = [{"stage": "extract_text", "method": method, "pages": len(pages), "chars": len(text.strip())}]
     template = match_template(text)
     if template is None:
         # shortcut: only EB bills are recognised; sale deeds and public notices get their classifier in loop 4
-        reason = "no text layer (scanned? OCR comes in loop 3)" if not text.strip() else "no EB bill template matched"
+        reason = "no text found, even with OCR" if not text.strip() else "no EB bill template matched"
         trace.append({"stage": "classify", "document_type": "UNKNOWN", "rule": reason})
         # unknown content may hold anything: treat it as confidential until we know (fail safe)
         return {"document_type": "UNKNOWN", "sensitivity": "CONFIDENTIAL", "warnings": [reason],
