@@ -30,6 +30,13 @@ def test_grid_labels_above_values_and_other_charges_balance_the_total():
         "total_amount 1760.70 ≠ fixed + energy + taxes + other charges (1780.70)"]
 
 
+def test_a_subtotal_is_not_counted_as_another_charge():
+    text = ("TSSPDCL\nEnergy Charges   Rs. 100.00\nFixed Charges   Rs. 50.00\nElectricity Duty   Rs. 10.00\n"
+            "Total Current Charges   Rs. 160.00\nNet Amount Payable   Rs. 160.00")
+    result, _ = eb_bill.process([text])
+    assert result["fields"]["other_charges"] == [] and result["validation_errors"] == []
+
+
 def test_tangedco_period_and_dates_use_its_own_format():
     fields = run(tangedco_pdf())[0]["fields"]
     assert (fields["billing_period_start"], fields["billing_period_end"], fields["due_date"]) == \

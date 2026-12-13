@@ -57,6 +57,7 @@ CHARGE_WORDS = re.compile(r"charge|duty|adjustment|\bfac\b|rebate|discount|cess|
                           r"interest|subsidy", re.I)
 RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.I)
 MAX_CHARGE_LABEL = 40
+SUBTOTAL_WORDS = re.compile(r"\b(?:total|net|payable)\b", re.I)  # "Total Current Charges" sums the parts: not one more
 CREDIT_WORDS = re.compile(r"rebate|discount|subsidy", re.I)  # printed without a minus but taken off the bill
 PII_FIELDS = {"consumer_number": "ACCOUNT_NUMBER", "consumer_name": "PERSON", "service_address": "LOCATION"}
 
@@ -209,7 +210,8 @@ def other_charges(leftover: list[dict]) -> list[dict]:
         before = re.sub(r"[:₹]|\bRs\.?|\bINR\b", "", value["before"]).strip()  # currency first, then the last cell
         label = re.split(r"\s{2,}", before)[-1]
         # "FAC @ 0.50" is a rate and "discount of 0.25" a percentage, not amounts; a 40+ char "label" is a sentence
-        if CHARGE_WORDS.search(label) and len(label) <= MAX_CHARGE_LABEL and not RATE_TAIL.search(label):
+        if (CHARGE_WORDS.search(label) and len(label) <= MAX_CHARGE_LABEL and not RATE_TAIL.search(label)
+                and not SUBTOTAL_WORDS.search(label)):
             amount = Decimal(value["text"].replace(",", ""))
             charges.append({"label": label, "amount": -abs(amount) if CREDIT_WORDS.search(label) else amount})
     return charges
