@@ -5,12 +5,12 @@ from collections.abc import Callable
 from app.domain.document import Document, Status
 from app.queueing.job_queue import JobQueue
 from app.storage.document_repository import DocumentRepository
-from app.storage.file_store import FileStore
+from app.storage.file_store import FileStore, redacted_key
 from app.storage.vault import Vault
 
 log = logging.getLogger(__name__)
 
-Pipeline = Callable[[Document, bytes], tuple[dict, dict[str, str]]]  # (result, token → original)
+Pipeline = Callable[[Document, bytes], tuple[dict, dict[str, str], bytes | None]]  # (result, token → original, redacted file)
 
 
 class ProcessingWorker:
@@ -42,8 +42,10 @@ class ProcessingWorker:
         doc.status = Status.PROCESSING
         self._repo.update(doc)
         try:
-            doc.result, originals = self._pipeline(doc, self._files.get(doc_id))
+            doc.result, originals, redacted = self._pipeline(doc, self._files.get(doc_id))
             self._vault.put(doc_id, originals)  # before DONE: a DONE document can always be rehydrated
+            if redacted is not None:
+                self._files.put(redacted_key(doc_id), redacted)
             doc.status = Status.DONE
         except Exception as e:
             # only the error type: messages and tracebacks can carry document text (PII)
