@@ -36,25 +36,25 @@ class InMemoryVault:
 
     def put(self, doc_id: str, originals: dict[str, str]) -> None:
         data_key = AESGCM.generate_key(bit_length=256)
-        self._ciphertexts[doc_id] = _seal(AESGCM(data_key), json.dumps(originals).encode(), doc_id)
-        self._keys[doc_id] = (_seal(self._master, data_key, doc_id), datetime.now(UTC) + self._retention)
+        self._ciphertexts[doc_id] = seal(AESGCM(data_key), json.dumps(originals).encode(), doc_id)
+        self._keys[doc_id] = (seal(self._master, data_key, doc_id), datetime.now(UTC) + self._retention)
 
     def get(self, doc_id: str) -> dict[str, str] | None:
         wrapped, expires_at = self._keys.get(doc_id, (None, None))
         if wrapped is None or expires_at <= datetime.now(UTC):
             self.delete(doc_id)  # retention over: shred on first read after expiry
             return None
-        data_key = _open(self._master, wrapped, doc_id)
-        return json.loads(_open(AESGCM(data_key), self._ciphertexts[doc_id], doc_id))
+        data_key = unseal(self._master, wrapped, doc_id)
+        return json.loads(unseal(AESGCM(data_key), self._ciphertexts[doc_id], doc_id))
 
     def delete(self, doc_id: str) -> None:
         self._keys.pop(doc_id, None)  # the key is what matters; the ciphertext is now noise
 
 
-def _seal(aead: AESGCM, data: bytes, doc_id: str) -> bytes:
+def seal(aead: AESGCM, data: bytes, doc_id: str) -> bytes:
     nonce = os.urandom(NONCE_BYTES)
     return nonce + aead.encrypt(nonce, data, doc_id.encode())
 
 
-def _open(aead: AESGCM, blob: bytes, doc_id: str) -> bytes:
+def unseal(aead: AESGCM, blob: bytes, doc_id: str) -> bytes:
     return aead.decrypt(blob[:NONCE_BYTES], blob[NONCE_BYTES:], doc_id.encode())

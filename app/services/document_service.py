@@ -8,7 +8,7 @@ from app.domain.document import Document, Status
 from app.domain.errors import DocumentNotFound, EmptyFile, FileTooLarge, UnsupportedFileType, VaultEntryGone
 from app.queueing.job_queue import JobQueue
 from app.storage.document_repository import DocumentRepository
-from app.storage.file_store import FileStore
+from app.storage.file_store import FileStore, redacted_key
 from app.storage.vault import Vault
 
 ALLOWED_TYPES = {".pdf", ".png", ".jpg", ".jpeg", ".docx", ".csv", ".xlsx", ".json"}
@@ -59,6 +59,16 @@ class DocumentService:
         if doc is None:
             raise DocumentNotFound("Document not found")
         return doc
+
+    def redacted_file(self, doc_id: str) -> bytes:
+        """The document itself with every hidden value removed (PDF). Not there until DONE, nor for structured
+        files (their result is the redacted copy) or when redaction failed closed (see processing_trace)."""
+        if self.get(doc_id).status != Status.DONE:
+            raise DocumentNotFound("No redacted file for this document yet")
+        try:
+            return self._files.get(redacted_key(doc_id))
+        except FileNotFoundError:
+            raise DocumentNotFound("No redacted file for this document") from None
 
     def rehydrated(self, doc_id: str) -> Document:
         """A copy of the document with every token swapped back for its original. The stored result is untouched."""

@@ -1,0 +1,4 @@
+customer_name,mobile,aadhaar_no,pan,email,city,ifsc,amount,notes
+Priya Sharma,9876543210,4991 1866 5247,ABCPE1234F,priya.s@example.com,Chennai,SBIN0001234,1250.50,call Ramesh on 9123456780
+Anil Kumar,9123456780,2345 6789 0124,BXZPK5678L,anil.k@example.com,Bengaluru,HDFC0000123,300,paid in full
+Priya Sharma,9876543210,4991 1866 5247,ABCPE1234F,priya.s@example.com,Chennai,SBIN0001234,99,repeat customer

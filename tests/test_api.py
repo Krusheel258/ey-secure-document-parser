@@ -5,6 +5,9 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
+from synthetic.eb_bills import bescom_pdf, photo_png
+
+BILL = bescom_pdf()
 
 
 KEYS = {"k-rehydrate": "rehydrator", "k-view": "viewer"}
@@ -21,7 +24,7 @@ def client(tmp_path):
         yield c
 
 
-def upload(client, name="bill.pdf", content=b"%PDF-1.7 hello"):
+def upload(client, name="Ramesh_Aadhaar.pdf", content=BILL):
     return client.post("/documents", files={"file": (name, content)})
 
 
@@ -44,18 +47,32 @@ def test_upload_is_processed_in_background(client):
     assert res.status_code == 202
     doc = wait_until_finished(client, res.json()["document_id"])
     assert doc["status"] == "DONE"
-    assert doc["result"]["file_type"] == ".pdf"
-    assert "bill" not in str(doc)  # filename is never echoed back
+    assert doc["result"]["document_type"] == "EB_BILL"
+    assert "Ramesh" not in str(doc)  # filename is never echoed back
 
 
-def test_file_is_stored_on_disk_under_its_id(client, tmp_path):
-    doc_id = upload(client, name="Ramesh_Aadhaar.pdf").json()["document_id"]
-    assert [p.name for p in tmp_path.iterdir()] == [doc_id]  # stored by id, never by the original name
+def originals_on_disk(tmp_path):
+    return [p for p in tmp_path.iterdir() if not p.name.endswith("-redacted")]
+
+
+def test_file_is_stored_on_disk_under_its_id_encrypted(client, tmp_path):
+    doc_id = upload(client).json()["document_id"]
+    [stored] = originals_on_disk(tmp_path)
+    assert stored.name == doc_id  # stored by id, never by the original name
+    assert b"%PDF" not in stored.read_bytes() and b"Priya" not in stored.read_bytes()  # encrypted at rest
+
+
+def test_redacted_pdf_can_be_downloaded_once_done(client):
+    doc_id = upload(client).json()["document_id"]
+    wait_until_finished(client, doc_id)
+    res = client.get(f"/documents/{doc_id}/redacted")
+    assert res.status_code == 200 and res.content.startswith(b"%PDF")
+    assert client.get("/documents/nope/redacted").status_code == 404
 
 
 def test_same_file_twice_gives_same_id_and_one_stored_file(client, tmp_path):
     assert upload(client).json()["document_id"] == upload(client, name="copy.pdf").json()["document_id"]
-    assert len(list(tmp_path.iterdir())) == 1
+    assert len(originals_on_disk(tmp_path)) == 1
 
 
 def test_different_files_give_different_ids(client):
@@ -102,7 +119,7 @@ def test_reuploading_a_failed_document_retries_it(tmp_path):
         calls.append(1)
         if len(calls) == 1:
             raise TimeoutError()  # e.g. the LLM was down
-        return {"ok": True}, {}
+        return {"ok": True}, {}, None
 
     with make_client(tmp_path, pipeline=fails_first_time) as client:
         doc_id = upload(client).json()["document_id"]
@@ -149,3 +166,9 @@ def test_rehydrate_after_shredding_is_410(client):
     client.app.state.worker._vault.delete(doc_id)
     res = client.get(f"/documents/{doc_id}?rehydrate=true", headers={"X-API-Key": "k-rehydrate"})
     assert res.status_code == 410
+
+
+def test_image_upload_is_ocrd(client):
+    doc = wait_until_finished(client, upload(client, name="bill.png", content=photo_png(BILL)).json()["document_id"])
+    assert doc["status"] == "DONE" and doc["result"]["document_type"] == "EB_BILL"
+    assert doc["result"]["processing_trace"][0]["method"] == "ocr"

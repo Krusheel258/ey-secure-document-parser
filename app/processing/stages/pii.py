@@ -18,10 +18,13 @@ def _aadhaar(value: str) -> str:
 
 class Tokens:
     """One per document. Replaces a value with <TYPE_n>: the same value gets the same token, so rows still join.
-    `originals` (token → value) is what goes to the vault for rehydration."""
+    `originals` (token → value) is what goes to the vault for rehydration.
+    `hidden` (value as found → what replaced it) also covers Aadhaar masks, which are never vaulted:
+    it tells the document-redaction stage what to black out on the page."""
 
     def __init__(self) -> None:
         self.originals: dict[str, str] = {}
+        self.hidden: dict[str, str] = {}
         self._by_value: dict[tuple[str, str], str] = {}
         self._next = Counter()
 
@@ -31,6 +34,7 @@ class Tokens:
             self._next[entity] += 1
             token = f"<{entity}_{self._next[entity]}>"
             self._by_value[key], self.originals[token] = token, value
+        self.hidden[value.strip()] = self._by_value[key]
         return self._by_value[key]
 
 
@@ -127,13 +131,25 @@ def mask_value(entity: str, value: str, tokens: Tokens) -> str:
     if not value.strip() or entity in KEEP:
         return value
     if entity == "IN_AADHAAR" or (entity == "ID_NUMBER" and _maybe_aadhaar(value)):
+        tokens.hidden[value.strip()] = _aadhaar(value.strip())
         return _aadhaar(value)
     return tokens(entity, value)
 
 
+MIN_SCORE = 0.4  # Presidio's weakest patterns (a PAN-shaped "16-11-2026" scores 0.05) are guesses, not findings
+
+
+def _one_line(hit, text: str):
+    """NER sometimes runs a name on into the next line's label ("Priya Sharma\nAddress"): stop at the line break."""
+    if (cut := text.find("\n", hit.start, hit.end)) != -1:
+        hit.end = cut
+    return hit
+
+
 def redact_text(text: str, tokens: Tokens) -> tuple[str, Counter]:
     """Free text: find each PII span and mask it in place. Returns the text and a count per entity."""
-    hits = [h for h in analyzer().analyze(text, language="en", entities=ENTITIES)
+    hits = [_one_line(h, text) for h in analyzer().analyze(text, language="en", entities=ENTITIES,
+                                                         score_threshold=MIN_SCORE)
             # a bare place ("Chennai" in a city column) is not personal data; a place inside longer text is
             if not (h.entity_type == "LOCATION" and _covers(h, text))]
     if not hits:
@@ -141,3 +157,25 @@ def redact_text(text: str, tokens: Tokens) -> tuple[str, Counter]:
     operators = {e: OperatorConfig("custom", {"lambda": lambda v, e=e: mask_value(e, v, tokens)}) for e in ENTITIES}
     result = _anonymizer().anonymize(text=text, analyzer_results=hits, operators=operators)
     return result.text, Counter(item.entity_type for item in result.items)
+
+
+def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
+    """Every page's full text, not only the extracted fields: this is the text an LLM may later see.
+    Values hidden earlier (e.g. a consumer number found by a bill label, which NER can't know) are
+    replaced first, then NER and the pattern rules catch the rest."""
+    counts = Counter()
+    out = []
+    for page in pages:
+        # known values first, so they keep their field's token (NER would call an account number a phone)
+        text, c = redact_text(_replace_known(page, tokens), tokens)
+        out.append(text)
+        counts += c
+    # again: a name NER found only on page 2 must not stay readable on page 1
+    return [_replace_known(page, tokens) for page in out], counts
+
+
+def _replace_known(text: str, tokens: Tokens) -> str:
+    for value, shown in sorted(tokens.hidden.items(), key=lambda kv: -len(kv[0])):  # longest first: "Ramesh Kumar" before "Ramesh"
+        # whole words only: a stray "Round" hit must not turn "Roundabout" into "<PERSON_3>about"
+        text = re.sub(rf"(?<!\w){re.escape(value)}(?!\w)", lambda _: shown, text)
+    return text

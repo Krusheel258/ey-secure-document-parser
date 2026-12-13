@@ -29,9 +29,10 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline = run_pipeli
     Swapping in Postgres/S3 later means changing the lines below, nothing else."""
     settings = settings or Settings()
     repo = InMemoryDocumentRepository()
-    files = LocalFileStore(settings.storage_dir)
+    master_key = _master_key(settings)
+    files = LocalFileStore(settings.storage_dir, master_key)
     jobs = InMemoryJobQueue()
-    vault = InMemoryVault(_master_key(settings), timedelta(days=settings.vault_retention_days))
+    vault = InMemoryVault(master_key, timedelta(days=settings.vault_retention_days))
 
     app = FastAPI(title="EY Secure Document Parser", lifespan=lifespan)
     max_bytes = settings.max_upload_mb * 1024 * 1024
@@ -47,7 +48,7 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline = run_pipeli
 def _master_key(settings: Settings) -> bytes:
     if settings.vault_master_key:
         return base64.b64decode(settings.vault_master_key)
-    logging.getLogger(__name__).warning("VAULT_MASTER_KEY not set: using a random key, the vault won't survive a restart")
+    logging.getLogger(__name__).warning("VAULT_MASTER_KEY not set: using a random key, the vault and stored files won't survive a restart")
     return AESGCM.generate_key(bit_length=256)
 
 
