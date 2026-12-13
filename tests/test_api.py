@@ -62,6 +62,14 @@ def test_file_is_stored_on_disk_under_its_id_encrypted(client, tmp_path):
     assert b"%PDF" not in stored.read_bytes() and b"Priya" not in stored.read_bytes()  # encrypted at rest
 
 
+def test_redacted_pdf_can_be_downloaded_once_done(client):
+    doc_id = upload(client).json()["document_id"]
+    wait_until_finished(client, doc_id)
+    res = client.get(f"/documents/{doc_id}/redacted")
+    assert res.status_code == 200 and res.content.startswith(b"%PDF")
+    assert client.get("/documents/nope/redacted").status_code == 404
+
+
 def test_same_file_twice_gives_same_id_and_one_stored_file(client, tmp_path):
     assert upload(client).json()["document_id"] == upload(client, name="copy.pdf").json()["document_id"]
     assert len(originals_on_disk(tmp_path)) == 1

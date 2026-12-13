@@ -1,7 +1,7 @@
 import logging
 import secrets
 
-from fastapi import APIRouter, Header, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Header, HTTPException, Request, Response, UploadFile
 
 from app.api.schemas import DocumentView, UploadResponse
 from app.services.document_service import DocumentService
@@ -35,6 +35,14 @@ def get_document(document_id: str, request: Request, rehydrate: bool = False,
         raise HTTPException(403, "This key may not see original values")
     audit.info("document %s rehydrated by role %s", document_id, role)  # who saw raw PII, never the values
     return DocumentView.of(service(request).rehydrated(document_id))
+
+
+@router.get("/documents/{document_id}/redacted")
+def get_redacted_file(document_id: str, request: Request) -> Response:
+    """The redacted PDF: safe to share, nothing to rehydrate. 404 until processed, or if none was made."""
+    content = service(request).redacted_file(document_id)
+    return Response(content, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{document_id}-redacted.pdf"'})
 
 
 def role_of(request: Request, api_key: str | None) -> str:

@@ -240,8 +240,11 @@ def check(bill: EbBill) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
-def process(pages: list[str], method: str = "pdf_text_layer") -> tuple[dict, dict[str, str]]:
-    """Returns (result with tokens, token → original for the vault)."""
+def process(pages: list[str], method: str = "pdf_text_layer",
+            tokens: pii.Tokens | None = None) -> tuple[dict, dict[str, str]]:
+    """Returns (result with tokens, token → original for the vault). Pass `tokens` to read `tokens.hidden`
+    afterwards (what to black out in the document itself)."""
+    tokens = tokens if tokens is not None else pii.Tokens()
     text = "\n".join(pages)
     trace = [{"stage": "extract_text", "method": method, "pages": len(pages), "chars": len(text.strip())}]
     template = match_template(text)
@@ -250,8 +253,10 @@ def process(pages: list[str], method: str = "pdf_text_layer") -> tuple[dict, dic
         reason = "no text found, even with OCR" if not text.strip() else "no EB bill template matched"
         trace.append({"stage": "classify", "document_type": "UNKNOWN", "rule": reason})
         # unknown content may hold anything: treat it as confidential until we know (fail safe)
+        redacted, hits = pii.redact_pages(pages, tokens)
+        trace.append({"stage": "redact_text", "hits": dict(hits)})
         return {"document_type": "UNKNOWN", "sensitivity": "CONFIDENTIAL", "warnings": [reason],
-                "processing_trace": trace}, {}
+                "redacted_text": redacted, "processing_trace": trace}, tokens.originals
     trace.append({"stage": "classify", "document_type": "EB_BILL", "board": template["board"],
                   "rule": "board name found in text", "sensitivity": "CONFIDENTIAL"})
 
@@ -261,18 +266,19 @@ def process(pages: list[str], method: str = "pdf_text_layer") -> tuple[dict, dic
                   "of": len(EbBill.model_fields) - 3,  # minus board_name, state (template) and other_charges
                   "other_charges": len(values["other_charges"])})
 
-    tokens = pii.Tokens()
     counts = {}
     for field, entity in PII_FIELDS.items():
         if values.get(field):
             values[field] = tokens(entity, values[field])
             counts[entity] = counts.get(entity, 0) + 1
+    redacted, hits = pii.redact_pages(pages, tokens)  # after the fields: their tokens are reused in the text
     trace.append({"stage": "tokenize", "tokens": len(tokens.originals)})
+    trace.append({"stage": "redact_text", "hits": dict(hits)})
 
     bill = EbBill(board_name=template["board"], state=template["state"], **values)
     errors, date_warnings = check(bill)
     trace.append({"stage": "validate", "errors": len(errors)})
     result = {"document_type": "EB_BILL", "sensitivity": "CONFIDENTIAL", "fields": bill.model_dump(mode="json"),
               "validation_errors": errors, "warnings": warnings + date_warnings,
-              "redaction_counts": counts, "processing_trace": trace}
+              "redaction_counts": counts, "redacted_text": redacted, "processing_trace": trace}
     return result, tokens.originals
