@@ -2,26 +2,34 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import documents, health
-from app.config import Settings
-from app.pipeline import run_pipeline
-from app.store.documents import InMemoryDocumentRepo
-from app.worker import Worker
+from app.api.routes import documents, health
+from app.core.config import Settings
+from app.processing.pipeline import run_pipeline
+from app.processing.processing_worker import Pipeline, ProcessingWorker
+from app.queueing.job_queue import InMemoryJobQueue
+from app.services.document_service import DocumentService
+from app.storage.document_repository import InMemoryDocumentRepository
+from app.storage.file_store import LocalFileStore
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.worker.start()  # worker runs for the app's whole life
+    app.state.worker.start()  # the worker runs for the app's whole life
     yield
     app.state.worker.stop()
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Build a fresh app with its own stores; tests call this to get a clean, isolated app."""
+def create_app(settings: Settings | None = None, pipeline: Pipeline = run_pipeline) -> FastAPI:
+    """Wiring only: build each piece once and hand it to whoever needs it.
+    Swapping in Postgres/S3 later means changing the lines below, nothing else."""
+    settings = settings or Settings()
+    repo = InMemoryDocumentRepository()
+    files = LocalFileStore(settings.storage_dir)
+    jobs = InMemoryJobQueue()
+
     app = FastAPI(title="EY Secure Document Parser", lifespan=lifespan)
-    app.state.settings = settings or Settings()
-    app.state.documents = InMemoryDocumentRepo()  # swapped for the Postgres repo at I8 (D13)
-    app.state.worker = Worker(app.state.documents, run_pipeline)
+    app.state.document_service = DocumentService(repo, files, jobs, max_bytes=settings.max_upload_mb * 1024 * 1024)
+    app.state.worker = ProcessingWorker(repo, files, jobs, pipeline)
     app.include_router(health.router)
     app.include_router(documents.router)
     return app

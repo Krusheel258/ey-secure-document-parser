@@ -1,36 +1,18 @@
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from enum import StrEnum
 from threading import Lock
 from typing import Protocol
 
-
-class Status(StrEnum):
-    QUEUED = "QUEUED"
-    PROCESSING = "PROCESSING"
-    DONE = "DONE"
-    FAILED = "FAILED"
+from app.domain.document import Document
 
 
-@dataclass
-class Document:
-    id: str
-    file_type: str  # ".pdf", ".csv"...; the filename itself is not kept, it can hold PII ("Ramesh_Aadhaar.pdf")
-    sha256: str
-    content: bytes  # shortcut: original kept as plain bytes in memory; encrypt it when the vault lands (M2)
-    status: Status = Status.QUEUED
-    result: dict | None = None
-    error: str | None = None
-    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+class DocumentRepository(Protocol):
+    """Where document records (metadata, status, result) live. In memory now; Postgres at I8."""
 
-
-class DocumentRepo(Protocol):
     def add(self, doc: Document) -> Document: ...
     def get(self, doc_id: str) -> Document | None: ...
     def update(self, doc: Document) -> None: ...
 
 
-class InMemoryDocumentRepo:
+class InMemoryDocumentRepository:
     def __init__(self) -> None:
         self._by_id: dict[str, Document] = {}
         self._id_by_hash: dict[str, str] = {}

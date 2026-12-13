@@ -3,14 +3,18 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import Settings
+from app.core.config import Settings
 from app.main import create_app
-from app.worker import Worker
+
+
+def make_client(tmp_path, **kwargs):
+    settings = Settings(max_upload_mb=1, storage_dir=tmp_path)
+    return TestClient(create_app(settings, **kwargs))  # use with "with": it runs startup, which starts the worker
 
 
 @pytest.fixture
-def client():
-    with TestClient(create_app(Settings(max_upload_mb=1))) as c:  # "with" runs startup/shutdown, so the worker runs
+def client(tmp_path):
+    with make_client(tmp_path) as c:
         yield c
 
 
@@ -32,19 +36,23 @@ def test_health(client):
     assert client.get("/health").json() == {"status": "ok"}
 
 
-def test_upload_then_get(client):
+def test_upload_is_processed_in_background(client):
     res = upload(client)
     assert res.status_code == 202
-    doc_id = res.json()["document_id"]
-
-    doc = wait_until_finished(client, doc_id)
+    doc = wait_until_finished(client, res.json()["document_id"])
     assert doc["status"] == "DONE"
     assert doc["result"]["file_type"] == ".pdf"
     assert "bill" not in str(doc)  # filename is never echoed back
 
 
-def test_same_file_twice_gives_same_id(client):
+def test_file_is_stored_on_disk_under_its_id(client, tmp_path):
+    doc_id = upload(client, name="Ramesh_Aadhaar.pdf").json()["document_id"]
+    assert [p.name for p in tmp_path.iterdir()] == [doc_id]  # stored by id, never by the original name
+
+
+def test_same_file_twice_gives_same_id_and_one_stored_file(client, tmp_path):
     assert upload(client).json()["document_id"] == upload(client, name="copy.pdf").json()["document_id"]
+    assert len(list(tmp_path.iterdir())) == 1
 
 
 def test_different_files_give_different_ids(client):
@@ -68,13 +76,11 @@ def test_unknown_id_is_404(client):
     assert client.get("/documents/nope").status_code == 404
 
 
-def test_pipeline_crash_marks_document_failed():
-    def broken_pipeline(doc):
+def test_pipeline_crash_marks_document_failed(tmp_path):
+    def broken_pipeline(doc, content):
         raise ValueError("Ramesh Kumar, Aadhaar 1234")  # text that must not leak into the error
 
-    app = create_app()
-    app.state.worker = Worker(app.state.documents, broken_pipeline)
-    with TestClient(app) as client:
+    with make_client(tmp_path, pipeline=broken_pipeline) as client:
         doc = wait_until_finished(client, upload(client).json()["document_id"])
     assert doc["status"] == "FAILED"
     assert doc["error"] == "ValueError"
