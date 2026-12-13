@@ -15,8 +15,9 @@ import re
 
 import pymupdf
 
-from app.processing.stages.pdf_text import (A4_WIDTH_PT, MAX_OCR_PX, SAME_LINE_PT, PageWords, lines, ocr_words,
-                                            upright_page)
+from app.processing.reading.layout import A4_WIDTH_PT, SAME_LINE_PT, lines
+from app.processing.reading.ocr import MAX_OCR_PX, ocr_words, upright_page
+from app.processing.reading.reader import PageWords
 
 REDACT_DPI = 150  # output scans: readable, ~5x smaller than the 300 dpi OCR render
 PAD_PT = 1.0  # boxes grow a little: OCR word boxes hug the ink, and anti-aliased edges must not survive

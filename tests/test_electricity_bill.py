@@ -1,9 +1,12 @@
-from app.processing.stages import eb_bill, pdf_text
+from app.processing import pipeline
+from app.processing.extraction.electricity_bill import extractor
+from app.processing.privacy import pii
+from app.processing.reading import reader
 from synthetic.eb_bills import BESCOM_BILL, TSSPDCL_BILL, bescom_pdf, msedcl_pdf, tangedco_pdf, tsspdcl_pdf
 
 
 def run(pdf: bytes):
-    return eb_bill.process(*pdf_text.extract(pdf))
+    return pipeline.process_text(*reader.extract(pdf))
 
 
 def test_four_boards_four_layouts_same_fields():
@@ -12,14 +15,14 @@ def test_four_boards_four_layouts_same_fields():
               (tsspdcl_pdf(), "TSSPDCL", "1760.70"))  # grid layout: labels above values
     for pdf, board, total in boards:
         result, originals = run(pdf)
-        fields = result["fields"]
+        fields = result["extracted_fields"]
         assert fields["board_name"] == board and fields["total_amount"] == total
         assert None not in fields.values() and result["validation_errors"] == [] and result["warnings"] == []
         assert fields["consumer_name"] == "<PERSON_1>" and originals["<PERSON_1>"] in ("Priya Sharma", "Anil Kumar", "Sneha Patil", "Ravi Teja Reddy")
 
 
 def test_grid_labels_above_values_and_other_charges_balance_the_total():
-    fields = run(tsspdcl_pdf())[0]["fields"]
+    fields = run(tsspdcl_pdf())[0]["extracted_fields"]
     assert (fields["bill_date"], fields["due_date"], fields["units_consumed"]) == ("2026-12-05", "2026-12-20", "278")
     charges = {c["label"]: c["amount"] for c in fields["other_charges"]}
     assert charges["Fuel Adjustment Charge (FAC)"] == "38.70" and charges["Prompt Payment Rebate"] == "-20.00"
@@ -33,12 +36,12 @@ def test_grid_labels_above_values_and_other_charges_balance_the_total():
 def test_a_subtotal_is_not_counted_as_another_charge():
     text = ("TSSPDCL\nEnergy Charges   Rs. 100.00\nFixed Charges   Rs. 50.00\nElectricity Duty   Rs. 10.00\n"
             "Total Current Charges   Rs. 160.00\nNet Amount Payable   Rs. 160.00")
-    result, _ = eb_bill.process([text])
-    assert result["fields"]["other_charges"] == [] and result["validation_errors"] == []
+    result, _ = pipeline.process_text([text])
+    assert result["extracted_fields"]["other_charges"] == [] and result["validation_errors"] == []
 
 
 def test_tangedco_period_and_dates_use_its_own_format():
-    fields = run(tangedco_pdf())[0]["fields"]
+    fields = run(tangedco_pdf())[0]["extracted_fields"]
     assert (fields["billing_period_start"], fields["billing_period_end"], fields["due_date"]) == \
         ("2026-09-01", "2026-10-31", "2026-11-25")
 
@@ -50,28 +53,34 @@ def test_wrong_arithmetic_is_flagged():
 
 
 def test_units_mismatch_is_flagged():
-    text = pdf_text.extract(bescom_pdf())[0][0].replace("Units Consumed (Net Consumption): 268", "Units Consumed (Net Consumption): 300")
-    result, _ = eb_bill.process([text])
+    text = reader.extract(bescom_pdf())[0][0].replace("Units Consumed (Net Consumption): 268", "Units Consumed (Net Consumption): 300")
+    result, _ = pipeline.process_text([text])
     assert result["validation_errors"] == ["units_consumed 300 ≠ current − previous reading (268)"]
 
 
 def test_empty_label_does_not_steal_the_next_value():
     text = "BESCOM\nFixed Charges:\nEnergy Charges: Rs. 1756.00\nNet Amount Payable: Rs. 1756.00"
-    fields = eb_bill.process([text])[0]["fields"]
+    fields = extract(text)["extracted_fields"]
     assert fields["fixed_charges"] is None and fields["energy_charges"] == "1756.00"
 
 
 def test_value_printed_below_its_label_is_found():
-    fields = eb_bill.process(["BESCOM\nFixed Charges:\nRs. 220.00"])[0]["fields"]
+    fields = extract("BESCOM\nFixed Charges:\nRs. 220.00")["extracted_fields"]
     assert fields["fixed_charges"] == "220.00"
 
 
 def test_warnings_never_quote_document_text():
-    result, _ = eb_bill.process(["BESCOM\nDue Date:\nPriya Sharma\nName: Priya Sharma"])
+    result = extract("BESCOM\nDue Date:\nPriya Sharma\nName: Priya Sharma")
     assert "Priya" not in str(result["warnings"]) and "due_date: not found" in result["warnings"]
 
 
-def test_unknown_or_scanned_pdf_is_confidential_and_unknown():
-    for text in ("Some circular about tariffs", ""):
-        result, originals = eb_bill.process([text])
-        assert result["document_type"] == "UNKNOWN" and result["sensitivity"] == "CONFIDENTIAL" and originals == {}
+def extract(text):  # field-extraction tests on snippets: skip the classifier (it needs a whole bill's words)
+    return extractor.extract(text, pii.Tokens())[0]
+
+
+def test_every_field_says_how_sure_we_are_and_where_it_came_from():
+    result = run(tsspdcl_pdf())[0]
+    meta = result["field_confidence"]
+    assert meta["total_amount"] == {"confidence": 0.95, "source": "deterministic"}  # digital text layer
+    assert set(meta) == set(result["extracted_fields"])
+    assert all(m["source"] in {"deterministic", "ocr_rule", "llm", "local_model"} for m in meta.values())

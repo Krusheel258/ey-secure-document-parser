@@ -6,7 +6,7 @@ from collections import Counter
 
 import pandas as pd
 
-from app.processing.stages import pii
+from app.processing.privacy import pii, sensitivity
 
 STRUCTURED_TYPES = {".csv", ".xlsx", ".json"}
 
@@ -62,13 +62,14 @@ def process(file_type: str, content: bytes) -> tuple[dict, dict[str, str]]:
         schema = mask_table(df, counts, tokens)
         # shortcut: masked rows live in doc.result (memory); for big files write them to the FileStore instead
         tables.append({"name": name, "schema": schema, "records": df.to_dict(orient="records")})
-    personal = any(e not in pii.KEEP for e in counts)
+    level, why = sensitivity.level(set(counts) | tokens.found, "", "STRUCTURED_DATA")
     trace = [
         {"stage": "parse", "tables": len(tables), "rows": sum(len(t["records"]) for t in tables)},
         {"stage": "detect_pii", "entities": dict(counts)},
         {"stage": "tokenize", "tokens": len(tokens.originals)},
-        {"stage": "classify", "sensitivity": "CONFIDENTIAL" if personal else "INTERNAL", "rule": "CONFIDENTIAL if personal data found, else INTERNAL"},
+        {"stage": "sensitivity", "level": level, "rule": why},
     ]
-    result = {"document_type": "STRUCTURED_DATA", "sensitivity": trace[-1]["sensitivity"], "tables": tables,
+    result = {"document_type": "STRUCTURED_DATA", "sensitivity_level": level, "extracted_fields": {"tables": tables},
+              "field_confidence": {"tables": {"confidence": 1.0, "source": "deterministic"}},  # parsed, not guessed
               "redaction_counts": dict(counts), "processing_trace": trace}
     return result, tokens.originals
