@@ -1,0 +1,58 @@
+"""Structured files (CSV / XLSX / JSON) → tables → PII columns masked. Deterministic, no LLM (REQUIREMENTS §4.3)."""
+
+import io
+import json
+from collections import Counter
+
+import pandas as pd
+
+from app.processing.stages import pii
+
+STRUCTURED_TYPES = {".csv", ".xlsx", ".json"}
+
+
+def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
+    """Every format becomes {table name: DataFrame of strings}. str keeps leading zeros and stops 9876543210 → 9.87e9."""
+    if file_type == ".csv":
+        return {"csv": pd.read_csv(io.BytesIO(content), dtype=str, keep_default_na=False)}
+    if file_type == ".xlsx":
+        return pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=str, keep_default_na=False)
+    data = json.loads(content)
+    # shortcut: nested objects flatten to "address.city" columns; lists stay one text cell and get the cell scan
+    return {"json": pd.json_normalize(data if isinstance(data, list) else [data]).fillna("").astype(str)}
+
+
+def mask_table(df: pd.DataFrame, counts: Counter) -> list[dict]:
+    """Column vote first (mask the whole column, catching cells NER missed), then a cell scan for free text."""
+    schema = []
+    for col in df.columns:
+        values = df[col].tolist()
+        entity, detected_by = pii.entity_from_header(str(col)), "header"
+        if entity is None:
+            entity, detected_by = pii.entity_from_values(values), "values"
+        if entity:
+            df[col] = [pii.mask_value(entity, v) for v in values]
+            counts[entity] += sum(1 for v in values if v.strip())
+        else:
+            # shortcut: NER on every cell is slow for 100k-row files; batch it (BatchAnalyzerEngine) at the scale step
+            found = Counter()
+            masked = []
+            for v in values:
+                text, c = pii.redact_text(v) if v.strip() else (v, Counter())
+                masked.append(text)
+                found += c
+            df[col] = masked
+            counts.update(found)
+            detected_by = "cells" if found else None
+        schema.append({"column": str(col), "pii_entity": entity, "detected_by": detected_by})
+    return schema
+
+
+def process(file_type: str, content: bytes) -> dict:
+    counts = Counter()
+    tables = []
+    for name, df in parse(file_type, content).items():
+        schema = mask_table(df, counts)
+        # shortcut: masked rows live in doc.result (memory); for big files write them to the FileStore instead
+        tables.append({"name": name, "schema": schema, "records": df.to_dict(orient="records")})
+    return {"document_type": "STRUCTURED_DATA", "tables": tables, "redaction_counts": dict(counts)}
