@@ -6,7 +6,7 @@ from app.processing.llm import presend_scan
 from app.processing.llm.gateway import LLM_DIR, LlmGateway, Step, load_step
 from app.processing.llm.providers.mock import MockProvider
 
-AADHAAR = "2341 2341 2346"  # valid Verhoeff
+AADHAAR = "9999 4105 7058"  # UIDAI sandbox test number (valid Verhoeff, not a real person)
 
 
 class Summary(BaseModel):

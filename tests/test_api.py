@@ -133,10 +133,10 @@ def test_reuploading_a_failed_document_retries_it(tmp_path):
 def test_csv_upload_comes_back_masked(client):
     from app.processing.privacy.pii import analyzer
     analyzer()  # load spaCy once up front, so the worker's first document isn't slower than the wait below
-    csv = b"customer_name,mobile,aadhaar_no,notes\nPriya Sharma,9876543210,4991 1866 5246,call Ramesh on 9123456780\n"
+    csv = b"customer_name,mobile,aadhaar_no,notes\nPriya Sharma,9876543210,9999 4105 7058,call Ramesh on 9123456780\n"
     doc = wait_until_finished(client, upload(client, name="customers.csv", content=csv).json()["document_id"])
     assert doc["status"] == "DONE" and doc["result"]["document_type"] == "STRUCTURED_DATA"
-    for raw in ("Priya", "9876543210", "4991 1866 5246", "Ramesh", "9123456780"):
+    for raw in ("Priya", "9876543210", "9999 4105 7058", "Ramesh", "9123456780"):
         assert raw not in str(doc)  # no raw PII anywhere in the response
     assert doc["result"]["redaction_counts"] == {"PERSON": 2, "PHONE_NUMBER": 2, "IN_AADHAAR": 1}
 
@@ -144,7 +144,7 @@ def test_csv_upload_comes_back_masked(client):
 def test_rehydrate_needs_the_rehydrator_role_and_returns_originals(client):
     from app.processing.privacy.pii import analyzer
     analyzer()
-    csv = b"customer_name,mobile,aadhaar_no\nPriya Sharma,9876543210,4991 1866 5246\n"
+    csv = b"customer_name,mobile,aadhaar_no\nPriya Sharma,9876543210,9999 4105 7058\n"
     doc_id = upload(client, name="kyc.csv", content=csv).json()["document_id"]
     redacted = wait_until_finished(client, doc_id)["result"]["tables"][0]["records"][0]
     assert redacted == {"customer_name": "<PERSON_1>", "mobile": "<PHONE_NUMBER_1>", "aadhaar_no": "XXXX XXXX XXXX"}

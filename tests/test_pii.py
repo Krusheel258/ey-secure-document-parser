@@ -7,7 +7,7 @@ import pandas as pd
 from app.processing.extraction import tables
 from app.processing.privacy import pii
 
-VALID_AADHAAR = "4991 1866 5246"  # passes Verhoeff
+VALID_AADHAAR = "9999 4105 7058"  # UIDAI sandbox test number: passes Verhoeff, belongs to no real person
 FAILING_AADHAAR = "4991 1866 5247"  # last digit changed: fails Verhoeff, like the synthetic test data must
 
 

@@ -29,7 +29,7 @@ def test_sensitivity_is_the_stricter_of_found_and_expected_data():
     # no PAN/Aadhaar detected in this deed, but every sale deed carries them (Rule 114B): a miss can't lower it
     deed = run(DEED)
     assert deed["sensitivity"] == "RESTRICTED" and "expected in every SALE_DEED" in deed["processing_trace"][-1]["rule"]
-    found = run(DEED + " Vendor Aadhaar 2341 2341 2346.")
+    found = run(DEED + " Vendor Aadhaar 9999 4105 7058.")
     assert found["sensitivity"] == "RESTRICTED" and found["processing_trace"][-1]["rule"].startswith("found: government ID")
 
 

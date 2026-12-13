@@ -56,7 +56,7 @@ def test_value_not_found_on_the_page_gives_no_file():
 
 
 def test_aadhaar_is_masked_in_the_text_and_gone_from_the_pdf():
-    aadhaar = "4991 1866 5246"  # passes Verhoeff
+    aadhaar = "9999 4105 7058"  # UIDAI sandbox test number: passes Verhoeff, belongs to no real person
     doc = pymupdf.open()
     doc.new_page().insert_text((72, 72), f"BESCOM bill. Consumer Aadhaar No: {aadhaar}. Name: Priya Sharma")
     pdf = doc.tobytes()
