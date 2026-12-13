@@ -101,3 +101,14 @@ def test_verification_refuses_a_file_where_the_value_is_still_readable(monkeypat
     monkeypatch.setattr(redact_document, "_locate", lambda *a: True)  # "found" it, but drew no box
     _, (redacted, step) = run(bescom_pdf())
     assert redacted is None and "verification" in step["reason"]
+
+
+def test_searchable_scan_is_read_from_its_pixels_not_its_hidden_text():
+    """A copier's searchable PDF: the scan image plus an invisible OCR layer that missed the name."""
+    doc = pymupdf.open(stream=scanned(bescom_pdf()), filetype="pdf")
+    doc[0].insert_text((72, 760), "copier OCR layer without the consumer name at all", render_mode=3)  # invisible
+    result, (redacted, step) = run(doc.tobytes())
+    assert step["methods"] == ["flattened_image"]  # treated as a scan
+    assert result["fields"]["consumer_name"] == "<PERSON_1>"  # the name came from the pixels
+    with pymupdf.open(stream=redacted, filetype="pdf") as out:
+        assert "Priya" not in " ".join(w[4] for w in pdf_text.ocr_words(out[0], angle=0)[0])

@@ -19,6 +19,7 @@ MIN_TEXT_CHARS = 20  # less text than this on a page = a scan (a QR code or page
 OCR_DPI = 300  # Tesseract's sweet spot for printed text; lower loses small digits
 MAX_OCR_PX = 4000  # longest side of the OCR render: a photo's page is as many points as it has pixels, so 300 dpi
                    # of a 4096 px photo would be ~17000 px (~500 MB); uploads are untrusted, so cap the memory
+SCAN_IMAGE_SHARE = 0.5  # one image covering half the page or more = a scanned page, whatever text sits on top
 IMAGE_TYPES = {".png", ".jpg", ".jpeg"}
 SKEW_ANGLES = [a / 4 for a in range(-12, 13)]  # -3° … +3° in quarter degrees: phone and flatbed scans
 PROFILE_DPI = 40  # small render, enough to see text rows
@@ -54,16 +55,23 @@ def to_pdf(content: bytes, file_type: str) -> bytes:
 
 
 def read(pdf: bytes) -> tuple[list[PageWords], str]:
-    """Words with positions per page: the text layer if the page has one, else OCR."""
+    """Words with positions per page: the text layer if the page has one, else OCR. A page that is mostly one
+    image is OCR'd even with a text layer: a copier's "searchable PDF" hides its own OCR text over the scan, and
+    whatever that OCR missed is still printed in the pixels, so we read (and later redact) the pixels."""
     pages, methods = [], set()
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
         for page in doc:
             words, angle = page.get_text("words"), None
-            if sum(len(w[4]) for w in words) < MIN_TEXT_CHARS:
+            if sum(len(w[4]) for w in words) < MIN_TEXT_CHARS or _is_scan(page):
                 words, angle = ocr_words(page)
             methods.add("pdf_text_layer" if angle is None else "ocr")
             pages.append(PageWords(page.rect, words, angle))
     return pages, methods.pop() if len(methods) == 1 else "mixed"
+
+
+def _is_scan(page: pymupdf.Page) -> bool:
+    return any(pymupdf.Rect(img["bbox"]).get_area() >= SCAN_IMAGE_SHARE * page.rect.get_area()
+               for img in page.get_image_info())
 
 
 def text_of(page: PageWords) -> str:
@@ -71,9 +79,11 @@ def text_of(page: PageWords) -> str:
     return layout([(x0 * scale, y0 * scale, x1 * scale, y1 * scale, *rest) for x0, y0, x1, y1, *rest in page.words])
 
 
-def ocr_words(page: pymupdf.Page) -> tuple[list[tuple], float]:
-    """Straighten the page, then OCR it. Words come back with positions on the straightened page."""
-    angle = max(SKEW_ANGLES, key=lambda a: _row_sharpness(page, a))
+def ocr_words(page: pymupdf.Page, angle: float | None = None) -> tuple[list[tuple], float]:
+    """Straighten the page (or use the given angle), then OCR it. Words come back with positions on the
+    straightened page."""
+    if angle is None:
+        angle = max(SKEW_ANGLES, key=lambda a: _row_sharpness(page, a))
     with pymupdf.open() as fixed:
         upright = upright_page(fixed, page, angle)
         # shortcut: English only; regional bills need Tesseract's tam/kan/mar packs and a language guess

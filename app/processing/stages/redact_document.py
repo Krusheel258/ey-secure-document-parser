@@ -56,7 +56,7 @@ def _still_readable(data: bytes, pages: list[PageWords], hidden: dict[str, str])
     scanned pages (a box that missed a glyph, or a word the first OCR misread and this one reads, shows up here).
     Returns how many hidden values can still be read."""
     with pymupdf.open(stream=data, filetype="pdf") as doc:
-        found = [doc[i].get_text("words") if p.ocr_angle is None else ocr_words(doc[i])[0]
+        found = [doc[i].get_text("words") if p.ocr_angle is None else ocr_words(doc[i], angle=0)[0]  # built upright: no skew search
                  for i, p in enumerate(pages)]
     # shortcut: values under 3 characters ("Ro", a shard of a masked email) are redacted but not verified: OCR reads
     # 2-letter shards in every smudge, so a check would only ever cry wolf; a better NER (loop 5) stops making them
