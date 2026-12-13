@@ -1,0 +1,12 @@
+# the assignment PDF stays local (docs/REQUIREMENTS.md is the shared copy)
+docs/assignment.pdf
+.env
+target/
+build/
+__pycache__/
+.venv/
+.idea/
+.vscode/
+*.log
+.DS_Store
+data/

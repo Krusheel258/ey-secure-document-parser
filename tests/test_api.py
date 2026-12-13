@@ -1,0 +1,110 @@
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import Settings
+from app.main import create_app
+
+
+def make_client(tmp_path, **kwargs):
+    settings = Settings(max_upload_mb=1, storage_dir=tmp_path)
+    return TestClient(create_app(settings, **kwargs))  # use with "with": it runs startup, which starts the worker
+
+
+@pytest.fixture
+def client(tmp_path):
+    with make_client(tmp_path) as c:
+        yield c
+
+
+def upload(client, name="bill.pdf", content=b"%PDF-1.7 hello"):
+    return client.post("/documents", files={"file": (name, content)})
+
+
+def wait_until_finished(client, doc_id, timeout=5):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        doc = client.get(f"/documents/{doc_id}").json()
+        if doc["status"] in ("DONE", "FAILED"):
+            return doc
+        time.sleep(0.05)
+    raise AssertionError(f"still {doc['status']} after {timeout}s")
+
+
+def test_health(client):
+    assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_upload_is_processed_in_background(client):
+    res = upload(client)
+    assert res.status_code == 202
+    doc = wait_until_finished(client, res.json()["document_id"])
+    assert doc["status"] == "DONE"
+    assert doc["result"]["file_type"] == ".pdf"
+    assert "bill" not in str(doc)  # filename is never echoed back
+
+
+def test_file_is_stored_on_disk_under_its_id(client, tmp_path):
+    doc_id = upload(client, name="Ramesh_Aadhaar.pdf").json()["document_id"]
+    assert [p.name for p in tmp_path.iterdir()] == [doc_id]  # stored by id, never by the original name
+
+
+def test_same_file_twice_gives_same_id_and_one_stored_file(client, tmp_path):
+    assert upload(client).json()["document_id"] == upload(client, name="copy.pdf").json()["document_id"]
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+def test_different_files_give_different_ids(client):
+    assert upload(client, content=b"a").json()["document_id"] != upload(client, content=b"b").json()["document_id"]
+
+
+@pytest.mark.parametrize("name", ["virus.exe", "notes.txt", "noextension"])
+def test_rejects_unsupported_type(client, name):
+    assert upload(client, name=name).status_code == 415
+
+
+def test_rejects_too_large(client):
+    assert upload(client, content=b"x" * (1024 * 1024 + 1)).status_code == 413
+
+
+def test_rejects_empty(client):
+    assert upload(client, content=b"").status_code == 400
+
+
+def test_unknown_id_is_404(client):
+    assert client.get("/documents/nope").status_code == 404
+
+
+def test_pipeline_crash_marks_document_failed(tmp_path):
+    def broken_pipeline(doc, content):
+        raise ValueError("Ramesh Kumar, Aadhaar 1234")  # text that must not leak into the error
+
+    with make_client(tmp_path, pipeline=broken_pipeline) as client:
+        doc = wait_until_finished(client, upload(client).json()["document_id"])
+    assert doc["status"] == "FAILED"
+    assert doc["error"] == "ValueError"
+
+
+def test_huge_upload_is_refused_before_it_is_read(client, tmp_path):
+    res = upload(client, content=b"x" * (3 * 1024 * 1024))  # well past 1 MB limit + form overhead
+    assert res.status_code == 413
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_reuploading_a_failed_document_retries_it(tmp_path):
+    calls = []
+
+    def fails_first_time(doc, content):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError()  # e.g. the LLM was down
+        return {"ok": True}
+
+    with make_client(tmp_path, pipeline=fails_first_time) as client:
+        doc_id = upload(client).json()["document_id"]
+        assert wait_until_finished(client, doc_id)["status"] == "FAILED"
+        assert upload(client).json()["document_id"] == doc_id  # same document, not a new one
+        doc = wait_until_finished(client, doc_id)
+    assert doc["status"] == "DONE"
+    assert doc["error"] is None
