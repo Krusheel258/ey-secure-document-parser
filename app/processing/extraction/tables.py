@@ -6,7 +6,7 @@ from collections import Counter
 
 import pandas as pd
 
-from app.processing.stages import pii
+from app.processing.privacy import pii
 
 STRUCTURED_TYPES = {".csv", ".xlsx", ".json"}
 

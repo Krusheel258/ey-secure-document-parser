@@ -1,4 +1,5 @@
-from app.processing.stages import classify, pii
+from app.processing import pipeline
+from app.processing.classification import classifier
 
 DEED = """SALE DEED
 This Deed of Sale is executed at Chennai on 12-03-2024.
@@ -20,7 +21,7 @@ contact the undersigned within 7 days. Schedule of Property: Survey No. 45/2. Ph
 
 
 def run(text):
-    return classify.process([text], "pdf_text_layer", pii.Tokens())[0]
+    return pipeline.process_text([text])[0]
 
 
 def test_sale_deed_is_restricted():
@@ -41,18 +42,18 @@ def test_title_verification_notice_is_a_confidential_notice_not_a_deed():
 
 def test_keywords_match_whole_words_only():
     # "lien" sits inside "client"; a notice with "client" but no private phrase stays public
-    assert classify._found(["lien"], "our client list") == set()
-    assert classify.sensitivity("PUBLIC_NOTICE", "circular to all client offices", {}) == "PUBLIC"
+    assert classifier._found(["lien"], "our client list") == set()
+    assert classifier.sensitivity("PUBLIC_NOTICE", "circular to all client offices", {}) == "PUBLIC"
 
 
 def test_body_keywords_need_min_hits():
-    assert classify.classify("Note\nthe vendor called")[0] == "UNKNOWN"  # one deed word is not a deed
-    assert classify.classify("Agreement\nvendor, purchaser and sale consideration agreed")[0] == "SALE_DEED"
+    assert classifier.classify("Note\nthe vendor called")[0] == "UNKNOWN"  # one deed word is not a deed
+    assert classifier.classify("Agreement\nvendor, purchaser and sale consideration agreed")[0] == "SALE_DEED"
 
 
 def test_unknown_or_empty_is_confidential():
     for text in ("Some note about tariffs", ""):
-        result, originals = classify.process([text], "pdf_text_layer", pii.Tokens())
+        result, originals = pipeline.process_text([text])
         assert result["document_type"] == "UNKNOWN" and result["sensitivity"] == "CONFIDENTIAL" and originals == {}
 
 

@@ -5,9 +5,10 @@ from pathlib import Path
 
 import yaml
 
-from app.processing.stages import eb_bill, pii
+from app.processing.extraction.electricity_bill import extractor as electricity_bill
+from app.processing.privacy import pii
 
-CONFIG = Path(__file__).parent.parent / "templates" / "classify.yaml"
+CONFIG = Path(__file__).parent / "rules.yaml"
 TITLE_LINES = 5
 PRIVATE_PII = {"IN_AADHAAR", "IN_PAN", "PHONE_NUMBER", "EMAIL_ADDRESS"}  # names/places alone: a gazette names officers
 
@@ -30,7 +31,7 @@ def classify(text: str) -> tuple[str, str]:
     """(document_type, the rule that decided it)."""
     if not text.strip():
         return "UNKNOWN", "no text found, even with OCR"
-    if template := eb_bill.match_template(text):
+    if template := electricity_bill.match_template(text):
         return "EB_BILL", f"board name found ({template['board']})"
     title = "\n".join([line for line in text.splitlines() if line.strip()][:TITLE_LINES])
     # the title decides first: a title-verification notice also says "sale deed" and "purchaser" in its body;
@@ -54,19 +55,3 @@ def sensitivity(document_type: str, text: str, pii_hits: dict[str, int]) -> str:
         return "CONFIDENTIAL"
     return spec["sensitivity"]
 
-
-def process(pages: list[str], method: str, tokens: pii.Tokens) -> tuple[dict, dict[str, str]]:
-    """Classify, then route: EB bills to their field extractor; other types (fields come in later loop-4 steps)
-    get the full text redacted. Returns (result with tokens, token → original for the vault)."""
-    text = "\n".join(pages)
-    document_type, rule = classify(text)
-    if document_type == "EB_BILL":
-        return eb_bill.process(pages, method, tokens)
-    redacted, hits = pii.redact_pages(pages, tokens)
-    level = sensitivity(document_type, text, hits)
-    trace = [{"stage": "extract_text", "method": method, "pages": len(pages), "chars": len(text.strip())},
-             {"stage": "classify", "document_type": document_type, "rule": rule, "sensitivity": level},
-             {"stage": "redact_text", "hits": dict(hits)}]
-    warnings = [] if document_type != "UNKNOWN" else [rule]
-    return {"document_type": document_type, "sensitivity": level, "warnings": warnings,
-            "redacted_text": redacted, "processing_trace": trace}, tokens.originals

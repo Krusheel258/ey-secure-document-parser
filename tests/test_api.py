@@ -131,7 +131,7 @@ def test_reuploading_a_failed_document_retries_it(tmp_path):
 
 
 def test_csv_upload_comes_back_masked(client):
-    from app.processing.stages.pii import analyzer
+    from app.processing.privacy.pii import analyzer
     analyzer()  # load spaCy once up front, so the worker's first document isn't slower than the wait below
     csv = b"customer_name,mobile,aadhaar_no,notes\nPriya Sharma,9876543210,4991 1866 5246,call Ramesh on 9123456780\n"
     doc = wait_until_finished(client, upload(client, name="customers.csv", content=csv).json()["document_id"])
@@ -142,7 +142,7 @@ def test_csv_upload_comes_back_masked(client):
 
 
 def test_rehydrate_needs_the_rehydrator_role_and_returns_originals(client):
-    from app.processing.stages.pii import analyzer
+    from app.processing.privacy.pii import analyzer
     analyzer()
     csv = b"customer_name,mobile,aadhaar_no\nPriya Sharma,9876543210,4991 1866 5246\n"
     doc_id = upload(client, name="kyc.csv", content=csv).json()["document_id"]

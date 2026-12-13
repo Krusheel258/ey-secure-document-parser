@@ -1,9 +1,10 @@
-from app.processing.stages import eb_bill, pdf_text
+from app.processing import pipeline
+from app.processing.reading import reader
 from synthetic.eb_bills import BESCOM_BILL, TSSPDCL_BILL, bescom_pdf, msedcl_pdf, tangedco_pdf, tsspdcl_pdf
 
 
 def run(pdf: bytes):
-    return eb_bill.process(*pdf_text.extract(pdf))
+    return pipeline.process_text(*reader.extract(pdf))
 
 
 def test_four_boards_four_layouts_same_fields():
@@ -33,7 +34,7 @@ def test_grid_labels_above_values_and_other_charges_balance_the_total():
 def test_a_subtotal_is_not_counted_as_another_charge():
     text = ("TSSPDCL\nEnergy Charges   Rs. 100.00\nFixed Charges   Rs. 50.00\nElectricity Duty   Rs. 10.00\n"
             "Total Current Charges   Rs. 160.00\nNet Amount Payable   Rs. 160.00")
-    result, _ = eb_bill.process([text])
+    result, _ = pipeline.process_text([text])
     assert result["fields"]["other_charges"] == [] and result["validation_errors"] == []
 
 
@@ -50,22 +51,22 @@ def test_wrong_arithmetic_is_flagged():
 
 
 def test_units_mismatch_is_flagged():
-    text = pdf_text.extract(bescom_pdf())[0][0].replace("Units Consumed (Net Consumption): 268", "Units Consumed (Net Consumption): 300")
-    result, _ = eb_bill.process([text])
+    text = reader.extract(bescom_pdf())[0][0].replace("Units Consumed (Net Consumption): 268", "Units Consumed (Net Consumption): 300")
+    result, _ = pipeline.process_text([text])
     assert result["validation_errors"] == ["units_consumed 300 ≠ current − previous reading (268)"]
 
 
 def test_empty_label_does_not_steal_the_next_value():
     text = "BESCOM\nFixed Charges:\nEnergy Charges: Rs. 1756.00\nNet Amount Payable: Rs. 1756.00"
-    fields = eb_bill.process([text])[0]["fields"]
+    fields = pipeline.process_text([text])[0]["fields"]
     assert fields["fixed_charges"] is None and fields["energy_charges"] == "1756.00"
 
 
 def test_value_printed_below_its_label_is_found():
-    fields = eb_bill.process(["BESCOM\nFixed Charges:\nRs. 220.00"])[0]["fields"]
+    fields = pipeline.process_text(["BESCOM\nFixed Charges:\nRs. 220.00"])[0]["fields"]
     assert fields["fixed_charges"] == "220.00"
 
 
 def test_warnings_never_quote_document_text():
-    result, _ = eb_bill.process(["BESCOM\nDue Date:\nPriya Sharma\nName: Priya Sharma"])
+    result, _ = pipeline.process_text(["BESCOM\nDue Date:\nPriya Sharma\nName: Priya Sharma"])
     assert "Priya" not in str(result["warnings"]) and "due_date: not found" in result["warnings"]

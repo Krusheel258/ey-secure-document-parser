@@ -2,17 +2,19 @@
 
 import pymupdf
 
-from app.processing.stages import eb_bill, pdf_text, pii, redact_document
+from app.processing import pipeline
+from app.processing.privacy import document_redaction, pii
+from app.processing.reading import ocr, reader
 from synthetic.eb_bills import BESCOM_BILL, bescom_pdf, scanned
 
 NAME, ACCOUNT = BESCOM_BILL["name"], BESCOM_BILL["account_id"]
 
 
 def run(pdf: bytes):
-    pages, method = pdf_text.read(pdf)
+    pages, method = reader.read(pdf)
     tokens = pii.Tokens()
-    result, _ = eb_bill.process([pdf_text.text_of(p) for p in pages], method, tokens)
-    return result, redact_document.redact(pdf, pages, tokens.hidden)
+    result, _ = pipeline.process_text([reader.text_of(p) for p in pages], method, tokens)
+    return result, document_redaction.redact(pdf, pages, tokens.hidden)
 
 
 def text_of(pdf: bytes) -> str:
@@ -39,7 +41,7 @@ def test_scanned_bill_has_no_pii_left_even_for_ocr():
     _, (redacted, step) = run(scanned(bescom_pdf()))
     assert step["methods"] == ["flattened_image"]
     with pymupdf.open(stream=redacted, filetype="pdf") as doc:  # OCR the pixels again: an attacker's first try
-        words, _ = pdf_text.ocr_words(doc[0])  # (read() would see the token labels as a text layer and skip OCR)
+        words, _ = ocr.ocr_words(doc[0])  # (read() would see the token labels as a text layer and skip OCR)
     text = " ".join(w[4] for w in words)
     assert "Priya" not in text and "Sharma" not in text and ACCOUNT not in text
     assert "BESCOM" in text
@@ -47,8 +49,8 @@ def test_scanned_bill_has_no_pii_left_even_for_ocr():
 
 def test_value_not_found_on_the_page_gives_no_file():
     pdf = bescom_pdf()
-    pages, _ = pdf_text.read(pdf)
-    redacted, step = redact_document.redact(pdf, pages, {"Nowhere Person": "<PERSON_9>"})
+    pages, _ = reader.read(pdf)
+    redacted, step = document_redaction.redact(pdf, pages, {"Nowhere Person": "<PERSON_9>"})
     assert redacted is None and not step["produced"]
     assert "Nowhere" not in str(step)  # the trace never quotes the value
 
@@ -76,7 +78,7 @@ def test_a_name_found_on_a_later_page_is_hidden_on_every_page(monkeypatch):
 
 
 def pipeline_redact(pdf: bytes):
-    pdf = pdf_text.to_pdf(pdf, ".pdf")
+    pdf = reader.to_pdf(pdf, ".pdf")
     return run(pdf)
 
 
@@ -98,7 +100,7 @@ def test_metadata_annotations_and_links_are_scrubbed():
 
 
 def test_verification_refuses_a_file_where_the_value_is_still_readable(monkeypatch):
-    monkeypatch.setattr(redact_document, "_locate", lambda *a: True)  # "found" it, but drew no box
+    monkeypatch.setattr(document_redaction, "_locate", lambda *a: True)  # "found" it, but drew no box
     _, (redacted, step) = run(bescom_pdf())
     assert redacted is None and "verification" in step["reason"]
 
@@ -111,4 +113,4 @@ def test_searchable_scan_is_read_from_its_pixels_not_its_hidden_text():
     assert step["methods"] == ["flattened_image"]  # treated as a scan
     assert result["fields"]["consumer_name"] == "<PERSON_1>"  # the name came from the pixels
     with pymupdf.open(stream=redacted, filetype="pdf") as out:
-        assert "Priya" not in " ".join(w[4] for w in pdf_text.ocr_words(out[0], angle=0)[0])
+        assert "Priya" not in " ".join(w[4] for w in ocr.ocr_words(out[0], angle=0)[0])
