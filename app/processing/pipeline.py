@@ -11,7 +11,7 @@ from app.domain.document import Document
 from app.processing.classification import classifier
 from app.processing.extraction import tables
 from app.processing.extraction.electricity_bill import extractor as electricity_bill
-from app.processing.privacy import document_redaction, pii
+from app.processing.privacy import document_redaction, pii, sensitivity
 from app.processing.reading import reader
 
 # document type → its field extractor: (full text, tokens) → (result part, trace steps). New type = one line here.
@@ -56,7 +56,8 @@ def process_text(pages: list[str], method: str = "pdf_text_layer",
     result["redacted_text"], hits = pii.redact_pages(pages, tokens)
     trace.append({"stage": "redact_text", "hits": dict(hits)})
 
-    result["sensitivity"] = classifier.sensitivity(document_type, text, hits)     # 5. who may see it (LLM policy)
-    trace.append({"stage": "sensitivity", "level": result["sensitivity"]})
+    # 5. how sensitive: from the PII found (fields + full text), not from the type
+    result["sensitivity"], why = sensitivity.level(tokens.found | set(hits), text, document_type)
+    trace.append({"stage": "sensitivity", "level": result["sensitivity"], "rule": why})
     result["processing_trace"] = trace
     return result, tokens.originals

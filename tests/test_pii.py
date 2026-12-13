@@ -109,4 +109,4 @@ def test_same_value_same_token_and_aadhaar_is_never_vaulted():
 def test_no_personal_data_is_internal():
     result, originals = tables.process(".csv", b"ifsc,amount\nSBIN0001234,100\n")
     assert result["sensitivity"] == "INTERNAL" and originals == {}
-    assert [s["stage"] for s in result["processing_trace"]] == ["parse", "detect_pii", "tokenize", "classify"]
+    assert [s["stage"] for s in result["processing_trace"]] == ["parse", "detect_pii", "tokenize", "sensitivity"]

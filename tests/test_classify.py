@@ -1,5 +1,6 @@
 from app.processing import pipeline
 from app.processing.classification import classifier
+from app.processing.privacy import sensitivity
 
 DEED = """SALE DEED
 This Deed of Sale is executed at Chennai on 12-03-2024.
@@ -24,9 +25,11 @@ def run(text):
     return pipeline.process_text([text])[0]
 
 
-def test_sale_deed_is_restricted():
-    result = run(DEED)
-    assert (result["document_type"], result["sensitivity"]) == ("SALE_DEED", "RESTRICTED")
+def test_sensitivity_comes_from_the_data_not_the_type():
+    # the same deed: RESTRICTED because of the Aadhaar in it, not because it says "SALE DEED"
+    assert (run(DEED)["document_type"], run(DEED)["sensitivity"]) == ("SALE_DEED", "CONFIDENTIAL")  # type minimum
+    with_aadhaar = run(DEED + " Vendor Aadhaar 2341 2341 2346.")
+    assert with_aadhaar["sensitivity"] == "RESTRICTED" and "government ID" in with_aadhaar["processing_trace"][-1]["rule"]
 
 
 def test_gazette_is_public_even_though_it_names_an_officer():
@@ -41,9 +44,9 @@ def test_title_verification_notice_is_a_confidential_notice_not_a_deed():
 
 
 def test_keywords_match_whole_words_only():
-    # "lien" sits inside "client"; a notice with "client" but no private phrase stays public
+    # "lien" sits inside "client"
     assert classifier._found(["lien"], "our client list") == set()
-    assert classifier.sensitivity("PUBLIC_NOTICE", "circular to all client offices", {}) == "PUBLIC"
+    assert sensitivity.markers_in("circular to all client offices") == []
 
 
 def test_body_keywords_need_min_hits():

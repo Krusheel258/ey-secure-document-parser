@@ -1,0 +1,25 @@
+# Sensitivity comes from the DATA found in a document, not from its type or title (✋ user, 12-14).
+# The levels drive what may leave (REQUIREMENTS §4.5): PUBLIC raw · INTERNAL redacted · CONFIDENTIAL tokens only ·
+# RESTRICTED no LLM. Strictest rule that matches wins.
+
+restricted_entities: [IN_AADHAAR, IN_PAN]  # government ID numbers (later: signatures, photos, thumbprints)
+internal_entities: [PERSON]                 # names alone (an officer signing a gazette): redacted before any LLM
+not_personal: [LOCATION, IFSC, IN_PINCODE]  # a place, a bank branch, an area: not a person on their own
+# any other detected entity (phone, email, account/consumer number…) → CONFIDENTIAL
+
+# Private-person markers → CONFIDENTIAL even when only names were detected. How Indian documents identify a
+# citizen (Gazette Part IV template, newspaper title notices): take-home/ey-gazette-personal-data-research.md
+private_person_markers:
+  [s/o, d/o, w/o, c/o, son of, daughter of, wife of, residing at, resident of, r/o, aged about,
+   hitherto known as, have changed my name, hereafter be known as, change of name, change of religion,
+   alias, "signature (in existing old name)", signature of guardian, thumb impression,
+   my client, my clients, objection, intending to purchase, intends to purchase, title deeds,
+   encumbrance, lien, claim of any nature]
+
+# Safety net, not the rule: the level never drops below this for types where a detector miss would hurt
+# (blurry OCR can lose an Aadhaar; NER can miss a name). Delete a line to trust the data alone.
+minimum:
+  EB_BILL: CONFIDENTIAL
+  SALE_DEED: CONFIDENTIAL
+  UNKNOWN: CONFIDENTIAL
+  STRUCTURED_DATA: INTERNAL  # business exports: not public even without personal data

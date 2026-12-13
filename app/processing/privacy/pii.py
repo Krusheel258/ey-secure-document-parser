@@ -27,9 +27,11 @@ class Tokens:
         self.hidden: dict[str, str] = {}
         self._by_value: dict[tuple[str, str], str] = {}
         self._next = Counter()
+        self.found: set[str] = set()  # entity types seen in this document (drives its sensitivity)
 
     def __call__(self, entity: str, value: str) -> str:
         key = (entity, value.strip())
+        self.found.add(entity)
         if key not in self._by_value:
             self._next[entity] += 1
             token = f"<{entity}_{self._next[entity]}>"
@@ -132,6 +134,7 @@ def mask_value(entity: str, value: str, tokens: Tokens) -> str:
         return value
     if entity == "IN_AADHAAR" or (entity == "ID_NUMBER" and _maybe_aadhaar(value)):
         tokens.hidden[value.strip()] = _aadhaar(value.strip())
+        tokens.found.add("IN_AADHAAR")
         return _aadhaar(value)
     return tokens(entity, value)
 
