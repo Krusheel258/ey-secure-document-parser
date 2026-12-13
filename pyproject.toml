@@ -5,6 +5,7 @@ requires-python = ">=3.14"
 dependencies = [
     "en-core-web-lg",
     "fastapi>=0.168.0",
+    "numpy>=2.4.6",
     "openpyxl>=3.1.5",
     "pandas>=3.1.2",
     "presidio-analyzer>=2.2.366",

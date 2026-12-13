@@ -5,6 +5,8 @@ Run `uv run python -m synthetic.eb_bills` to write the PDFs to synthetic/out/.""
 
 from pathlib import Path
 
+import random
+
 import pymupdf
 
 # One fake customer per bill; numbers are chosen so the bill's own arithmetic holds.
@@ -147,8 +149,34 @@ def tsspdcl_pdf(b: dict = TSSPDCL_BILL) -> bytes:
     return _pdf(lines)
 
 
+def scanned(pdf: bytes, dpi: int = 200, skew: float = 0.0, specks: int = 0, seed: int = 7) -> bytes:
+    """A bill as a scanner gives it: one image per page, no text layer. skew (degrees) and specks (dust dots)
+    make it noisy; a low dpi blurs small digits. Same idea as printing, then scanning, a digital bill."""
+    rng = random.Random(seed)  # the same "noise" every run, so tests are stable
+    src = pymupdf.open(stream=pdf, filetype="pdf")
+    out = pymupdf.open()
+    for page in src:
+        tilted = pymupdf.open()
+        canvas = tilted.new_page(width=page.rect.width, height=page.rect.height)
+        canvas.show_pdf_page(canvas.rect, src, page.number, rotate=skew)
+        for _ in range(specks):
+            canvas.draw_circle((rng.uniform(0, page.rect.width), rng.uniform(0, page.rect.height)),
+                               rng.uniform(0.3, 1.2), color=(0.3, 0.3, 0.3), fill=(0.3, 0.3, 0.3))
+        pix = canvas.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+        out.new_page(width=page.rect.width, height=page.rect.height).insert_image(page.rect, pixmap=pix)
+    return out.tobytes()
+
+
+def photo_png(pdf: bytes, dpi: int = 200) -> bytes:
+    """The first page as a PNG, like a phone photo of the bill sent as an image."""
+    return pymupdf.open(stream=pdf, filetype="pdf")[0].get_pixmap(dpi=dpi).tobytes("png")
+
+
 GENERATORS = {"bescom_bill.pdf": bescom_pdf, "tangedco_bill.pdf": tangedco_pdf, "msedcl_bill.pdf": msedcl_pdf,
-              "tsspdcl_grid_bill.pdf": tsspdcl_pdf}
+              "tsspdcl_grid_bill.pdf": tsspdcl_pdf,
+              "bescom_scanned.pdf": lambda: scanned(bescom_pdf()),
+              "tangedco_noisy_scan.pdf": lambda: scanned(tangedco_pdf(), dpi=150, skew=1.5, specks=150),
+              "tsspdcl_photo.png": lambda: photo_png(tsspdcl_pdf())}
 
 if __name__ == "__main__":
     out = Path(__file__).parent / "samples"

@@ -3,7 +3,7 @@ from synthetic.eb_bills import BESCOM_BILL, TSSPDCL_BILL, bescom_pdf, msedcl_pdf
 
 
 def run(pdf: bytes):
-    return eb_bill.process(pdf_text.extract(pdf))
+    return eb_bill.process(*pdf_text.extract(pdf))
 
 
 def test_four_boards_four_layouts_same_fields():
@@ -50,7 +50,7 @@ def test_wrong_arithmetic_is_flagged():
 
 
 def test_units_mismatch_is_flagged():
-    text = pdf_text.extract(bescom_pdf())[0].replace("Units Consumed (Net Consumption): 268", "Units Consumed (Net Consumption): 300")
+    text = pdf_text.extract(bescom_pdf())[0][0].replace("Units Consumed (Net Consumption): 268", "Units Consumed (Net Consumption): 300")
     result, _ = eb_bill.process([text])
     assert result["validation_errors"] == ["units_consumed 300 ≠ current − previous reading (268)"]
 
