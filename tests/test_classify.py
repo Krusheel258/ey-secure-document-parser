@@ -1,0 +1,61 @@
+from app.processing.stages import classify, pii
+
+DEED = """SALE DEED
+This Deed of Sale is executed at Chennai on 12-03-2024.
+The Vendor Thiru Ramesh Kumar sells to the Purchaser Tmt Lakshmi Devi the property in the Schedule of Property
+for a sale consideration of Rs. 45,00,000. Registered before the Sub-Registrar, Tambaram."""
+
+GAZETTE = """THE GAZETTE OF INDIA
+EXTRAORDINARY
+Ministry of Power
+NOTIFICATION
+New Delhi, the 5th March, 2025
+S.O. 1021(E).- The Central Government hereby notifies the revised tariff policy.
+F. No. 23/2/2024-R&R  Joint Secretary"""
+
+TITLE_NOTICE = """PUBLIC NOTICE
+Notice is hereby given that my client intends to purchase the property described below from Sri Mahesh Rao,
+who claims to be the absolute owner under a sale deed. Any person having any objection or claim shall
+contact the undersigned within 7 days. Schedule of Property: Survey No. 45/2. Phone 9876543210."""
+
+
+def run(text):
+    return classify.process([text], "pdf_text_layer", pii.Tokens())[0]
+
+
+def test_sale_deed_is_restricted():
+    result = run(DEED)
+    assert (result["document_type"], result["sensitivity"]) == ("SALE_DEED", "RESTRICTED")
+
+
+def test_gazette_is_public_even_though_it_names_an_officer():
+    result = run(GAZETTE)
+    assert (result["document_type"], result["sensitivity"]) == ("PUBLIC_NOTICE", "PUBLIC")
+
+
+def test_title_verification_notice_is_a_confidential_notice_not_a_deed():
+    # its body says "sale deed" + "schedule of property" + "purchase": the title decides
+    result = run(TITLE_NOTICE)
+    assert (result["document_type"], result["sensitivity"]) == ("PUBLIC_NOTICE", "CONFIDENTIAL")
+
+
+def test_keywords_match_whole_words_only():
+    # "lien" sits inside "client"; a notice with "client" but no private phrase stays public
+    assert classify._found(["lien"], "our client list") == set()
+    assert classify.sensitivity("PUBLIC_NOTICE", "circular to all client offices", {}) == "PUBLIC"
+
+
+def test_body_keywords_need_min_hits():
+    assert classify.classify("Note\nthe vendor called")[0] == "UNKNOWN"  # one deed word is not a deed
+    assert classify.classify("Agreement\nvendor, purchaser and sale consideration agreed")[0] == "SALE_DEED"
+
+
+def test_unknown_or_empty_is_confidential():
+    for text in ("Some note about tariffs", ""):
+        result, originals = classify.process([text], "pdf_text_layer", pii.Tokens())
+        assert result["document_type"] == "UNKNOWN" and result["sensitivity"] == "CONFIDENTIAL" and originals == {}
+
+
+def test_eb_bill_still_routes_to_its_extractor():
+    result = run("BESCOM\nBill Date: 01-02-2025\nNet Amount Payable: Rs. 500.00")
+    assert result["document_type"] == "EB_BILL" and "fields" in result

@@ -1,5 +1,5 @@
 from app.domain.document import Document
-from app.processing.stages import eb_bill, pdf_text, pii, redact_document, structured
+from app.processing.stages import classify, pdf_text, pii, redact_document, structured
 
 
 def run_pipeline(doc: Document, content: bytes) -> tuple[dict, dict[str, str], bytes | None]:
@@ -13,8 +13,7 @@ def run_pipeline(doc: Document, content: bytes) -> tuple[dict, dict[str, str], b
         pdf = pdf_text.to_pdf(content, doc.file_type)
         pages, method = pdf_text.read(pdf)
         tokens = pii.Tokens()
-        # loop 4: classifier here (deed, notice)
-        result, originals = eb_bill.process([pdf_text.text_of(p) for p in pages], method, tokens)
+        result, originals = classify.process([pdf_text.text_of(p) for p in pages], method, tokens)
         redacted, step = redact_document.redact(pdf, pages, tokens.hidden)
         result["processing_trace"].append(step)
         return result, originals, redacted

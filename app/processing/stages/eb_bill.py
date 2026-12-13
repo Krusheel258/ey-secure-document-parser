@@ -249,14 +249,7 @@ def process(pages: list[str], method: str = "pdf_text_layer",
     trace = [{"stage": "extract_text", "method": method, "pages": len(pages), "chars": len(text.strip())}]
     template = match_template(text)
     if template is None:
-        # shortcut: only EB bills are recognised; sale deeds and public notices get their classifier in loop 4
-        reason = "no text found, even with OCR" if not text.strip() else "no EB bill template matched"
-        trace.append({"stage": "classify", "document_type": "UNKNOWN", "rule": reason})
-        # unknown content may hold anything: treat it as confidential until we know (fail safe)
-        redacted, hits = pii.redact_pages(pages, tokens)
-        trace.append({"stage": "redact_text", "hits": dict(hits)})
-        return {"document_type": "UNKNOWN", "sensitivity": "CONFIDENTIAL", "warnings": [reason],
-                "redacted_text": redacted, "processing_trace": trace}, tokens.originals
+        raise ValueError("not an EB bill: classify first (classify.process)")
     trace.append({"stage": "classify", "document_type": "EB_BILL", "board": template["board"],
                   "rule": "board name found in text", "sensitivity": "CONFIDENTIAL"})
 

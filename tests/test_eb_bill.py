@@ -69,9 +69,3 @@ def test_value_printed_below_its_label_is_found():
 def test_warnings_never_quote_document_text():
     result, _ = eb_bill.process(["BESCOM\nDue Date:\nPriya Sharma\nName: Priya Sharma"])
     assert "Priya" not in str(result["warnings"]) and "due_date: not found" in result["warnings"]
-
-
-def test_unknown_or_scanned_pdf_is_confidential_and_unknown():
-    for text in ("Some circular about tariffs", ""):
-        result, originals = eb_bill.process([text])
-        assert result["document_type"] == "UNKNOWN" and result["sensitivity"] == "CONFIDENTIAL" and originals == {}
