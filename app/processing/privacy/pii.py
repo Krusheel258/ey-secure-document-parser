@@ -93,7 +93,7 @@ class LabelledValue(EntityRecognizer):
 
 # label regex, value regex, score: higher than Presidio's guesses so the labelled reading wins an overlap
 LABELLED = [
-    ("IN_AADHAAR", r"\b(?:aadhaa?r|uid)\b", r"\d{4}[ -]?\d{4}[ -]?\d{4}\b", 0.95),  # whatever its checksum
+    ("IN_AADHAAR", r"\b(?:aadhaa?r|uid)\b", r"\d{4}[\s-]{0,20}\d{4}[\s-]{0,20}\d{4}\b", 0.95),  # whatever its checksum
     ("ADDRESS", r"\b(?:residing at|resident of|r/o|address)", r"[^\n;]{3,120}?(?=,?\s*-?\s*\b\d{6}\b|\n|;|$|,?\s*hereinafter)", 0.85),
     ("PERSON", r"\b(?:thiru|tmt|selvi|sri|smt|shri|kumari|s/o|d/o|w/o|c/o)\.?",
      r"(?-i:[A-Z][a-zA-Z.]*(?:\s+[A-Z][a-zA-Z.]*){0,3})", 0.85),
@@ -216,5 +216,9 @@ def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
 def _replace_known(text: str, tokens: Tokens) -> str:
     for value, shown in sorted(tokens.hidden.items(), key=lambda kv: -len(kv[0])):  # longest first: "Ramesh Kumar" before "Ramesh"
         # whole words only: a stray "Round" hit must not turn "Roundabout" into "<PERSON_3>about"
-        text = re.sub(rf"(?<!\w){re.escape(value)}(?!\w)", lambda _: shown, text)
+        # any whitespace between words: a value read from one line may wrap onto two in the page text
+        if not value.split():
+            continue  # an empty pattern would match between every character
+        pattern = r"\s+".join(map(re.escape, value.split()))
+        text = re.sub(rf"(?<!\w){pattern}(?!\w)", lambda _: shown, text)
     return text

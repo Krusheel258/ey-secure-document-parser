@@ -11,12 +11,14 @@ from app.domain.document import Document
 from app.processing.classification import classifier
 from app.processing.extraction import tables
 from app.processing.extraction.electricity_bill import extractor as electricity_bill
+from app.processing.extraction.sale_deed import extractor as sale_deed
 from app.processing.privacy import document_redaction, pii, sensitivity
 from app.processing.reading import reader
 
 # document type → its field extractor: (full text, tokens) → (result part, trace steps). New type = one line here.
 EXTRACTORS: dict[str, Callable[[str, pii.Tokens], tuple[dict, list[dict]]]] = {
     "EB_BILL": electricity_bill.extract,
+    "SALE_DEED": sale_deed.extract,
 }
 
 
