@@ -1,0 +1,89 @@
+"""Synthetic EB bills as digital PDFs. Every person, number and address here is made up (REQUIREMENTS §3).
+Each board gets its own layout, labels and date format, like real bills.
+
+Run `uv run python -m synthetic.eb_bills` to write the PDFs to synthetic/out/."""
+
+from pathlib import Path
+
+import pymupdf
+
+# One fake customer per bill; numbers are chosen so the bill's own arithmetic holds.
+BESCOM_BILL = {
+    "name": "Priya Sharma", "address": "12 3rd Cross, Jayanagar 4th Block, Bengaluru 560011",
+    "account_id": "7712345678", "tariff": "LT-2a", "bill_date": "16-11-2026", "due_date": "30-11-2026",
+    "period": ("15-10-2026", "14-11-2026"), "previous": 4521, "current": 4789,
+    "fixed": "220.00", "energy": "1756.00", "tax": "177.84", "total": "2153.84",
+}
+TANGEDCO_BILL = {
+    "name": "Anil Kumar", "address": "45 Gandhi Street, T Nagar, Chennai 600017",
+    "sc_no": "04-512-334-781", "tariff": "LA1A", "bill_date": "05/11/2026", "due_date": "25/11/2026",
+    "period": ("01/09/2026", "31/10/2026"), "previous": 10230, "current": 10642,  # TN bills every two months
+    "fixed": "120.00", "energy": "1335.50", "tax": "0.00", "total": "1455.50",
+}
+
+
+def _pdf(lines: list[tuple[float, float, str]]) -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for x, y, text in lines:
+        page.insert_text((x, y), text, fontsize=10)
+    return doc.tobytes()
+
+
+def bescom_pdf(b: dict = BESCOM_BILL) -> bytes:
+    """BESCOM style: 'Label: value' on one line, dd-mm-yyyy dates."""
+    rows = [
+        "Bangalore Electricity Supply Company Limited (BESCOM)",
+        "ELECTRICITY BILL",
+        f"Account ID: {b['account_id']}",
+        f"Name: {b['name']}",
+        f"Address: {b['address']}",
+        f"Tariff: {b['tariff']}",
+        f"Bill Date: {b['bill_date']}",
+        f"Billing Period: {b['period'][0]} to {b['period'][1]}",
+        f"Due Date: {b['due_date']}",
+        f"Previous Reading: {b['previous']}",
+        f"Present Reading: {b['current']}",
+        f"Units Consumed (Net Consumption): {b['current'] - b['previous']}",
+        f"Fixed Charges: Rs. {b['fixed']}",
+        f"Energy Charges: Rs. {b['energy']}",
+        f"Tax: Rs. {b['tax']}",
+        f"Net Amount Payable: Rs. {b['total']}",
+    ]
+    return _pdf([(50, 60 + 20 * i, row) for i, row in enumerate(rows)])
+
+
+def tangedco_pdf(b: dict = TANGEDCO_BILL) -> bytes:
+    """TANGEDCO style: a two-column table, label left and value right (the text comes out on separate lines),
+    dd/mm/yyyy dates, a 'from - to' period."""
+    rows = [
+        ("Service Connection Number", b["sc_no"]),
+        ("Consumer Name", b["name"]),
+        ("Address", b["address"]),
+        ("Tariff", b["tariff"]),
+        ("Assessment Date", b["bill_date"]),
+        ("Bill Period", f"{b['period'][0]} - {b['period'][1]}"),
+        ("Last Date for Payment", b["due_date"]),
+        ("Previous Reading", str(b["previous"])),
+        ("Current Reading", str(b["current"])),
+        ("Units Consumed", str(b["current"] - b["previous"])),
+        ("Fixed Charges", b["fixed"]),
+        ("Energy Charges", b["energy"]),
+        ("Electricity Tax", b["tax"]),
+        ("Net Amount", b["total"]),
+    ]
+    lines = [(50, 50, "Tamil Nadu Power Distribution Corporation Ltd (TNPDCL / TANGEDCO)"),
+             (50, 70, "LT CURRENT CONSUMPTION BILL")]
+    for i, (label, value) in enumerate(rows):
+        lines += [(50, 100 + 20 * i, label), (300, 100 + 20 * i, value)]
+    return _pdf(lines)
+
+
+GENERATORS = {"bescom_bill.pdf": bescom_pdf, "tangedco_bill.pdf": tangedco_pdf}
+
+if __name__ == "__main__":
+    out = Path(__file__).parent / "out"
+    out.mkdir(exist_ok=True)
+    for name, make in GENERATORS.items():
+        (out / name).write_bytes(make())
+        print("wrote", out / name)
