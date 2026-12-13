@@ -1,0 +1,93 @@
+import io
+import json
+from collections import Counter
+
+import pandas as pd
+
+from app.processing.stages import pii, structured
+
+VALID_AADHAAR = "4991 1866 5246"  # passes Verhoeff
+FAILING_AADHAAR = "4991 1866 5247"  # last digit changed: fails Verhoeff, like the synthetic test data must
+
+
+def entities_in(text):
+    return {h.entity_type for h in pii.analyzer().analyze(text, language="en", entities=pii.ENTITIES)}
+
+
+def test_aadhaar_needs_the_checksum():
+    assert "IN_AADHAAR" in entities_in(f"Aadhaar {VALID_AADHAAR}")
+    assert "IN_AADHAAR" not in entities_in(f"Aadhaar {FAILING_AADHAAR}")
+
+
+def test_indian_mobile_is_a_phone_not_a_uk_nhs_number():
+    assert entities_in("9876543210") == {"PHONE_NUMBER"}
+
+
+def test_header_hints():
+    assert pii.entity_from_header("Aadhaar No") == "IN_AADHAAR"
+    assert pii.entity_from_header("account_holder_name") == "PERSON"
+    assert pii.entity_from_header("bank_name") is None
+    assert pii.entity_from_header("contact_person") == "PERSON"  # not PHONE: that would show the name's last 4 letters
+    assert pii.entity_from_header("amount") is None
+
+
+def test_aadhaar_that_fails_the_checksum_is_caught_by_the_number_check_and_named_by_the_header():
+    df = pd.DataFrame({"aadhaar_no": [FAILING_AADHAAR]})
+    schema = structured.mask_table(df, Counter())
+    assert df["aadhaar_no"][0] == "XXXX-XXXX-5247" and schema[0]["detected_by"] == "numbers"
+
+
+def test_data_beats_a_lying_header():
+    df = pd.DataFrame({"mobile": ["Priya Sharma", "Ramesh Gowda"]})  # header says phone, cells are names
+    schema = structured.mask_table(df, Counter())
+    assert schema[0]["pii_entity"] == "PERSON" and set(df["mobile"]) == {"<PERSON>"}
+
+
+def test_column_vote_masks_every_cell_even_ones_ner_misses():
+    df = pd.DataFrame({"party": ["Priya Sharma", "Ramesh Gowda", "Anil Kumar", "x7"]})  # header says nothing
+    schema = structured.mask_table(df, counts := Counter())
+    assert schema[0]["pii_entity"] == "PERSON" and schema[0]["detected_by"] == "values"
+    assert set(df["party"]) == {"<PERSON>"} and counts["PERSON"] == 4
+
+
+def test_long_number_column_is_masked_without_the_model_amounts_are_not():
+    df = pd.DataFrame({"ref": ["9876543210", "+91 91234 56780"], "amount": ["1250.50", "300"]})
+    schema = structured.mask_table(df, Counter())
+    assert schema[0]["detected_by"] == "numbers" and list(df["ref"]) == ["XXXXXX3210", "XXXXXXXXXXX6780"]
+    assert list(df["amount"]) == ["1250.50", "300"]
+
+
+def test_city_column_is_not_masked():
+    df = pd.DataFrame({"city": ["Bengaluru", "Chennai", "Mumbai"]})
+    structured.mask_table(df, Counter())
+    assert list(df["city"]) == ["Bengaluru", "Chennai", "Mumbai"]
+
+
+def test_free_text_cell_scan():
+    df = pd.DataFrame({"notes": ["call Ramesh on 9876543210", "paid in full"]})
+    schema = structured.mask_table(df, counts := Counter())
+    assert df["notes"][0] == "call <PERSON> on XXXXXX3210" and df["notes"][1] == "paid in full"
+    assert schema[0]["detected_by"] == "cells" and counts == {"PERSON": 1, "PHONE_NUMBER": 1}
+
+
+def test_ifsc_and_pincode_are_counted_not_masked():
+    df = pd.DataFrame({"ifsc": ["SBIN0001234"], "pincode": ["560001"]})
+    structured.mask_table(df, counts := Counter())
+    assert df.iloc[0].tolist() == ["SBIN0001234", "560001"] and counts == {"IFSC": 1, "IN_PINCODE": 1}
+
+
+def test_json_and_xlsx_become_tables():
+    rows = [{"name": "Priya Sharma", "contact": {"mobile": 9876543210}, "units": 42}, {"name": "Anil Kumar"}]
+    result = structured.process(".json", json.dumps(rows).encode())
+    assert result["tables"][0]["records"] == [  # numbers stay as written even when a record lacks the field
+        {"name": "<PERSON>", "contact.mobile": "XXXXXX3210", "units": "42"},
+        {"name": "<PERSON>", "contact.mobile": "", "units": ""},
+    ]
+
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf) as w:
+        pd.DataFrame({"pan": ["ABCPE1234F"]}).to_excel(w, sheet_name="kyc", index=False)
+        pd.DataFrame({"amount": ["100"]}).to_excel(w, sheet_name="totals", index=False)
+    result = structured.process(".xlsx", buf.getvalue())
+    assert [t["name"] for t in result["tables"]] == ["kyc", "totals"]
+    assert result["tables"][0]["records"] == [{"pan": "XXXXXX234F"}]

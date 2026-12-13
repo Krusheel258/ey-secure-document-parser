@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.errors import register_error_handling
 from app.api.routes import documents, health
 from app.core.config import Settings
 from app.processing.pipeline import run_pipeline
@@ -28,8 +29,10 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline = run_pipeli
     jobs = InMemoryJobQueue()
 
     app = FastAPI(title="EY Secure Document Parser", lifespan=lifespan)
-    app.state.document_service = DocumentService(repo, files, jobs, max_bytes=settings.max_upload_mb * 1024 * 1024)
+    max_bytes = settings.max_upload_mb * 1024 * 1024
+    app.state.document_service = DocumentService(repo, files, jobs, max_bytes=max_bytes)
     app.state.worker = ProcessingWorker(repo, files, jobs, pipeline)
+    register_error_handling(app, max_bytes)
     app.include_router(health.router)
     app.include_router(documents.router)
     return app
