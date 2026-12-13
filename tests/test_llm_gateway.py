@@ -26,7 +26,7 @@ def test_no_raw_pii_reaches_the_provider():
     result, trace = gateway.run(STEP, "d1", "CONFIDENTIAL", REDACTED, raw_text=RAW)
     assert result.summary == "a land sale" and trace["route"] == "redacted" and trace["llm_used"]
     # a caller bug (raw text passed as redacted) is caught by the pre-send scan, the provider never sees it
-    result, trace = gateway.run(STEP, "d2", "RESTRICTED", RAW)
+    result, trace = gateway.run(STEP, "d2", "CONFIDENTIAL", RAW)
     assert result is None and trace["outcome"] == "blocked_presend_scan" and "IN_AADHAAR" in trace["presend_findings"]
 
     sent = " ".join(user for _, user in provider.sent)
@@ -36,7 +36,8 @@ def test_no_raw_pii_reaches_the_provider():
 def test_policy_and_failures_degrade_to_no_result():
     provider = MockProvider("not json")
     gateway = LlmGateway(provider)
-    assert gateway.run(STEP, "d", "UNKNOWN_LEVEL", REDACTED)[1]["outcome"] == "blocked_by_policy"
+    for level in ("RESTRICTED", "UNKNOWN_LEVEL"):  # RESTRICTED: local model or no LLM (§4.5); we have no local model
+        assert gateway.run(STEP, "d", level, REDACTED)[1]["outcome"] == "blocked_by_policy"
     assert gateway.run(STEP, "d", "CONFIDENTIAL", REDACTED)[1]["outcome"] == "invalid_output"
     _, trace = gateway.run(STEP, "d", "PUBLIC", REDACTED, raw_text="Gazette notification on tariffs.")
     assert trace["route"] == "raw" and "Gazette" in provider.sent[-1][1]  # public text may go as it is
