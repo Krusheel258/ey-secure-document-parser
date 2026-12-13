@@ -6,6 +6,7 @@ from app.domain.document import Document, Status
 from app.queueing.job_queue import JobQueue
 from app.storage.document_repository import DocumentRepository
 from app.storage.file_store import FileStore
+from app.storage.vault import Vault
 
 log = logging.getLogger(__name__)
 
@@ -16,8 +17,10 @@ class ProcessingWorker:
     """Background consumer: takes document ids off the JobQueue, loads the file, runs the pipeline,
     and records the outcome. One thread, one document at a time."""
 
-    def __init__(self, repo: DocumentRepository, files: FileStore, jobs: JobQueue, pipeline: Pipeline) -> None:
+    def __init__(self, repo: DocumentRepository, files: FileStore, jobs: JobQueue, vault: Vault,
+                 pipeline: Pipeline) -> None:
         self._repo = repo
+        self._vault = vault
         self._files = files
         self._jobs = jobs
         self._pipeline = pipeline
@@ -39,7 +42,8 @@ class ProcessingWorker:
         doc.status = Status.PROCESSING
         self._repo.update(doc)
         try:
-            doc.result, _originals = self._pipeline(doc, self._files.get(doc_id))  # vault: next commit
+            doc.result, originals = self._pipeline(doc, self._files.get(doc_id))
+            self._vault.put(doc_id, originals)  # before DONE: a DONE document can always be rehydrated
             doc.status = Status.DONE
         except Exception as e:
             # only the error type: messages and tracebacks can carry document text (PII)
