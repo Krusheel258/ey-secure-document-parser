@@ -16,3 +16,7 @@ class EmptyFile(DomainError):
 
 class DocumentNotFound(DomainError):
     pass
+
+
+class VaultEntryGone(DomainError):
+    """Retention ran out or the document was deleted: the originals are shredded."""
