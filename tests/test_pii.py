@@ -81,26 +81,26 @@ def test_ifsc_and_pincode_are_counted_not_masked():
 def test_json_and_xlsx_become_tables():
     rows = [{"name": "Priya Sharma", "contact": {"mobile": 9876543210}, "units": 42}, {"name": "Anil Kumar"}]
     result, originals = tables.process(".json", json.dumps(rows).encode())
-    assert result["tables"][0]["records"] == [  # numbers stay as written even when a record lacks the field
+    assert result["extracted_fields"]["tables"][0]["records"] == [  # numbers stay as written even when a record lacks the field
         {"name": "<PERSON_1>", "contact.mobile": "<PHONE_NUMBER_1>", "units": "42"},
         {"name": "<PERSON_2>", "contact.mobile": "", "units": ""},
     ]
-    assert originals["<PHONE_NUMBER_1>"] == "9876543210" and result["sensitivity"] == "CONFIDENTIAL"
+    assert originals["<PHONE_NUMBER_1>"] == "9876543210" and result["sensitivity_level"] == "CONFIDENTIAL"
 
     buf = io.BytesIO()
     with pd.ExcelWriter(buf) as w:
         pd.DataFrame({"pan": ["ABCPE1234F"]}).to_excel(w, sheet_name="kyc", index=False)
         pd.DataFrame({"amount": ["100"]}).to_excel(w, sheet_name="totals", index=False)
     result, _ = tables.process(".xlsx", buf.getvalue())
-    assert [t["name"] for t in result["tables"]] == ["kyc", "totals"]
-    assert result["tables"][0]["records"] == [{"pan": "<IN_PAN_1>"}]
+    assert [t["name"] for t in result["extracted_fields"]["tables"]] == ["kyc", "totals"]
+    assert result["extracted_fields"]["tables"][0]["records"] == [{"pan": "<IN_PAN_1>"}]
 
 
 def test_same_value_same_token_and_aadhaar_is_never_vaulted():
     rows = [{"holder": "Priya Sharma", "aadhaar": VALID_AADHAAR, "ref": "123456789012"},
             {"holder": "Priya Sharma", "aadhaar": "12", "ref": "123456789012"}]
     result, originals = tables.process(".json", json.dumps(rows).encode())
-    records = result["tables"][0]["records"]
+    records = result["extracted_fields"]["tables"][0]["records"]
     assert records[0]["holder"] == records[1]["holder"] == "<PERSON_1>"  # rows still join on the token
     assert records[0]["aadhaar"] == "XXXX XXXX XXXX" and records[1]["aadhaar"] == "XX"
     assert records[0]["ref"] == "XXXXXXXXXXXX"  # unlabelled 12 digits: treated as Aadhaar, not vaulted
@@ -109,7 +109,7 @@ def test_same_value_same_token_and_aadhaar_is_never_vaulted():
 
 def test_no_personal_data_is_internal():
     result, originals = tables.process(".csv", b"ifsc,amount\nSBIN0001234,100\n")
-    assert result["sensitivity"] == "INTERNAL" and originals == {}
+    assert result["sensitivity_level"] == "INTERNAL" and originals == {}
     assert [s["stage"] for s in result["processing_trace"]] == ["parse", "detect_pii", "tokenize", "sensitivity"]
 
 

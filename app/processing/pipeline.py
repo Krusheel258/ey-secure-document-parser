@@ -36,6 +36,24 @@ def run_pipeline(doc: Document, content: bytes) -> tuple[dict, dict[str, str], b
     return {"file_type": doc.file_type, "size_bytes": len(content)}, {}, None  # DOCX: loop 4
 
 
+# §4.6 source names. A rule reading a text layer is exact; the same rule on OCR text can misread characters.
+SOURCES = {"pdf_text_layer": "deterministic", "ocr": "ocr_rule", "mixed": "ocr_rule"}
+CONFIDENCE = {"deterministic": 0.95, "ocr_rule": 0.8}  # heuristic, not a calibrated probability (ASSUMPTIONS)
+FAILED_CHECK = 0.5  # a field named in a validation error (units ≠ current − previous …) is doubtful
+
+
+def confidence(fields: dict | None, method: str, errors: list[str]) -> dict:
+    """Per-field confidence + source (§4.6). Missing fields get 0. An LLM-filled field will carry source "llm"."""
+    source = SOURCES.get(method, "ocr_rule")
+    out = {}
+    for name, value in (fields or {}).items():
+        score = 0.0 if value in (None, [], "") else CONFIDENCE[source]
+        if score and any(name in e for e in errors):
+            score = min(score, FAILED_CHECK)
+        out[name] = {"confidence": score, "source": source}
+    return out
+
+
 def process_text(pages: list[str], method: str = "pdf_text_layer",
                  tokens: pii.Tokens | None = None) -> tuple[dict, dict[str, str]]:
     """Steps 2–5 on the page texts. Pass `tokens` to read `tokens.hidden` afterwards (what to black out in the file)."""
@@ -57,7 +75,8 @@ def process_text(pages: list[str], method: str = "pdf_text_layer",
     trace.append({"stage": "redact_text", "hits": dict(hits)})
 
     # 5. how sensitive: from the PII found (fields + full text), not from the type
-    result["sensitivity"], why = sensitivity.level(tokens.found | set(hits), text, document_type)
-    trace.append({"stage": "sensitivity", "level": result["sensitivity"], "rule": why})
+    result["sensitivity_level"], why = sensitivity.level(tokens.found | set(hits), text, document_type)
+    trace.append({"stage": "sensitivity", "level": result["sensitivity_level"], "rule": why})
+    result["field_confidence"] = confidence(result.get("extracted_fields"), method, result.get("validation_errors", []))
     result["processing_trace"] = trace
     return result, tokens.originals

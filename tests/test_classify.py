@@ -28,20 +28,20 @@ def run(text):
 def test_sensitivity_is_the_stricter_of_found_and_expected_data():
     # no PAN/Aadhaar detected in this deed, but every sale deed carries them (Rule 114B): a miss can't lower it
     deed = run(DEED)
-    assert deed["sensitivity"] == "RESTRICTED" and "expected in every SALE_DEED" in deed["processing_trace"][-1]["rule"]
+    assert deed["sensitivity_level"] == "RESTRICTED" and "expected in every SALE_DEED" in deed["processing_trace"][-1]["rule"]
     found = run(DEED + " Vendor Aadhaar 9999 4105 7058.")
-    assert found["sensitivity"] == "RESTRICTED" and found["processing_trace"][-1]["rule"].startswith("found: government ID")
+    assert found["sensitivity_level"] == "RESTRICTED" and found["processing_trace"][-1]["rule"].startswith("found: government ID")
 
 
 def test_gazette_is_public_even_though_it_names_an_officer():
     result = run(GAZETTE)
-    assert (result["document_type"], result["sensitivity"]) == ("PUBLIC_NOTICE", "PUBLIC")
+    assert (result["document_type"], result["sensitivity_level"]) == ("PUBLIC_NOTICE", "PUBLIC")
 
 
 def test_title_verification_notice_is_a_confidential_notice_not_a_deed():
     # its body says "sale deed" + "schedule of property" + "purchase": the title decides
     result = run(TITLE_NOTICE)
-    assert (result["document_type"], result["sensitivity"]) == ("PUBLIC_NOTICE", "CONFIDENTIAL")
+    assert (result["document_type"], result["sensitivity_level"]) == ("PUBLIC_NOTICE", "CONFIDENTIAL")
 
 
 def test_keywords_match_whole_words_only():
@@ -58,12 +58,12 @@ def test_body_keywords_need_min_hits():
 def test_unknown_or_empty_never_goes_to_an_external_llm():
     for text in ("Some note about tariffs", ""):
         result, originals = pipeline.process_text([text])
-        assert result["document_type"] == "UNKNOWN" and result["sensitivity"] == "RESTRICTED" and originals == {}
+        assert result["document_type"] == "UNKNOWN" and result["sensitivity_level"] == "RESTRICTED" and originals == {}
 
 
 def test_eb_bill_still_routes_to_its_extractor():
     result = run("BESCOM\nBill Date: 01-02-2025\nUnits Consumed: 120 kWh\nNet Amount Payable: Rs. 500.00")
-    assert result["document_type"] == "EB_BILL" and "fields" in result
+    assert result["document_type"] == "EB_BILL" and "extracted_fields" in result
 
 
 def test_deed_mentioning_bescom_is_a_deed_and_gazette_name_change_is_private():
@@ -73,7 +73,7 @@ def test_deed_mentioning_bescom_is_a_deed_and_gazette_name_change_is_private():
     assert run(deed)["document_type"] == "SALE_DEED"
     name_change = ("THE GAZETTE OF INDIA\nPART IV\nCHANGE OF NAME\nI, Ramesh Kumar, S/o Suresh Kumar, residing at "
                    "12 MG Road, Bengaluru, have changed my name to Ramesh K. Gowda.")
-    assert (run(name_change)["document_type"], run(name_change)["sensitivity"]) == ("PUBLIC_NOTICE", "CONFIDENTIAL")
+    assert (run(name_change)["document_type"], run(name_change)["sensitivity_level"]) == ("PUBLIC_NOTICE", "CONFIDENTIAL")
 
 
 def test_rental_agreement_with_legal_boilerplate_is_unknown_not_a_notice():

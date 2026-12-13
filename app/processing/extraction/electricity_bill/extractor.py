@@ -245,7 +245,7 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     The pipeline redacts the full text afterwards, reusing these tokens."""
     template = match_template(text)
     if template is None:  # a bill by its content, from a board we haven't configured
-        return {"fields": None, "validation_errors": [],
+        return {"extracted_fields": None, "validation_errors": [],
                 "warnings": ["electricity bill from an unconfigured board: add boards/<board>.yaml"],
                 "redaction_counts": {}}, [{"stage": "extract_fields", "found": 0, "reason": "no board template"}]
     values, warnings = extract_fields(text, template)
@@ -264,5 +264,5 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     bill = EbBill(board_name=template["board"], state=template["state"], **values)
     errors, date_warnings = check(bill)
     trace.append({"stage": "validate", "errors": len(errors)})
-    return {"fields": bill.model_dump(mode="json"), "validation_errors": errors,
+    return {"extracted_fields": bill.model_dump(mode="json"), "validation_errors": errors,
             "warnings": warnings + date_warnings, "redaction_counts": counts}, trace

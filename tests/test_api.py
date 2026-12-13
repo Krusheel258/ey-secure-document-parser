@@ -146,7 +146,7 @@ def test_rehydrate_needs_the_rehydrator_role_and_returns_originals(client):
     analyzer()
     csv = b"customer_name,mobile,aadhaar_no\nPriya Sharma,9876543210,9999 4105 7058\n"
     doc_id = upload(client, name="kyc.csv", content=csv).json()["document_id"]
-    redacted = wait_until_finished(client, doc_id)["result"]["tables"][0]["records"][0]
+    redacted = wait_until_finished(client, doc_id)["result"]["extracted_fields"]["tables"][0]["records"][0]
     assert redacted == {"customer_name": "<PERSON_1>", "mobile": "<PHONE_NUMBER_1>", "aadhaar_no": "XXXX XXXX XXXX"}
 
     url = f"/documents/{doc_id}?rehydrate=true"
@@ -155,7 +155,7 @@ def test_rehydrate_needs_the_rehydrator_role_and_returns_originals(client):
     assert client.get(url, headers={"X-API-Key": "k-view"}).status_code == 403
     res = client.get(url, headers={"X-API-Key": "k-rehydrate"})
     assert res.status_code == 200
-    assert res.json()["result"]["tables"][0]["records"][0] == {
+    assert res.json()["result"]["extracted_fields"]["tables"][0]["records"][0] == {
         "customer_name": "Priya Sharma", "mobile": "9876543210", "aadhaar_no": "XXXX XXXX XXXX"}  # Aadhaar stays masked
     assert "Priya" not in str(client.get(f"/documents/{doc_id}").json())  # the stored result is still redacted
 

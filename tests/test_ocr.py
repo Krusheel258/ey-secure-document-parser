@@ -6,7 +6,7 @@ from synthetic.eb_bills import bescom_pdf, photo_png, scanned, tangedco_pdf, tss
 
 
 def missing(result):
-    return [k for k, v in result["fields"].items() if v is None]
+    return [k for k, v in result["extracted_fields"].items() if v is None]
 
 
 def test_clean_scan_is_read_like_the_digital_bill():
@@ -14,13 +14,13 @@ def test_clean_scan_is_read_like_the_digital_bill():
     result, originals = pipeline.process_text(pages, method)
     assert method == "ocr" and result["processing_trace"][0]["method"] == "ocr"
     assert missing(result) == [] and result["validation_errors"] == []
-    assert result["fields"]["total_amount"] == "2153.84" and "Priya Sharma" in originals.values()
+    assert result["extracted_fields"]["total_amount"] == "2153.84" and "Priya Sharma" in originals.values()
 
 
 def test_phone_photo_png_with_grid_layout_and_charges():
     result, _ = pipeline.process_text(*reader.extract(photo_png(tsspdcl_pdf()), ".png"))
     assert missing(result) == [] and result["validation_errors"] == []
-    assert len(result["fields"]["other_charges"]) == 5
+    assert len(result["extracted_fields"]["other_charges"]) == 5
 
 
 def test_noisy_tilted_scan_still_gets_most_fields():
@@ -39,4 +39,4 @@ def test_a_huge_photo_is_ocrd_at_a_capped_size():
     assert max(pymupdf.open(stream=photo, filetype="png")[0].rect) > 4000
     start = time.perf_counter()
     result, _ = pipeline.process_text(*reader.extract(photo, ".png"))
-    assert time.perf_counter() - start < 10 and result["fields"]["total_amount"] == "2153.84"
+    assert time.perf_counter() - start < 10 and result["extracted_fields"]["total_amount"] == "2153.84"

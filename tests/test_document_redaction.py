@@ -26,7 +26,7 @@ def test_full_text_is_redacted_not_only_the_fields():
     result, _ = run(bescom_pdf())
     text = "\n".join(result["redacted_text"])
     assert NAME not in text and ACCOUNT not in text
-    assert result["fields"]["consumer_name"] in text  # the same token as the field: "<PERSON_1>" reads consistently
+    assert result["extracted_fields"]["consumer_name"] in text  # the same token as the field: "<PERSON_1>" reads consistently
 
 
 def test_digital_pdf_text_is_removed_not_just_covered():
@@ -111,6 +111,6 @@ def test_searchable_scan_is_read_from_its_pixels_not_its_hidden_text():
     doc[0].insert_text((72, 760), "copier OCR layer without the consumer name at all", render_mode=3)  # invisible
     result, (redacted, step) = run(doc.tobytes())
     assert step["methods"] == ["flattened_image"]  # treated as a scan
-    assert result["fields"]["consumer_name"] == "<PERSON_1>"  # the name came from the pixels
+    assert result["extracted_fields"]["consumer_name"] == "<PERSON_1>"  # the name came from the pixels
     with pymupdf.open(stream=redacted, filetype="pdf") as out:
         assert "Priya" not in " ".join(w[4] for w in ocr.ocr_words(out[0], angle=0)[0])
