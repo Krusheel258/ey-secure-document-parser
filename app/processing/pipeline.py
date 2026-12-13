@@ -2,7 +2,8 @@
 
     PDF / image:  read text → classify → extract fields (per type) → redact full text → sensitivity → redact the file
     CSV/XLSX/JSON: tables → mask PII columns and cells
-    (loop 4 next: LLM gateway after redaction, only on redacted text, by sensitivity)
+    then, only where rules can't (a notice's summary, bill fields the rules missed): the LLM gateway, which
+    decides by sensitivity_level what text may go (raw / redacted / nothing) and scans it before it leaves
 
 Each step is a plain function in its own package: reading/, classification/, extraction/, privacy/."""
 from collections.abc import Callable
@@ -11,7 +12,10 @@ from app.domain.document import Document
 from app.processing.classification import classifier
 from app.processing.extraction import tables
 from app.processing.extraction.electricity_bill import extractor as electricity_bill
+from app.processing.extraction.public_notice import extractor as public_notice
 from app.processing.extraction.sale_deed import extractor as sale_deed
+from app.processing.llm.gateway import LlmGateway, default_gateway, load_step
+from app.processing.llm.schemas import EbBillFill
 from app.processing.privacy import document_redaction, pii, sensitivity
 from app.processing.reading import reader
 
@@ -19,6 +23,7 @@ from app.processing.reading import reader
 EXTRACTORS: dict[str, Callable[[str, pii.Tokens], tuple[dict, list[dict]]]] = {
     "EB_BILL": electricity_bill.extract,
     "SALE_DEED": sale_deed.extract,
+    "PUBLIC_NOTICE": public_notice.extract,
 }
 
 
@@ -31,7 +36,7 @@ def run_pipeline(doc: Document, content: bytes) -> tuple[dict, dict[str, str], b
         pdf = reader.to_pdf(content, doc.file_type)
         pages, method = reader.read(pdf)                                         # 1. read text
         tokens = pii.Tokens()
-        result, originals = process_text([reader.text_of(p) for p in pages], method, tokens)  # 2–5
+        result, originals = process_text([reader.text_of(p) for p in pages], method, tokens, doc.id)  # 2–6
         redacted, step = document_redaction.redact(pdf, pages, tokens.hidden)    # 6. redact the file itself
         result["processing_trace"].append(step)
         return result, originals, redacted
@@ -56,8 +61,37 @@ def confidence(fields: dict | None, method: str, errors: list[str]) -> dict:
     return out
 
 
-def process_text(pages: list[str], method: str = "pdf_text_layer",
-                 tokens: pii.Tokens | None = None) -> tuple[dict, dict[str, str]]:
+# document type → the LLM step that helps it. SALE_DEED has none: it is RESTRICTED (no external LLM, D43/D45).
+LLM_STEPS = {"PUBLIC_NOTICE": "notice-summary", "EB_BILL": "eb-bill-fill"}
+LLM_CONFIDENCE = 0.7  # a model's reading: checked against a schema, not against the page
+
+
+def llm_assist(result: dict, raw_text: str, doc_id: str, gateway: LlmGateway, trace: list[dict]) -> set[str]:
+    """Asks the LLM only for what rules left empty. Returns the fields it filled (their source becomes "llm")."""
+    fields, name = result.get("extracted_fields"), LLM_STEPS.get(result["document_type"])
+    if not name or not fields:
+        return set()
+    variables = {}
+    if name == "eb-bill-fill":
+        missing = [k for k in EbBillFill.model_fields if fields.get(k) is None]
+        if not missing:
+            trace.append({"stage": "llm", "step": name, "outcome": "not_needed", "llm_used": False})
+            return set()
+        variables["fields"] = ", ".join(missing)
+    reply, step_trace = gateway.run(load_step(name), doc_id, result["sensitivity_level"],
+                                    "\n".join(result["redacted_text"]), raw_text=raw_text, **variables)
+    trace.append(step_trace)
+    filled = set()
+    for key, value in (reply.model_dump(mode="json") if reply else {}).items():
+        key = "date" if key == "notice_date" else key
+        if key in fields and fields[key] is None and value is not None:  # rules win; the LLM only fills gaps
+            fields[key] = value
+            filled.add(key)
+    return filled
+
+
+def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.Tokens | None = None,
+                 doc_id: str = "-", gateway: LlmGateway | None = None) -> tuple[dict, dict[str, str]]:
     """Steps 2–5 on the page texts. Pass `tokens` to read `tokens.hidden` afterwards (what to black out in the file)."""
     tokens = tokens if tokens is not None else pii.Tokens()
     text = "\n".join(pages)
@@ -79,6 +113,10 @@ def process_text(pages: list[str], method: str = "pdf_text_layer",
     # 5. how sensitive: from the PII found (fields + full text), not from the type
     result["sensitivity_level"], why = sensitivity.level(tokens.found | set(hits), text, document_type)
     trace.append({"stage": "sensitivity", "level": result["sensitivity_level"], "rule": why})
+
+    filled = llm_assist(result, text, doc_id, gateway or default_gateway(), trace)  # 6. LLM, by policy
     result["field_confidence"] = confidence(result.get("extracted_fields"), method, result.get("validation_errors", []))
+    for name in filled:
+        result["field_confidence"][name] = {"confidence": LLM_CONFIDENCE, "source": "llm"}
     result["processing_trace"] = trace
     return result, tokens.originals

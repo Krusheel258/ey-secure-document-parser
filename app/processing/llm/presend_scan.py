@@ -12,7 +12,8 @@ CHECKED = [e for e in pii.ENTITIES if e not in pii.KEEP]  # IFSC/pincode are kep
 
 def findings(prompt: str) -> list[str]:
     """Entity types of raw PII found (empty = safe to send). Never returns the values themselves."""
-    text = SAFE.sub("", prompt)
+    # a neutral "<>" (not ""): deleting a token would glue its label to the next words ("residing at - 560003, who…")
+    text = SAFE.sub("<>", prompt)
     try:
         hits = pii.analyzer().analyze(text, language="en", entities=CHECKED, score_threshold=pii.MIN_SCORE)
     except Exception as e:  # a broken scanner must never mean "nothing found"

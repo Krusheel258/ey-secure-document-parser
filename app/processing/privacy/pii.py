@@ -85,16 +85,19 @@ class LabelledValue(EntityRecognizer):
     def analyze(self, text, entities, nlp_artifacts=None):
         out = []
         for m in self.rx.finditer(text):
-            value = m.group(1).rstrip(" ,-")  # trailing separators before a pincode stay readable
+            raw = m.group(1)
+            value = raw.lstrip(" :.-,").rstrip(" ,-")  # separators around the value stay readable
+            start = m.start(1) + len(raw) - len(raw.lstrip(" :.-,"))
             if value and not value.startswith("<"):  # "<LOCATION_1>" is our own token, already hidden
-                out.append(RecognizerResult(self.supported_entities[0], m.start(1), m.start(1) + len(value), self.score))
+                out.append(RecognizerResult(self.supported_entities[0], start, start + len(value), self.score))
         return out
 
 
 # label regex, value regex, score: higher than Presidio's guesses so the labelled reading wins an overlap
 LABELLED = [
     ("IN_AADHAAR", r"\b(?:aadhaa?r|uid)\b", r"\d{4}[\s-]{0,20}\d{4}[\s-]{0,20}\d{4}\b", 0.95),  # whatever its checksum
-    ("ADDRESS", r"\b(?:residing at|resident of|r/o|address)", r"[^\n;]{3,120}?(?=,?\s*-?\s*\b\d{6}\b|\n|;|$|,?\s*hereinafter)", 0.85),
+    ("ADDRESS", r"\b(?:residing at|resident of|r/o|address)", r"(?!\d{6}\b)[^\n;]{3,120}?(?=,?\s*-?\s*\b\d{6}\b|\n|;|$|,?\s*hereinafter)", 0.85),
+     # (?!pincode): once a token is stripped, "residing at - 560003, who…" must not read as a new address
     ("PERSON", r"\b(?:thiru|tmt|selvi|sri|smt|shri|kumari|s/o|d/o|w/o|c/o)\.?",
      r"(?-i:[A-Z][a-zA-Z.]*(?:\s+[A-Z][a-zA-Z.]*){0,3})", 0.85),
     ("SURVEY_NUMBER", r"\b(?:survey|s\.\s?no|sy)", r"\d+(?:[/-]\d+[A-Z]?)*\b", 0.85),

@@ -106,3 +106,15 @@ class LlmGateway:
         trace |= {"outcome": outcome, "llm_used": outcome == "ok"}
         log.info("llm_call %s", json.dumps({"doc_id": doc_id, **trace}))
         return result, trace
+
+
+@cache
+def default_gateway() -> "LlmGateway":
+    """The process-wide gateway, provider from settings. Tests set LLM_PROVIDER=mock (tests/conftest.py)."""
+    from app.core.config import Settings
+    from app.processing.llm.providers.gemini import GeminiProvider
+    from app.processing.llm.providers.mock import MockProvider
+
+    settings = Settings()
+    use_gemini = settings.llm_provider == "gemini" or (settings.llm_provider == "auto" and settings.gemini_api_key)
+    return LlmGateway(GeminiProvider(settings.gemini_api_key, settings.llm_model) if use_gemini else MockProvider())
