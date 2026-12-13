@@ -10,7 +10,8 @@ from app.processing.privacy import pii
 
 CONFIG = Path(__file__).parent / "rules.yaml"
 TITLE_LINES = 5
-PRIVATE_PII = {"IN_AADHAAR", "IN_PAN", "PHONE_NUMBER", "EMAIL_ADDRESS"}  # names/places alone: a gazette names officers
+PRIVATE_PII = {"IN_AADHAAR", "IN_PAN", "PHONE_NUMBER", "EMAIL_ADDRESS"}  # a name alone isn't enough: gazettes name officers;
+# a private person is recognised by the markers in rules.yaml (S/o, residing at, changed my name…)
 
 
 @cache
@@ -31,15 +32,16 @@ def classify(text: str) -> tuple[str, str]:
     """(document_type, the rule that decided it)."""
     if not text.strip():
         return "UNKNOWN", "no text found, even with OCR"
-    if template := electricity_bill.match_template(text):
-        return "EB_BILL", f"board name found ({template['board']})"
     title = "\n".join([line for line in text.splitlines() if line.strip()][:TITLE_LINES])
-    # the title decides first: a title-verification notice also says "sale deed" and "purchaser" in its body;
-    # only title phrases count there, else a one-word heading ("Vendor") would decide
+    # the title decides first: a title-verification notice also says "sale deed" and "purchaser" in its body,
+    # and a Karnataka deed says "BESCOM electricity connection"; only title phrases count there, else a
+    # one-word heading ("Vendor") would decide
     first = min(((m.start(), name, t) for name, spec in types().items() for t in spec["titles"]
                  if (m := _at(t, title))), default=None)
     if first:  # earliest title phrase wins: a stamp-paper line may come before "SALE DEED"
         return first[1], f"title says {first[2]!r}"
+    if template := electricity_bill.match_template(text):
+        return "EB_BILL", f"board name found ({template['board']})"
     for name, spec in types().items():
         if len(hits := _found(spec["keywords"], text)) >= spec["min_hits"]:
             return name, f"{len(hits)} keywords (needs {spec['min_hits']})"
@@ -51,7 +53,7 @@ def sensitivity(document_type: str, text: str, pii_hits: dict[str, int]) -> str:
     if document_type == "EB_BILL" or document_type not in types():
         return "CONFIDENTIAL"
     spec = types()[document_type]
-    if spec["sensitivity"] == "PUBLIC" and (PRIVATE_PII & pii_hits.keys() or _found(spec.get("private_if_any", []), text)):
+    if spec["sensitivity"] == "PUBLIC" and (PRIVATE_PII & pii_hits.keys() or _found(spec.get("private_person_markers", []), text)):
         return "CONFIDENTIAL"
     return spec["sensitivity"]
 
