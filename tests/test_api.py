@@ -7,8 +7,11 @@ from app.core.config import Settings
 from app.main import create_app
 
 
+KEYS = {"k-rehydrate": "rehydrator", "k-view": "viewer"}
+
+
 def make_client(tmp_path, **kwargs):
-    settings = Settings(max_upload_mb=1, storage_dir=tmp_path)
+    settings = Settings(max_upload_mb=1, storage_dir=tmp_path, api_keys=KEYS)
     return TestClient(create_app(settings, **kwargs))  # use with "with": it runs startup, which starts the worker
 
 
@@ -99,7 +102,7 @@ def test_reuploading_a_failed_document_retries_it(tmp_path):
         calls.append(1)
         if len(calls) == 1:
             raise TimeoutError()  # e.g. the LLM was down
-        return {"ok": True}
+        return {"ok": True}, {}
 
     with make_client(tmp_path, pipeline=fails_first_time) as client:
         doc_id = upload(client).json()["document_id"]
@@ -108,3 +111,41 @@ def test_reuploading_a_failed_document_retries_it(tmp_path):
         doc = wait_until_finished(client, doc_id)
     assert doc["status"] == "DONE"
     assert doc["error"] is None
+
+
+def test_csv_upload_comes_back_masked(client):
+    from app.processing.stages.pii import analyzer
+    analyzer()  # load spaCy once up front, so the worker's first document isn't slower than the wait below
+    csv = b"customer_name,mobile,aadhaar_no,notes\nPriya Sharma,9876543210,4991 1866 5246,call Ramesh on 9123456780\n"
+    doc = wait_until_finished(client, upload(client, name="customers.csv", content=csv).json()["document_id"])
+    assert doc["status"] == "DONE" and doc["result"]["document_type"] == "STRUCTURED_DATA"
+    for raw in ("Priya", "9876543210", "4991 1866 5246", "Ramesh", "9123456780"):
+        assert raw not in str(doc)  # no raw PII anywhere in the response
+    assert doc["result"]["redaction_counts"] == {"PERSON": 2, "PHONE_NUMBER": 2, "IN_AADHAAR": 1}
+
+
+def test_rehydrate_needs_the_rehydrator_role_and_returns_originals(client):
+    from app.processing.stages.pii import analyzer
+    analyzer()
+    csv = b"customer_name,mobile,aadhaar_no\nPriya Sharma,9876543210,4991 1866 5246\n"
+    doc_id = upload(client, name="kyc.csv", content=csv).json()["document_id"]
+    redacted = wait_until_finished(client, doc_id)["result"]["tables"][0]["records"][0]
+    assert redacted == {"customer_name": "<PERSON_1>", "mobile": "<PHONE_NUMBER_1>", "aadhaar_no": "XXXX XXXX XXXX"}
+
+    url = f"/documents/{doc_id}?rehydrate=true"
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers={"X-API-Key": "wrong"}).status_code == 401
+    assert client.get(url, headers={"X-API-Key": "k-view"}).status_code == 403
+    res = client.get(url, headers={"X-API-Key": "k-rehydrate"})
+    assert res.status_code == 200
+    assert res.json()["result"]["tables"][0]["records"][0] == {
+        "customer_name": "Priya Sharma", "mobile": "9876543210", "aadhaar_no": "XXXX XXXX XXXX"}  # Aadhaar stays masked
+    assert "Priya" not in str(client.get(f"/documents/{doc_id}").json())  # the stored result is still redacted
+
+
+def test_rehydrate_after_shredding_is_410(client):
+    doc_id = upload(client, name="a.csv", content=b"amount\n100\n").json()["document_id"]
+    wait_until_finished(client, doc_id)
+    client.app.state.worker._vault.delete(doc_id)
+    res = client.get(f"/documents/{doc_id}?rehydrate=true", headers={"X-API-Key": "k-rehydrate"})
+    assert res.status_code == 410
