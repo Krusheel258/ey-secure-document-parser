@@ -27,14 +27,14 @@ def test_header_hints():
     assert pii.entity_from_header("Aadhaar No") == "IN_AADHAAR"
     assert pii.entity_from_header("account_holder_name") == "PERSON"
     assert pii.entity_from_header("bank_name") is None
-    assert pii.entity_from_header("contact_person") == "PERSON"  # not PHONE: that would show the name's last 4 letters
+    assert pii.entity_from_header("contact_person") == "PERSON"  # the name wins over "contact"
     assert pii.entity_from_header("amount") is None
 
 
 def test_aadhaar_that_fails_the_checksum_is_caught_by_the_number_check_and_named_by_the_header():
     df = pd.DataFrame({"aadhaar_no": [FAILING_AADHAAR]})
     schema = structured.mask_table(df, Counter(), pii.Tokens())
-    assert df["aadhaar_no"][0] == "XXXX-XXXX-5247" and schema[0]["detected_by"] == "numbers"
+    assert df["aadhaar_no"][0] == "XXXX XXXX XXXX" and schema[0]["detected_by"] == "numbers"
 
 
 def test_data_beats_a_lying_header():
@@ -100,8 +100,8 @@ def test_same_value_same_token_and_aadhaar_is_never_vaulted():
     result, originals = structured.process(".json", json.dumps(rows).encode())
     records = result["tables"][0]["records"]
     assert records[0]["holder"] == records[1]["holder"] == "<PERSON_1>"  # rows still join on the token
-    assert records[0]["aadhaar"] == "XXXX-XXXX-5246" and records[1]["aadhaar"] == "XX"  # too short: hidden whole
-    assert records[0]["ref"] == "XXXX-XXXX-9012"  # unlabelled 12 digits: treated as Aadhaar, not vaulted
+    assert records[0]["aadhaar"] == "XXXX XXXX XXXX" and records[1]["aadhaar"] == "XX"
+    assert records[0]["ref"] == "XXXXXXXXXXXX"  # unlabelled 12 digits: treated as Aadhaar, not vaulted
     assert set(originals.values()) == {"Priya Sharma"}
 
 

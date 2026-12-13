@@ -51,4 +51,5 @@ def _master_key(settings: Settings) -> bytes:
     return AESGCM.generate_key(bit_length=256)
 
 
+logging.basicConfig(level=logging.INFO)  # else Python drops INFO lines, including the rehydrate audit trail
 app = create_app()

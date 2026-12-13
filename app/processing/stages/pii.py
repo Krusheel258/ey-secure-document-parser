@@ -1,6 +1,6 @@
 """PII detection + masking, shared by every document type.
 Detection = Presidio recognizers (regex + checksum + context) and spaCy NER for names/places.
-Masking = one policy (mask_value): PII → <TYPE_n> token, Aadhaar → last 4, IFSC/pincode kept."""
+Masking = one policy (mask_value): PII → <TYPE_n> token, Aadhaar → all digits X, IFSC/pincode kept."""
 
 import re
 from collections import Counter
@@ -12,9 +12,8 @@ from presidio_anonymizer import AnonymizerEngine, OperatorConfig
 
 
 def _aadhaar(value: str) -> str:
-    digits = re.sub(r"\D", "", value)
-    # UIDAI's own "masked Aadhaar" shows the last 4; anything that isn't 12 digits is hidden whole
-    return "XXXX-XXXX-" + digits[-4:] if len(digits) == 12 else "X" * len(value)
+    # every digit hidden (no last 4: no rule needs it, see D26); the shape stays so a reader sees "an Aadhaar was here"
+    return re.sub(r"\d", "X", value)
 
 
 class Tokens:

@@ -31,7 +31,7 @@ def mask_table(df: pd.DataFrame, counts: Counter, tokens: pii.Tokens) -> list[di
         hint = pii.entity_from_header(str(col))  # only names or backs up what the data says: a header can lie
         entity, detected_by = pii.entity_from_numbers(values), "numbers"
         if entity and hint in pii.NUMBER_ENTITIES:
-            entity = hint  # data says "ID column", header says which kind: Aadhaar gets XXXX-XXXX-1234
+            entity = hint  # data says "ID column", header says which kind: Aadhaar gets every digit masked, not a token
         if entity is None:
             entity, detected_by = pii.entity_from_values(values), "values"
         if entity is None and hint:
@@ -67,7 +67,7 @@ def process(file_type: str, content: bytes) -> tuple[dict, dict[str, str]]:
         {"stage": "parse", "tables": len(tables), "rows": sum(len(t["records"]) for t in tables)},
         {"stage": "detect_pii", "entities": dict(counts)},
         {"stage": "tokenize", "tokens": len(tokens.originals)},
-        {"stage": "classify", "sensitivity": "CONFIDENTIAL" if personal else "INTERNAL", "rule": "personal data found"},
+        {"stage": "classify", "sensitivity": "CONFIDENTIAL" if personal else "INTERNAL", "rule": "CONFIDENTIAL if personal data found, else INTERNAL"},
     ]
     result = {"document_type": "STRUCTURED_DATA", "sensitivity": trace[-1]["sensitivity"], "tables": tables,
               "redaction_counts": dict(counts), "processing_trace": trace}
