@@ -111,7 +111,7 @@ def msedcl_pdf(b: dict = MSEDCL_BILL) -> bytes:
 GENERATORS = {"bescom_bill.pdf": bescom_pdf, "tangedco_bill.pdf": tangedco_pdf, "msedcl_bill.pdf": msedcl_pdf}
 
 if __name__ == "__main__":
-    out = Path(__file__).parent / "out"
+    out = Path(__file__).parent / "samples"
     out.mkdir(exist_ok=True)
     for name, make in GENERATORS.items():
         (out / name).write_bytes(make())
