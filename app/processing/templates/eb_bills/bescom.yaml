@@ -1,0 +1,20 @@
+# BESCOM (Karnataka). Labels: ey-eb-bill-labels-research.md. A new board = a new file like this one, no code.
+board: BESCOM
+state: Karnataka
+match_any: ["BESCOM", "Bangalore Electricity Supply"]
+date_formats: ["%d-%m-%Y"]
+labels:
+  consumer_number: ["Account ID", "RR No.", "Consumer No."]
+  consumer_name: ["Name"]
+  service_address: ["Address"]
+  tariff_category: ["Tariff", "Tariff Category"]
+  bill_date: ["Bill Date"]
+  billing_period: ["Billing Period", "Bill Period"]
+  due_date: ["Due Date"]
+  previous_reading: ["Previous Reading"]
+  current_reading: ["Present Reading", "Current Reading"]
+  units_consumed: ["Units Consumed (Net Consumption)", "Net Consumption", "Units Consumed"]
+  fixed_charges: ["Fixed Charges"]
+  energy_charges: ["Energy Charges"]
+  taxes: ["Tax", "Electricity Tax"]
+  total_amount: ["Net Amount Payable", "Total Bill Amount Due", "Net Amount"]

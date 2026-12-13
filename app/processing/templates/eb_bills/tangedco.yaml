@@ -1,0 +1,20 @@
+# TANGEDCO / TNPDCL (Tamil Nadu). Bills every two months; two-column layout.
+board: TANGEDCO
+state: Tamil Nadu
+match_any: ["TANGEDCO", "TNPDCL", "Tamil Nadu Power Distribution", "Tamil Nadu Generation and Distribution"]
+date_formats: ["%d/%m/%Y", "%d-%m-%Y"]
+labels:
+  consumer_number: ["Service Connection Number", "SC No.", "Consumer No."]
+  consumer_name: ["Consumer Name", "Name of Consumer"]
+  service_address: ["Address"]
+  tariff_category: ["Tariff"]
+  bill_date: ["Assessment Date", "Bill Date"]
+  billing_period: ["Bill Period", "Billing Period"]
+  due_date: ["Last Date for Payment", "Due Date"]
+  previous_reading: ["Previous Reading"]
+  current_reading: ["Current Reading", "Present Reading"]
+  units_consumed: ["Units Consumed", "Consumption", "Net Consumption"]
+  fixed_charges: ["Fixed Charges"]
+  energy_charges: ["Energy Charges"]
+  taxes: ["Electricity Tax", "Tax"]
+  total_amount: ["Net Amount Payable", "Grand Total Payable", "Net Amount"]

@@ -5,6 +5,9 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
+from synthetic.eb_bills import bescom_pdf
+
+BILL = bescom_pdf()
 
 
 KEYS = {"k-rehydrate": "rehydrator", "k-view": "viewer"}
@@ -21,7 +24,7 @@ def client(tmp_path):
         yield c
 
 
-def upload(client, name="bill.pdf", content=b"%PDF-1.7 hello"):
+def upload(client, name="Ramesh_Aadhaar.pdf", content=BILL):
     return client.post("/documents", files={"file": (name, content)})
 
 
@@ -44,12 +47,12 @@ def test_upload_is_processed_in_background(client):
     assert res.status_code == 202
     doc = wait_until_finished(client, res.json()["document_id"])
     assert doc["status"] == "DONE"
-    assert doc["result"]["file_type"] == ".pdf"
-    assert "bill" not in str(doc)  # filename is never echoed back
+    assert doc["result"]["document_type"] == "EB_BILL"
+    assert "Ramesh" not in str(doc)  # filename is never echoed back
 
 
 def test_file_is_stored_on_disk_under_its_id(client, tmp_path):
-    doc_id = upload(client, name="Ramesh_Aadhaar.pdf").json()["document_id"]
+    doc_id = upload(client).json()["document_id"]
     assert [p.name for p in tmp_path.iterdir()] == [doc_id]  # stored by id, never by the original name
 
 
