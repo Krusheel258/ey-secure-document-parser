@@ -16,10 +16,16 @@ private_person_markers:
    my client, my clients, objection, intending to purchase, intends to purchase, title deeds,
    encumbrance, lien, claim of any nature]
 
-# Safety net, not the rule: the level never drops below this for types where a detector miss would hurt
-# (blurry OCR can lose an Aadhaar; NER can miss a name). Delete a line to trust the data alone.
+# What each document TYPE normally carries, from sources. The level is the stricter of what we FOUND and what the
+# type is EXPECTED to hold: if a sale deed shows no PAN, our detector more likely missed it than the deed lacks it,
+# so a miss can never send it out (fail closed). A new type declares its own list (e.g. a gift deed, once sourced).
+expected:
+  EB_BILL: [PERSON, LOCATION, ACCOUNT_NUMBER]  # consumer name, service address, consumer number (§4.3 🔒 fields)
+  SALE_DEED: [PERSON, IN_PAN, IN_AADHAAR]      # PAN quoted under Income Tax Rule 114B; Aadhaar authentication at
+                                               # registration in several states (take-home/ey-gazette-personal-data-research.md)
+  PUBLIC_NOTICE: []                            # nothing expected: the data decides
+
+# Types we can't profile: a floor instead.
 minimum:
-  EB_BILL: CONFIDENTIAL
-  SALE_DEED: CONFIDENTIAL
-  UNKNOWN: CONFIDENTIAL
-  STRUCTURED_DATA: INTERNAL  # business exports: not public even without personal data
+  UNKNOWN: RESTRICTED         # we don't know what's inside: never to an external LLM (✋ user rule)
+  STRUCTURED_DATA: INTERNAL   # business exports: not public even without personal data (no LLM for tables anyway)

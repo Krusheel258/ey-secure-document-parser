@@ -25,11 +25,12 @@ def run(text):
     return pipeline.process_text([text])[0]
 
 
-def test_sensitivity_comes_from_the_data_not_the_type():
-    # the same deed: RESTRICTED because of the Aadhaar in it, not because it says "SALE DEED"
-    assert (run(DEED)["document_type"], run(DEED)["sensitivity"]) == ("SALE_DEED", "CONFIDENTIAL")  # type minimum
-    with_aadhaar = run(DEED + " Vendor Aadhaar 2341 2341 2346.")
-    assert with_aadhaar["sensitivity"] == "RESTRICTED" and "government ID" in with_aadhaar["processing_trace"][-1]["rule"]
+def test_sensitivity_is_the_stricter_of_found_and_expected_data():
+    # no PAN/Aadhaar detected in this deed, but every sale deed carries them (Rule 114B): a miss can't lower it
+    deed = run(DEED)
+    assert deed["sensitivity"] == "RESTRICTED" and "expected in every SALE_DEED" in deed["processing_trace"][-1]["rule"]
+    found = run(DEED + " Vendor Aadhaar 2341 2341 2346.")
+    assert found["sensitivity"] == "RESTRICTED" and found["processing_trace"][-1]["rule"].startswith("found: government ID")
 
 
 def test_gazette_is_public_even_though_it_names_an_officer():
@@ -54,10 +55,10 @@ def test_body_keywords_need_min_hits():
     assert classifier.classify("Agreement\nvendor, purchaser and sale consideration agreed")[0] == "SALE_DEED"
 
 
-def test_unknown_or_empty_is_confidential():
+def test_unknown_or_empty_never_goes_to_an_external_llm():
     for text in ("Some note about tariffs", ""):
         result, originals = pipeline.process_text([text])
-        assert result["document_type"] == "UNKNOWN" and result["sensitivity"] == "CONFIDENTIAL" and originals == {}
+        assert result["document_type"] == "UNKNOWN" and result["sensitivity"] == "RESTRICTED" and originals == {}
 
 
 def test_eb_bill_still_routes_to_its_extractor():

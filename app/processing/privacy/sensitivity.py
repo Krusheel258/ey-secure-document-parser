@@ -20,20 +20,27 @@ def markers_in(text: str) -> list[str]:
             if re.search(rf"(?<!\w){re.escape(m)}(?!\w)", text, re.IGNORECASE)]
 
 
-def level(found: set[str], text: str, document_type: str) -> tuple[str, str]:
-    """(level, why). `found` = entity types detected anywhere in the document."""
+def _by_entities(found: set[str], text: str) -> tuple[str, str]:
     r = rules()
     if hits := found & set(r["restricted_entities"]):
-        by_data, why = "RESTRICTED", f"government ID found: {sorted(hits)}"
-    elif hits := found - set(r["internal_entities"]) - set(r["not_personal"]):
-        by_data, why = "CONFIDENTIAL", f"personal data found: {sorted(hits)}"
-    elif (names := found & set(r["internal_entities"])) and markers_in(text):
-        by_data, why = "CONFIDENTIAL", "names of a private person (relation/address markers)"
-    elif names:
-        by_data, why = "INTERNAL", "names only"
-    else:
-        by_data, why = "PUBLIC", "no personal data found"
-    floor = r["minimum"].get(document_type, "PUBLIC")
-    if LEVELS.index(floor) > LEVELS.index(by_data):
-        return floor, f"{why}; raised to the {document_type} minimum"
-    return by_data, why
+        return "RESTRICTED", f"government ID: {sorted(hits)}"
+    if hits := found - set(r["internal_entities"]) - set(r["not_personal"]):
+        return "CONFIDENTIAL", f"personal data: {sorted(hits)}"
+    if (names := found & set(r["internal_entities"])) and markers_in(text):
+        return "CONFIDENTIAL", "names of a private person (relation/address markers)"
+    if names:
+        return "INTERNAL", "names only"
+    return "PUBLIC", "no personal data"
+
+
+def level(found: set[str], text: str, document_type: str) -> tuple[str, str]:
+    """(level, why). The stricter of: what was FOUND in the document, what its type is EXPECTED to carry
+    (a detector miss can't lower it), and the type's minimum."""
+    r = rules()
+    candidates = [(*_by_entities(found, text), "found")]
+    if expected := r["expected"].get(document_type):
+        candidates.append((*_by_entities(set(expected), ""), f"expected in every {document_type}"))
+    if floor := r["minimum"].get(document_type):
+        candidates.append((floor, f"{document_type} minimum", "rule"))
+    best, why, source = max(candidates, key=lambda c: LEVELS.index(c[0]))
+    return best, f"{source}: {why}"
