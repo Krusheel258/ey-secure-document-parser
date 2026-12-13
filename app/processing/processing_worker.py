@@ -9,7 +9,7 @@ from app.storage.file_store import FileStore
 
 log = logging.getLogger(__name__)
 
-Pipeline = Callable[[Document, bytes], dict]
+Pipeline = Callable[[Document, bytes], tuple[dict, dict[str, str]]]  # (result, token → original)
 
 
 class ProcessingWorker:
@@ -39,7 +39,7 @@ class ProcessingWorker:
         doc.status = Status.PROCESSING
         self._repo.update(doc)
         try:
-            doc.result = self._pipeline(doc, self._files.get(doc_id))
+            doc.result, _originals = self._pipeline(doc, self._files.get(doc_id))  # vault: next commit
             doc.status = Status.DONE
         except Exception as e:
             # only the error type: messages and tracebacks can carry document text (PII)

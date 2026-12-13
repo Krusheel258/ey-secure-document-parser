@@ -22,7 +22,7 @@ def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
     return {"json": pd.json_normalize(data if isinstance(data, list) else [data]).fillna("").astype(str)}
 
 
-def mask_table(df: pd.DataFrame, counts: Counter) -> list[dict]:
+def mask_table(df: pd.DataFrame, counts: Counter, tokens: pii.Tokens) -> list[dict]:
     """The data decides, cheapest check first: long numbers → value vote (model) → header as a last resort.
     Any of those masks the whole column (catching cells the model missed); otherwise each cell is scanned."""
     schema = []
@@ -37,14 +37,14 @@ def mask_table(df: pd.DataFrame, counts: Counter) -> list[dict]:
         if entity is None and hint:
             entity, detected_by = hint, "header"  # data found nothing: addresses, pincodes, an empty column
         if entity:
-            df[col] = [pii.mask_value(entity, v) for v in values]
+            df[col] = [pii.mask_value(entity, v, tokens) for v in values]
             counts[entity] += sum(1 for v in values if v.strip())
         else:
             # shortcut: NER on every cell is slow for 100k-row files; batch it (BatchAnalyzerEngine) at the scale step
             found = Counter()
             masked = []
             for v in values:
-                text, c = pii.redact_text(v) if v.strip() else (v, Counter())
+                text, c = pii.redact_text(v, tokens) if v.strip() else (v, Counter())
                 masked.append(text)
                 found += c
             df[col] = masked
@@ -54,11 +54,21 @@ def mask_table(df: pd.DataFrame, counts: Counter) -> list[dict]:
     return schema
 
 
-def process(file_type: str, content: bytes) -> dict:
-    counts = Counter()
+def process(file_type: str, content: bytes) -> tuple[dict, dict[str, str]]:
+    """Returns (result with tokens, token → original for the vault)."""
+    counts, tokens = Counter(), pii.Tokens()
     tables = []
     for name, df in parse(file_type, content).items():
-        schema = mask_table(df, counts)
+        schema = mask_table(df, counts, tokens)
         # shortcut: masked rows live in doc.result (memory); for big files write them to the FileStore instead
         tables.append({"name": name, "schema": schema, "records": df.to_dict(orient="records")})
-    return {"document_type": "STRUCTURED_DATA", "tables": tables, "redaction_counts": dict(counts)}
+    personal = any(e not in pii.KEEP for e in counts)
+    trace = [
+        {"stage": "parse", "tables": len(tables), "rows": sum(len(t["records"]) for t in tables)},
+        {"stage": "detect_pii", "entities": dict(counts)},
+        {"stage": "tokenize", "tokens": len(tokens.originals)},
+        {"stage": "classify", "sensitivity": "CONFIDENTIAL" if personal else "INTERNAL", "rule": "personal data found"},
+    ]
+    result = {"document_type": "STRUCTURED_DATA", "sensitivity": trace[-1]["sensitivity"], "tables": tables,
+              "redaction_counts": dict(counts), "processing_trace": trace}
+    return result, tokens.originals

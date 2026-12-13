@@ -1,10 +1,9 @@
 """PII detection + masking, shared by every document type.
 Detection = Presidio recognizers (regex + checksum + context) and spaCy NER for names/places.
-Masking = one policy table: entity type → how its value is shown in the output."""
+Masking = one policy (mask_value): PII → <TYPE_n> token, Aadhaar → last 4, IFSC/pincode kept."""
 
 import re
 from collections import Counter
-from collections.abc import Callable
 from functools import cache
 
 from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
@@ -12,29 +11,34 @@ from presidio_analyzer.predefined_recognizers import InAadhaarRecognizer, InPanR
 from presidio_anonymizer import AnonymizerEngine, OperatorConfig
 
 
-def _last4(value: str) -> str:
-    return "X" * max(len(value) - 4, 0) + value[-4:]
-
-
 def _aadhaar(value: str) -> str:
-    return "XXXX-XXXX-" + re.sub(r"\D", "", value)[-4:]
+    digits = re.sub(r"\D", "", value)
+    # UIDAI's own "masked Aadhaar" shows the last 4; anything that isn't 12 digits is hidden whole
+    return "XXXX-XXXX-" + digits[-4:] if len(digits) == 12 else "X" * len(value)
 
 
-# The one masking policy. The tokens + vault iteration changes rows here (PERSON → <PERSON_1>), nothing else.
-POLICY: dict[str, Callable[[str], str]] = {
-    "PERSON": lambda v: "<PERSON>",
-    "LOCATION": lambda v: "<LOCATION>",
-    "EMAIL_ADDRESS": lambda v: "<EMAIL_ADDRESS>",
-    "IN_AADHAAR": _aadhaar,  # last 4 only; the full number is never kept (D12)
-    "IN_PAN": _last4,
-    "PHONE_NUMBER": _last4,
-    "ACCOUNT_NUMBER": _last4,  # bank account / electricity consumer no.: found by column header only
-    "ID_NUMBER": _last4,  # a column of long numbers with no telling header: phone, Aadhaar, account… all keep last 4
-    # counted, not masked: an IFSC names a bank branch and a pincode an area of thousands of people;
-    # neither identifies a person on its own (DPDP Act s.2(t)), see docs/ASSUMPTIONS.md
-    "IFSC": lambda v: v,
-    "IN_PINCODE": lambda v: v,
-}
+class Tokens:
+    """One per document. Replaces a value with <TYPE_n>: the same value gets the same token, so rows still join.
+    `originals` (token → value) is what goes to the vault for rehydration."""
+
+    def __init__(self) -> None:
+        self.originals: dict[str, str] = {}
+        self._by_value: dict[tuple[str, str], str] = {}
+        self._next = Counter()
+
+    def __call__(self, entity: str, value: str) -> str:
+        key = (entity, value.strip())
+        if key not in self._by_value:
+            self._next[entity] += 1
+            token = f"<{entity}_{self._next[entity]}>"
+            self._by_value[key], self.originals[token] = token, value
+        return self._by_value[key]
+
+
+# counted, not masked: an IFSC names a bank branch and a pincode an area of thousands of people;
+# neither identifies a person on its own (DPDP Act s.2(t)), see docs/ASSUMPTIONS.md
+KEEP = {"IFSC", "IN_PINCODE"}
+AADHAAR_DIGITS = 12
 
 # Only these are asked of Presidio: its US/UK recognizers otherwise report an Indian mobile as a UK NHS number.
 ENTITIES = ["PERSON", "LOCATION", "EMAIL_ADDRESS", "IN_AADHAAR", "IN_PAN", "PHONE_NUMBER", "IFSC"]
@@ -72,9 +76,6 @@ def analyzer() -> AnalyzerEngine:
 @cache
 def _anonymizer() -> AnonymizerEngine:
     return AnonymizerEngine()
-
-
-_OPERATORS = {e: OperatorConfig("custom", {"lambda": fn}) for e, fn in POLICY.items()}
 
 
 def entity_from_header(header: str) -> str | None:
@@ -115,16 +116,29 @@ def _covers(hit, text: str) -> bool:
     return hit.end - hit.start >= 0.8 * len(text.strip())
 
 
-def mask_value(entity: str, value: str) -> str:
-    return POLICY[entity](value) if value.strip() else value
+def _maybe_aadhaar(value: str) -> bool:
+    """An unlabelled 12-digit ID may be an Aadhaar: mask it rather than vault it (a 12-digit bank account loses
+    rehydrate, the safe side). "+91 ..." is a phone with its country code."""
+    return len(re.sub(r"\D", "", value)) == AADHAAR_DIGITS and not value.strip().startswith("+")
 
 
-def redact_text(text: str) -> tuple[str, Counter]:
+def mask_value(entity: str, value: str, tokens: Tokens) -> str:
+    """The one masking policy: every PII value becomes a token (fully hidden, reversible via the vault),
+    except Aadhaar, which is masked and never vaulted (D12), and IFSC/pincode, which stay."""
+    if not value.strip() or entity in KEEP:
+        return value
+    if entity == "IN_AADHAAR" or (entity == "ID_NUMBER" and _maybe_aadhaar(value)):
+        return _aadhaar(value)
+    return tokens(entity, value)
+
+
+def redact_text(text: str, tokens: Tokens) -> tuple[str, Counter]:
     """Free text: find each PII span and mask it in place. Returns the text and a count per entity."""
     hits = [h for h in analyzer().analyze(text, language="en", entities=ENTITIES)
             # a bare place ("Chennai" in a city column) is not personal data; a place inside longer text is
             if not (h.entity_type == "LOCATION" and _covers(h, text))]
     if not hits:
         return text, Counter()
-    result = _anonymizer().anonymize(text=text, analyzer_results=hits, operators=_OPERATORS)
+    operators = {e: OperatorConfig("custom", {"lambda": lambda v, e=e: mask_value(e, v, tokens)}) for e in ENTITIES}
+    result = _anonymizer().anonymize(text=text, analyzer_results=hits, operators=operators)
     return result.text, Counter(item.entity_type for item in result.items)

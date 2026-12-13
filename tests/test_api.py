@@ -99,7 +99,7 @@ def test_reuploading_a_failed_document_retries_it(tmp_path):
         calls.append(1)
         if len(calls) == 1:
             raise TimeoutError()  # e.g. the LLM was down
-        return {"ok": True}
+        return {"ok": True}, {}
 
     with make_client(tmp_path, pipeline=fails_first_time) as client:
         doc_id = upload(client).json()["document_id"]

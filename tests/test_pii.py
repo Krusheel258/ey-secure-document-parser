@@ -33,61 +33,79 @@ def test_header_hints():
 
 def test_aadhaar_that_fails_the_checksum_is_caught_by_the_number_check_and_named_by_the_header():
     df = pd.DataFrame({"aadhaar_no": [FAILING_AADHAAR]})
-    schema = structured.mask_table(df, Counter())
+    schema = structured.mask_table(df, Counter(), pii.Tokens())
     assert df["aadhaar_no"][0] == "XXXX-XXXX-5247" and schema[0]["detected_by"] == "numbers"
 
 
 def test_data_beats_a_lying_header():
     df = pd.DataFrame({"mobile": ["Priya Sharma", "Ramesh Gowda"]})  # header says phone, cells are names
-    schema = structured.mask_table(df, Counter())
-    assert schema[0]["pii_entity"] == "PERSON" and set(df["mobile"]) == {"<PERSON>"}
+    schema = structured.mask_table(df, Counter(), pii.Tokens())
+    assert schema[0]["pii_entity"] == "PERSON" and list(df["mobile"]) == ["<PERSON_1>", "<PERSON_2>"]
 
 
 def test_column_vote_masks_every_cell_even_ones_ner_misses():
     df = pd.DataFrame({"party": ["Priya Sharma", "Ramesh Gowda", "Anil Kumar", "x7"]})  # header says nothing
-    schema = structured.mask_table(df, counts := Counter())
+    schema = structured.mask_table(df, counts := Counter(), pii.Tokens())
     assert schema[0]["pii_entity"] == "PERSON" and schema[0]["detected_by"] == "values"
-    assert set(df["party"]) == {"<PERSON>"} and counts["PERSON"] == 4
+    assert list(df["party"]) == ["<PERSON_1>", "<PERSON_2>", "<PERSON_3>", "<PERSON_4>"] and counts["PERSON"] == 4
 
 
 def test_long_number_column_is_masked_without_the_model_amounts_are_not():
     df = pd.DataFrame({"ref": ["9876543210", "+91 91234 56780"], "amount": ["1250.50", "300"]})
-    schema = structured.mask_table(df, Counter())
-    assert schema[0]["detected_by"] == "numbers" and list(df["ref"]) == ["XXXXXX3210", "XXXXXXXXXXX6780"]
+    schema = structured.mask_table(df, Counter(), pii.Tokens())
+    assert schema[0]["detected_by"] == "numbers" and list(df["ref"]) == ["<ID_NUMBER_1>", "<ID_NUMBER_2>"]
     assert list(df["amount"]) == ["1250.50", "300"]
 
 
 def test_city_column_is_not_masked():
     df = pd.DataFrame({"city": ["Bengaluru", "Chennai", "Mumbai"]})
-    structured.mask_table(df, Counter())
+    structured.mask_table(df, Counter(), pii.Tokens())
     assert list(df["city"]) == ["Bengaluru", "Chennai", "Mumbai"]
 
 
 def test_free_text_cell_scan():
     df = pd.DataFrame({"notes": ["call Ramesh on 9876543210", "paid in full"]})
-    schema = structured.mask_table(df, counts := Counter())
-    assert df["notes"][0] == "call <PERSON> on XXXXXX3210" and df["notes"][1] == "paid in full"
+    schema = structured.mask_table(df, counts := Counter(), pii.Tokens())
+    assert df["notes"][0] == "call <PERSON_1> on <PHONE_NUMBER_1>" and df["notes"][1] == "paid in full"
     assert schema[0]["detected_by"] == "cells" and counts == {"PERSON": 1, "PHONE_NUMBER": 1}
 
 
 def test_ifsc_and_pincode_are_counted_not_masked():
     df = pd.DataFrame({"ifsc": ["SBIN0001234"], "pincode": ["560001"]})
-    structured.mask_table(df, counts := Counter())
+    structured.mask_table(df, counts := Counter(), pii.Tokens())
     assert df.iloc[0].tolist() == ["SBIN0001234", "560001"] and counts == {"IFSC": 1, "IN_PINCODE": 1}
 
 
 def test_json_and_xlsx_become_tables():
     rows = [{"name": "Priya Sharma", "contact": {"mobile": 9876543210}, "units": 42}, {"name": "Anil Kumar"}]
-    result = structured.process(".json", json.dumps(rows).encode())
+    result, originals = structured.process(".json", json.dumps(rows).encode())
     assert result["tables"][0]["records"] == [  # numbers stay as written even when a record lacks the field
-        {"name": "<PERSON>", "contact.mobile": "XXXXXX3210", "units": "42"},
-        {"name": "<PERSON>", "contact.mobile": "", "units": ""},
+        {"name": "<PERSON_1>", "contact.mobile": "<PHONE_NUMBER_1>", "units": "42"},
+        {"name": "<PERSON_2>", "contact.mobile": "", "units": ""},
     ]
+    assert originals["<PHONE_NUMBER_1>"] == "9876543210" and result["sensitivity"] == "CONFIDENTIAL"
 
     buf = io.BytesIO()
     with pd.ExcelWriter(buf) as w:
         pd.DataFrame({"pan": ["ABCPE1234F"]}).to_excel(w, sheet_name="kyc", index=False)
         pd.DataFrame({"amount": ["100"]}).to_excel(w, sheet_name="totals", index=False)
-    result = structured.process(".xlsx", buf.getvalue())
+    result, _ = structured.process(".xlsx", buf.getvalue())
     assert [t["name"] for t in result["tables"]] == ["kyc", "totals"]
-    assert result["tables"][0]["records"] == [{"pan": "XXXXXX234F"}]
+    assert result["tables"][0]["records"] == [{"pan": "<IN_PAN_1>"}]
+
+
+def test_same_value_same_token_and_aadhaar_is_never_vaulted():
+    rows = [{"holder": "Priya Sharma", "aadhaar": VALID_AADHAAR, "ref": "123456789012"},
+            {"holder": "Priya Sharma", "aadhaar": "12", "ref": "123456789012"}]
+    result, originals = structured.process(".json", json.dumps(rows).encode())
+    records = result["tables"][0]["records"]
+    assert records[0]["holder"] == records[1]["holder"] == "<PERSON_1>"  # rows still join on the token
+    assert records[0]["aadhaar"] == "XXXX-XXXX-5246" and records[1]["aadhaar"] == "XX"  # too short: hidden whole
+    assert records[0]["ref"] == "XXXX-XXXX-9012"  # unlabelled 12 digits: treated as Aadhaar, not vaulted
+    assert set(originals.values()) == {"Priya Sharma"}
+
+
+def test_no_personal_data_is_internal():
+    result, originals = structured.process(".csv", b"ifsc,amount\nSBIN0001234,100\n")
+    assert result["sensitivity"] == "INTERNAL" and originals == {}
+    assert [s["stage"] for s in result["processing_trace"]] == ["parse", "detect_pii", "tokenize", "classify"]
