@@ -74,3 +74,10 @@ def test_deed_mentioning_bescom_is_a_deed_and_gazette_name_change_is_private():
     name_change = ("THE GAZETTE OF INDIA\nPART IV\nCHANGE OF NAME\nI, Ramesh Kumar, S/o Suresh Kumar, residing at "
                    "12 MG Road, Bengaluru, have changed my name to Ramesh K. Gowda.")
     assert (run(name_change)["document_type"], run(name_change)["sensitivity"]) == ("PUBLIC_NOTICE", "CONFIDENTIAL")
+
+
+def test_rental_agreement_with_legal_boilerplate_is_unknown_not_a_notice():
+    rental = ("RENTAL AGREEMENT\nThis agreement dated 01-04-2025 is hereby made between the owner and the tenant, "
+              "as directed by the department rules. The tenant shall pay monthly rent of Rs. 15,000.")
+    doc_type, *_ = classifier.classify(rental)
+    assert doc_type == "UNKNOWN"
