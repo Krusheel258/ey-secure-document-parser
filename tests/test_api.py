@@ -1,0 +1,151 @@
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import Settings
+from app.main import create_app
+
+
+KEYS = {"k-rehydrate": "rehydrator", "k-view": "viewer"}
+
+
+def make_client(tmp_path, **kwargs):
+    settings = Settings(max_upload_mb=1, storage_dir=tmp_path, api_keys=KEYS)
+    return TestClient(create_app(settings, **kwargs))  # use with "with": it runs startup, which starts the worker
+
+
+@pytest.fixture
+def client(tmp_path):
+    with make_client(tmp_path) as c:
+        yield c
+
+
+def upload(client, name="bill.pdf", content=b"%PDF-1.7 hello"):
+    return client.post("/documents", files={"file": (name, content)})
+
+
+def wait_until_finished(client, doc_id, timeout=5):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        doc = client.get(f"/documents/{doc_id}").json()
+        if doc["status"] in ("DONE", "FAILED"):
+            return doc
+        time.sleep(0.05)
+    raise AssertionError(f"still {doc['status']} after {timeout}s")
+
+
+def test_health(client):
+    assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_upload_is_processed_in_background(client):
+    res = upload(client)
+    assert res.status_code == 202
+    doc = wait_until_finished(client, res.json()["document_id"])
+    assert doc["status"] == "DONE"
+    assert doc["result"]["file_type"] == ".pdf"
+    assert "bill" not in str(doc)  # filename is never echoed back
+
+
+def test_file_is_stored_on_disk_under_its_id(client, tmp_path):
+    doc_id = upload(client, name="Ramesh_Aadhaar.pdf").json()["document_id"]
+    assert [p.name for p in tmp_path.iterdir()] == [doc_id]  # stored by id, never by the original name
+
+
+def test_same_file_twice_gives_same_id_and_one_stored_file(client, tmp_path):
+    assert upload(client).json()["document_id"] == upload(client, name="copy.pdf").json()["document_id"]
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+def test_different_files_give_different_ids(client):
+    assert upload(client, content=b"a").json()["document_id"] != upload(client, content=b"b").json()["document_id"]
+
+
+@pytest.mark.parametrize("name", ["virus.exe", "notes.txt", "noextension"])
+def test_rejects_unsupported_type(client, name):
+    assert upload(client, name=name).status_code == 415
+
+
+def test_rejects_too_large(client):
+    assert upload(client, content=b"x" * (1024 * 1024 + 1)).status_code == 413
+
+
+def test_rejects_empty(client):
+    assert upload(client, content=b"").status_code == 400
+
+
+def test_unknown_id_is_404(client):
+    assert client.get("/documents/nope").status_code == 404
+
+
+def test_pipeline_crash_marks_document_failed(tmp_path):
+    def broken_pipeline(doc, content):
+        raise ValueError("Ramesh Kumar, Aadhaar 1234")  # text that must not leak into the error
+
+    with make_client(tmp_path, pipeline=broken_pipeline) as client:
+        doc = wait_until_finished(client, upload(client).json()["document_id"])
+    assert doc["status"] == "FAILED"
+    assert doc["error"] == "ValueError"
+
+
+def test_huge_upload_is_refused_before_it_is_read(client, tmp_path):
+    res = upload(client, content=b"x" * (3 * 1024 * 1024))  # well past 1 MB limit + form overhead
+    assert res.status_code == 413
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_reuploading_a_failed_document_retries_it(tmp_path):
+    calls = []
+
+    def fails_first_time(doc, content):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError()  # e.g. the LLM was down
+        return {"ok": True}, {}
+
+    with make_client(tmp_path, pipeline=fails_first_time) as client:
+        doc_id = upload(client).json()["document_id"]
+        assert wait_until_finished(client, doc_id)["status"] == "FAILED"
+        assert upload(client).json()["document_id"] == doc_id  # same document, not a new one
+        doc = wait_until_finished(client, doc_id)
+    assert doc["status"] == "DONE"
+    assert doc["error"] is None
+
+
+def test_csv_upload_comes_back_masked(client):
+    from app.processing.stages.pii import analyzer
+    analyzer()  # load spaCy once up front, so the worker's first document isn't slower than the wait below
+    csv = b"customer_name,mobile,aadhaar_no,notes\nPriya Sharma,9876543210,4991 1866 5246,call Ramesh on 9123456780\n"
+    doc = wait_until_finished(client, upload(client, name="customers.csv", content=csv).json()["document_id"])
+    assert doc["status"] == "DONE" and doc["result"]["document_type"] == "STRUCTURED_DATA"
+    for raw in ("Priya", "9876543210", "4991 1866 5246", "Ramesh", "9123456780"):
+        assert raw not in str(doc)  # no raw PII anywhere in the response
+    assert doc["result"]["redaction_counts"] == {"PERSON": 2, "PHONE_NUMBER": 2, "IN_AADHAAR": 1}
+
+
+def test_rehydrate_needs_the_rehydrator_role_and_returns_originals(client):
+    from app.processing.stages.pii import analyzer
+    analyzer()
+    csv = b"customer_name,mobile,aadhaar_no\nPriya Sharma,9876543210,4991 1866 5246\n"
+    doc_id = upload(client, name="kyc.csv", content=csv).json()["document_id"]
+    redacted = wait_until_finished(client, doc_id)["result"]["tables"][0]["records"][0]
+    assert redacted == {"customer_name": "<PERSON_1>", "mobile": "<PHONE_NUMBER_1>", "aadhaar_no": "XXXX XXXX XXXX"}
+
+    url = f"/documents/{doc_id}?rehydrate=true"
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers={"X-API-Key": "wrong"}).status_code == 401
+    assert client.get(url, headers={"X-API-Key": "k-view"}).status_code == 403
+    res = client.get(url, headers={"X-API-Key": "k-rehydrate"})
+    assert res.status_code == 200
+    assert res.json()["result"]["tables"][0]["records"][0] == {
+        "customer_name": "Priya Sharma", "mobile": "9876543210", "aadhaar_no": "XXXX XXXX XXXX"}  # Aadhaar stays masked
+    assert "Priya" not in str(client.get(f"/documents/{doc_id}").json())  # the stored result is still redacted
+
+
+def test_rehydrate_after_shredding_is_410(client):
+    doc_id = upload(client, name="a.csv", content=b"amount\n100\n").json()["document_id"]
+    wait_until_finished(client, doc_id)
+    client.app.state.worker._vault.delete(doc_id)
+    res = client.get(f"/documents/{doc_id}?rehydrate=true", headers={"X-API-Key": "k-rehydrate"})
+    assert res.status_code == 410
