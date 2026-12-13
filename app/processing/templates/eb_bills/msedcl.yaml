@@ -1,10 +1,9 @@
-# MSEDCL / Mahavitaran (Maharashtra). Added with this file only: no code change (REQUIREMENTS §4.3).
+# MSEDCL / Mahavitaran (Maharashtra). Added with this file only: no code change (REQUIREMENTS §4.3); dd-Mon-yyyy dates need no setting.
 # Labels are a best guess for synthetic bills; confirm against a public sample bill before relying on them.
 board: MSEDCL
 state: Maharashtra
 match_any: ["MSEDCL", "Maharashtra State Electricity Distribution", "Mahavitaran"]
-date_formats: ["%d-%b-%Y", "%d-%m-%Y"]
-labels:
+labels:  # context words: they decide WHICH field a found value is, never what the value is
   consumer_number: ["Consumer No", "Consumer No."]
   consumer_name: ["Consumer Name", "Name"]
   service_address: ["Address"]

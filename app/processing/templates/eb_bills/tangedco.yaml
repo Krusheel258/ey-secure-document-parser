@@ -2,8 +2,7 @@
 board: TANGEDCO
 state: Tamil Nadu
 match_any: ["TANGEDCO", "TNPDCL", "Tamil Nadu Power Distribution", "Tamil Nadu Generation and Distribution"]
-date_formats: ["%d/%m/%Y", "%d-%m-%Y"]
-labels:
+labels:  # context words: they decide WHICH field a found value is, never what the value is
   consumer_number: ["Service Connection Number", "SC No.", "Consumer No."]
   consumer_name: ["Consumer Name", "Name of Consumer"]
   service_address: ["Address"]

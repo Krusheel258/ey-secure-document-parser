@@ -35,11 +35,20 @@ def test_units_mismatch_is_flagged():
     assert result["validation_errors"] == ["units_consumed 300 ≠ current − previous reading (268)"]
 
 
-def test_longest_label_wins_and_missing_fields_are_warned():
-    lines = ["Net Amount Payable: Rs. 99.00", "Net Amount: 12"]
-    assert eb_bill.find_label(lines, ["Net Amount", "Net Amount Payable"]) == "Rs. 99.00"
-    result, _ = eb_bill.process(["BESCOM\nName: Test Person"])
-    assert "total_amount: not found" in result["warnings"]
+def test_empty_label_does_not_steal_the_next_value():
+    text = "BESCOM\nFixed Charges:\nEnergy Charges: Rs. 1756.00\nNet Amount Payable: Rs. 1756.00"
+    fields = eb_bill.process([text])[0]["fields"]
+    assert fields["fixed_charges"] is None and fields["energy_charges"] == "1756.00"
+
+
+def test_value_printed_below_its_label_is_found():
+    fields = eb_bill.process(["BESCOM\nFixed Charges:\nRs. 220.00"])[0]["fields"]
+    assert fields["fixed_charges"] == "220.00"
+
+
+def test_warnings_never_quote_document_text():
+    result, _ = eb_bill.process(["BESCOM\nDue Date:\nPriya Sharma\nName: Priya Sharma"])
+    assert "Priya" not in str(result["warnings"]) and "due_date: not found" in result["warnings"]
 
 
 def test_unknown_or_scanned_pdf_is_confidential_and_unknown():
