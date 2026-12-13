@@ -39,7 +39,7 @@ POLICY: dict[str, Callable[[str], str]] = {
 # Only these are asked of Presidio: its US/UK recognizers otherwise report an Indian mobile as a UK NHS number.
 ENTITIES = ["PERSON", "LOCATION", "EMAIL_ADDRESS", "IN_AADHAAR", "IN_PAN", "PHONE_NUMBER", "IFSC"]
 
-# Column header words → entity. A header beats the values: test Aadhaar numbers must fail the checksum.
+# Column header words → entity. Used after the data: to name an ID column, or when the data found nothing.
 HEADER_HINTS = {
     "aadhaar": "IN_AADHAAR", "aadhar": "IN_AADHAAR", "uid": "IN_AADHAAR",
     "pan": "IN_PAN",
@@ -52,6 +52,7 @@ HEADER_HINTS = {
 }
 NOT_A_PERSON = {"bank", "branch", "company", "product", "file", "scheme", "board"}
 
+NUMBER_ENTITIES = {"IN_AADHAAR", "PHONE_NUMBER", "ACCOUNT_NUMBER"}  # header names that may label an ID column
 ID_DIGITS = 8  # phone 10, Aadhaar 12, account 9-18; amounts, units and pincodes (6) are shorter
 VOTE_SAMPLE = 50  # values checked per column
 VOTE_SHARE = 0.5  # share of sampled values that must agree for the whole column to count as PII

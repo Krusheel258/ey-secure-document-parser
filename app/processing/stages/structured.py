@@ -23,16 +23,19 @@ def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
 
 
 def mask_table(df: pd.DataFrame, counts: Counter) -> list[dict]:
-    """Cheapest check first: header → long numbers → value vote (model) → cell scan (model on every cell).
-    The first three mask the whole column, catching cells the model missed."""
+    """The data decides, cheapest check first: long numbers → value vote (model) → header as a last resort.
+    Any of those masks the whole column (catching cells the model missed); otherwise each cell is scanned."""
     schema = []
     for col in df.columns:
         values = df[col].tolist()
-        entity, detected_by = pii.entity_from_header(str(col)), "header"
-        if entity is None:
-            entity, detected_by = pii.entity_from_numbers(values), "numbers"
+        hint = pii.entity_from_header(str(col))  # only names or backs up what the data says: a header can lie
+        entity, detected_by = pii.entity_from_numbers(values), "numbers"
+        if entity and hint in pii.NUMBER_ENTITIES:
+            entity = hint  # data says "ID column", header says which kind: Aadhaar gets XXXX-XXXX-1234
         if entity is None:
             entity, detected_by = pii.entity_from_values(values), "values"
+        if entity is None and hint:
+            entity, detected_by = hint, "header"  # data found nothing: addresses, pincodes, an empty column
         if entity:
             df[col] = [pii.mask_value(entity, v) for v in values]
             counts[entity] += sum(1 for v in values if v.strip())

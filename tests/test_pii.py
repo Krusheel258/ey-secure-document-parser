@@ -31,10 +31,16 @@ def test_header_hints():
     assert pii.entity_from_header("amount") is None
 
 
-def test_header_masks_aadhaar_that_fails_the_checksum():
+def test_aadhaar_that_fails_the_checksum_is_caught_by_the_number_check_and_named_by_the_header():
     df = pd.DataFrame({"aadhaar_no": [FAILING_AADHAAR]})
-    structured.mask_table(df, Counter())
-    assert df["aadhaar_no"][0] == "XXXX-XXXX-5247"
+    schema = structured.mask_table(df, Counter())
+    assert df["aadhaar_no"][0] == "XXXX-XXXX-5247" and schema[0]["detected_by"] == "numbers"
+
+
+def test_data_beats_a_lying_header():
+    df = pd.DataFrame({"mobile": ["Priya Sharma", "Ramesh Gowda"]})  # header says phone, cells are names
+    schema = structured.mask_table(df, Counter())
+    assert schema[0]["pii_entity"] == "PERSON" and set(df["mobile"]) == {"<PERSON>"}
 
 
 def test_column_vote_masks_every_cell_even_ones_ner_misses():
