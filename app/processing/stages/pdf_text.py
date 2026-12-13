@@ -37,11 +37,20 @@ def extract(content: bytes, file_type: str = ".pdf") -> tuple[list[str], str]:
 
 
 def to_pdf(content: bytes, file_type: str) -> bytes:
-    """An image becomes a one-page PDF, so it takes the same path as a scanned PDF."""
-    if file_type not in IMAGE_TYPES:
-        return content
-    with pymupdf.open(stream=content, filetype=file_type.lstrip(".")) as img:
-        return img.convert_to_pdf()
+    """An image becomes a one-page PDF, so it takes the same path as a scanned PDF. MuPDF applies the photo's EXIF
+    orientation (checked 12-14: a sideways phone photo OCRs fine), and later steps re-render pixels, so EXIF
+    (GPS, device) never reaches the redacted copy.
+    A rotated PDF page (/Rotate) is turned upright first: words and redaction boxes use unrotated coordinates,
+    pixels use rotated ones, and mixing them would put boxes in the wrong place."""
+    if file_type in IMAGE_TYPES:
+        with pymupdf.open(stream=content, filetype=file_type.lstrip(".")) as img:
+            return img.convert_to_pdf()
+    with pymupdf.open(stream=content, filetype="pdf") as doc:
+        if not any(page.rotation for page in doc):
+            return content
+        for page in doc:
+            page.remove_rotation()
+        return doc.tobytes()
 
 
 def read(pdf: bytes) -> tuple[list[PageWords], str]:

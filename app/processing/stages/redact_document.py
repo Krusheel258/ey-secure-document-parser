@@ -6,18 +6,21 @@ text stage found each word, so nothing is detected twice and the file matches th
   there. A black rectangle drawn on top would leave the text selectable underneath: the classic redaction leak.
 - Scanned page or photo: the straightened page (the one OCR read, so word boxes line up exactly) is rendered to
   pixels, the boxes are painted black, and only that flat image goes in the output: no hidden layer at all.
-Fail closed: if any hidden value can't be found on any page, no file is produced (a file that looks redacted but
-isn't is worse than none). The new PDF also drops the original's metadata (author, title can hold names)."""
+Fail closed, twice: no file if a hidden value can't be found on the page, and no file if, after saving, the value
+can still be read from the output (text layer, or OCR again for scans). A file that looks redacted but isn't is
+worse than none. `scrub()` strips what else can carry text: metadata, links, annotations, forms, attachments, JS.
+Practices and sources: take-home/ey-document-redaction-research.md."""
 
 import re
 
 import pymupdf
 
-from app.processing.stages.pdf_text import A4_WIDTH_PT, MAX_OCR_PX, SAME_LINE_PT, PageWords, lines, upright_page
+from app.processing.stages.pdf_text import (A4_WIDTH_PT, MAX_OCR_PX, SAME_LINE_PT, PageWords, lines, ocr_words,
+                                            upright_page)
 
 REDACT_DPI = 150  # output scans: readable, ~5x smaller than the 300 dpi OCR render
 PAD_PT = 1.0  # boxes grow a little: OCR word boxes hug the ink, and anti-aliased edges must not survive
-MIN_FALLBACK_CHARS = 3  # a lone word matched outside its phrase must be at least this long ("Rd" would hit too much)
+MIN_FALLBACK_CHARS = 3  # shorter words match only whole words, and never alone outside their phrase ("Rd", "Se")
 
 
 def redact(pdf: bytes, pages: list[PageWords], hidden: dict[str, str]) -> tuple[bytes | None, dict]:
@@ -25,8 +28,7 @@ def redact(pdf: bytes, pages: list[PageWords], hidden: dict[str, str]) -> tuple[
     boxes: list[list[tuple[pymupdf.Rect, str]]] = [[] for _ in pages]  # per page: (box, label written on it)
     missing = [v for v in hidden if not _locate(v, hidden[v], pages, boxes)]
     if missing:
-        return None, {"stage": "redact_document", "produced": False,
-                      "reason": f"{len(missing)} hidden value(s) could not be located on the page"}  # never the values
+        return None, _not_made(f"{len(missing)} hidden value(s) could not be located on the page")  # never the values
     out = pymupdf.open()
     with pymupdf.open(stream=pdf, filetype="pdf") as src:
         for number, (page, page_boxes) in enumerate(zip(pages, boxes)):
@@ -34,40 +36,81 @@ def redact(pdf: bytes, pages: list[PageWords], hidden: dict[str, str]) -> tuple[
                 _redact_digital(out, src, number, page_boxes)
             else:
                 _redact_scanned(out, src[number], page, page_boxes)
-    data = out.tobytes(garbage=4, deflate=True)  # garbage=4: drop the removed text's objects from the file too
+    # links, annotations, form fields, attachments, JavaScript, thumbnails, metadata, invisible text: none of it
+    # is needed in a redacted copy, and each can carry the original's text
+    out.scrub()
+    data = out.tobytes(garbage=4, deflate=True)  # full rewrite: removed objects are dropped, no incremental history
     out.close()
-    return data, {"stage": "redact_document", "produced": True, "boxes": sum(map(len, boxes)),
+    if leaked := _still_readable(data, pages, hidden):
+        return None, _not_made(f"verification read {leaked} hidden value(s) in the output")
+    return data, {"stage": "redact_document", "produced": True, "verified": True, "boxes": sum(map(len, boxes)),
                   "methods": sorted({"pdf_redaction" if p.ocr_angle is None else "flattened_image" for p in pages})}
+
+
+def _not_made(reason: str) -> dict:
+    return {"stage": "redact_document", "produced": False, "reason": reason}
+
+
+def _still_readable(data: bytes, pages: list[PageWords], hidden: dict[str, str]) -> int:
+    """Check the saved bytes the way someone with the file would: the text layer of every page, and OCR again for
+    scanned pages (a box that missed a glyph, or a word the first OCR misread and this one reads, shows up here).
+    Returns how many hidden values can still be read."""
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        found = [doc[i].get_text("words") if p.ocr_angle is None else ocr_words(doc[i])[0]
+                 for i, p in enumerate(pages)]
+    # shortcut: values under 3 characters ("Ro", a shard of a masked email) are redacted but not verified: OCR reads
+    # 2-letter shards in every smudge, so a check would only ever cry wolf; a better NER (loop 5) stops making them
+    checkable = [v for v in hidden if len("".join(_wanted(v))) >= MIN_FALLBACK_CHARS]
+    return sum(any(_runs(words, value, page.rect.width) for words, page in zip(found, pages)) for value in checkable)
 
 
 def _locate(value: str, label: str, pages: list[PageWords], boxes: list[list]) -> bool:
     """Find the value as a run of consecutive words in reading order; if the run isn't there (an address that
     wraps across two lines, a column gap OCR split), black out each of its longer words wherever they appear:
     over-redacting a street name is the safe side."""
-    wanted = [w for w in map(_norm, value.split()) if w]
-    if not wanted:
+    if not _wanted(value):
         return True
     found = False
     for page, page_boxes in zip(pages, boxes):
-        same_line = SAME_LINE_PT * page.rect.width / A4_WIDTH_PT  # line grouping is tuned in A4 points
-        words = [w for line in lines(page.words, same_line) for w in line]
-        normed = [_norm(w[4]) for w in words]
-        for i in range(len(words) - len(wanted) + 1):
-            if all(want in normed[i + j] for j, want in enumerate(wanted)):
-                page_boxes.extend(_joined(words[i:i + len(wanted)], label, same_line))
-                found = True
+        for run in _runs(page.words, value, page.rect.width):
+            page_boxes.extend(_joined(run, label, _same_line(page.rect.width)))
+            found = True
     if found:
         return True
     for page, page_boxes in zip(pages, boxes):
         for w in page.words:
-            if any(len(want) >= MIN_FALLBACK_CHARS and want in _norm(w[4]) for want in wanted):
+            if any(len(want) >= MIN_FALLBACK_CHARS and want in _norm(w[4]) for want in _wanted(value)):
                 page_boxes.append((_box(w), ""))
                 found = True
     return found
 
 
+def _runs(words: list[tuple], value: str, page_width: float) -> list[list[tuple]]:
+    """Every place the value's words appear consecutively, in reading order (each word may sit inside a longer
+    one: "Sharma," or "Name:Priya")."""
+    wanted = _wanted(value)
+    flat = [w for line in lines(words, _same_line(page_width)) for w in line]
+    normed = [_norm(w[4]) for w in flat]
+    return [flat[i:i + len(wanted)] for i in range(len(flat) - len(wanted) + 1)
+            if wanted and all(_matches(want, normed[i + j]) for j, want in enumerate(wanted))]
+
+
+def _matches(want: str, word: str) -> bool:
+    # inside a word only when long enough to mean something: "se" is inside "geese" and every OCR smudge
+    return want in word if len(want) >= MIN_FALLBACK_CHARS else want == word
+
+
+def _wanted(value: str) -> list[str]:
+    return [w for w in map(_norm, value.split()) if w]
+
+
+def _same_line(page_width: float) -> float:
+    return SAME_LINE_PT * page_width / A4_WIDTH_PT  # line grouping is tuned in A4 points
+
+
 def _redact_digital(out: pymupdf.Document, src: pymupdf.Document, number: int, page_boxes: list) -> None:
-    out.insert_pdf(src, from_page=number, to_page=number)
+    # page content only: annotations, links and form widgets can hold the original text (and half-copied ones break scrub)
+    out.insert_pdf(src, from_page=number, to_page=number, links=False, annots=False, widgets=False)
     page = out[-1]
     for box, label in page_boxes:
         page.add_redact_annot(box, text=label, fontsize=6, fill=(0, 0, 0), text_color=(1, 1, 1))

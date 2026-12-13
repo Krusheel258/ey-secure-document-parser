@@ -73,3 +73,31 @@ def test_a_name_found_on_a_later_page_is_hidden_on_every_page(monkeypatch):
     monkeypatch.setattr(pii, "redact_text", ner_sees_it_only_on_page_2)
     pages, _ = pii.redact_pages(["Page 1 ref: Ramesh Gowda, Roundabout road", "Page 2 Sri Ramesh Gowda"], pii.Tokens())
     assert pages[0] == "Page 1 ref: <PERSON_1>, Roundabout road"
+
+
+def pipeline_redact(pdf: bytes):
+    pdf = pdf_text.to_pdf(pdf, ".pdf")
+    return run(pdf)
+
+
+def test_rotated_page_is_redacted_in_the_right_place():
+    doc = pymupdf.open(stream=bescom_pdf(), filetype="pdf")
+    doc[0].set_rotation(90)  # a page saved sideways: words and boxes use other coordinates than the pixels
+    _, (redacted, step) = pipeline_redact(doc.tobytes())
+    assert step["produced"] and NAME not in text_of(redacted) and "BESCOM" in text_of(redacted)
+
+
+def test_metadata_annotations_and_links_are_scrubbed():
+    doc = pymupdf.open(stream=bescom_pdf(), filetype="pdf")
+    doc.set_metadata({"author": NAME, "title": f"Bill of {NAME}"})
+    doc[0].add_text_annot((300, 300), f"call {NAME}")  # a sticky note holding the name
+    doc[0].insert_link({"kind": pymupdf.LINK_URI, "from": pymupdf.Rect(0, 0, 50, 50), "uri": "https://x.test/priya"})
+    _, (redacted, _) = run(doc.tobytes())
+    with pymupdf.open(stream=redacted, filetype="pdf") as out:
+        assert NAME not in str(out.metadata) and not list(out[0].annots()) and not out[0].get_links()
+
+
+def test_verification_refuses_a_file_where_the_value_is_still_readable(monkeypatch):
+    monkeypatch.setattr(redact_document, "_locate", lambda *a: True)  # "found" it, but drew no box
+    _, (redacted, step) = run(bescom_pdf())
+    assert redacted is None and "verification" in step["reason"]
