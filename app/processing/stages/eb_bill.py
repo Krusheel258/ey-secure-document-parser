@@ -22,7 +22,7 @@ DATE_FORMATS = ["%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%d-%b-%Y", "%d/%b/%Y", "%d 
 # Presidio raises it when a context word (the "decoration": Rs., ₹, kWh…) sits near the value.
 VALUE_RECOGNIZERS = [
     PatternRecognizer("AMOUNT", context=["rs", "₹", "inr", "charges", "amount", "payable", "tax", "duty"], patterns=[
-        Pattern("decimal", r"(?<![\d.])\d{1,3}(?:,\d{2,3})*\.\d{2}(?![\d.])|(?<![\d.,])\d+\.\d{2}(?![\d.])", 0.5)]),
+        Pattern("decimal", r"(?<![\d.])-?\d{1,3}(?:,\d{2,3})*\.\d{2}(?![\d.])|(?<![\d.,])-?\d+\.\d{2}(?![\d.])", 0.5)]),
     PatternRecognizer("DATE_VALUE", patterns=[
         Pattern("day first", r"\b\d{1,2}[-/. ](?:\d{1,2}|[A-Za-z]{3})[-/. ]\d{4}\b", 0.6)]),
     PatternRecognizer("COUNT", context=["reading", "units", "kwh", "consumption", "consumed"], patterns=[
@@ -30,9 +30,11 @@ VALUE_RECOGNIZERS = [
     PatternRecognizer("SERVICE_NUMBER", context=["consumer", "account", "service", "connection", "rr"], patterns=[
         Pattern("grouped digits", r"\b\d{2,4}(?:-\d{2,4}){2,4}\b", 0.4), Pattern("long digits", r"\b\d{9,13}\b", 0.4)]),
     PatternRecognizer("TARIFF_CODE", context=["tariff", "category"], patterns=[
-        Pattern("LT/HT code", r"\b(?:LT|HT|LA|LTIP)[- ]?[0-9IVX][\w-]*(?:[ \t]+[\w-]+)*", 0.4)]),
+        Pattern("LT/HT code", r"\b(?:LT|HT|LA|LTIP)[- ]?[0-9IVX][\w()-]*(?: [\w()-]+)*", 0.4)]),
     PatternRecognizer("ADDRESS_LINE", patterns=[  # text up to a 6-digit pincode, after a ':' or a column gap
-        Pattern("ends in pincode", r"(?:(?<=:)|(?<=\s\s))[^:\n]*?[A-Za-z][^:\n]*?\b[1-9]\d{5}\b", 0.5)]),
+        # no ":" and no column gap (2+ spaces) inside, so it never swallows the label in front of it
+        Pattern("ends in pincode", r"(?:(?<=:)|(?<=\s\s))(?:(?! {2})[^:\n])*?[A-Za-z](?:(?! {2})[^:\n])*?\b[1-9]\d{5}\b",
+                0.5)]),
     # spaCy misses names in padded table cells ("Consumer Name      Anil Kumar"); a name-shaped value still counts,
     # just with a lower score than an NER hit, so the label context has to back it up
     # Its own entity name: registered on the shared engine, a "PERSON" rule would also change CSV cell scans.
@@ -47,8 +49,21 @@ FIELD_TYPES = {
     "billing_period": "DATE_VALUE", "previous_reading": "COUNT", "current_reading": "COUNT", "units_consumed": "COUNT",
     "fixed_charges": "AMOUNT", "energy_charges": "AMOUNT", "taxes": "AMOUNT", "total_amount": "AMOUNT",
 }
-SAME_LINE, LINE_ABOVE = 1.0, 0.5  # label right before the value beats a label on the line above
+SAME_LINE, LINE_ABOVE = 1.0, 0.5  # label right before the value beats a label above it in the same column
+BOUNDARY_TYPES = {"AMOUNT", "DATE_VALUE", "COUNT", "SERVICE_NUMBER"}  # a same-line label is searched after these
+PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–)\s*$", re.I)  # "15-10-2026 to 14-11-2026"
+# A leftover amount whose label has one of these words is a charge line: surcharges, FAC, rebates, arrears…
+CHARGE_WORDS = re.compile(r"charge|duty|adjustment|\bfac\b|rebate|discount|cess|rent|wheeling|arrear|outstanding|"
+                          r"interest|subsidy", re.I)
+RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.I)
+MAX_CHARGE_LABEL = 40
+CREDIT_WORDS = re.compile(r"rebate|discount|subsidy", re.I)  # printed without a minus but taken off the bill
 PII_FIELDS = {"consumer_number": "ACCOUNT_NUMBER", "consumer_name": "PERSON", "service_address": "LOCATION"}
+
+
+class OtherCharge(BaseModel):
+    label: str
+    amount: Decimal
 
 
 class EbBill(BaseModel):
@@ -71,6 +86,7 @@ class EbBill(BaseModel):
     energy_charges: Decimal | None = None
     taxes: Decimal | None = None
     total_amount: Decimal | None = None
+    other_charges: list[OtherCharge] = []  # every other charge line on the bill, so the total still balances
 
 
 @cache
@@ -97,35 +113,40 @@ def find_values(text: str) -> list[dict]:
     """Every typed value in the text with its line number, score and the text before it on its line."""
     entities = [*{r.supported_entities[0] for r in VALUE_RECOGNIZERS}, "PERSON"]
     line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
-    values = []
-    for hit in _engine().analyze(text, language="en", entities=entities):
+    values, boundary = [], {}  # boundary: line → where the last typed value on it ended
+    for hit in sorted(_engine().analyze(text, language="en", entities=entities), key=lambda h: h.start):
         line = next(i for i in range(len(line_starts) - 1, -1, -1) if line_starts[i] <= hit.start)
         found = text[hit.start:hit.end].split("\n")[0]  # a value never runs onto the next line
+        start = hit.start + len(found) - len(found.lstrip())
         kind = "PERSON" if hit.entity_type == "NAME_SHAPE" else hit.entity_type  # NER or name shape: both a person
-        values.append({"type": kind, "text": found.strip(), "score": hit.score,
-                       "line": line, "start": hit.start, "before": text[line_starts[line]:hit.start]})
+        # same-line label = text after the previous value: in "Bill Date: X  Due Date: Y", Y's label is only "Due Date"
+        before = text[max(line_starts[line], boundary.get(line, 0)):start]
+        values.append({"type": kind, "text": found.strip(), "score": hit.score, "line": line, "start": start,
+                       "end": start + len(found.strip()), "col": start - line_starts[line], "before": before})
+        if kind in BOUNDARY_TYPES:
+            boundary[line] = start + len(found.strip())
     return values
 
 
 def _label_score(labels: list[str], value: dict, lines: list[str]) -> float:
-    """Same line: the label anywhere before the value. Line above: only a label that ends its line
-    ("Fixed Charges:" alone), i.e. its value really sits below it, not a label with its own value."""
-    def has(segment: str, at_end: bool = False) -> bool:
-        tail = r"\s*:?\s*$" if at_end else r"(?!\w)"
-        return any(re.search(rf"(?<!\w){re.escape(lab)}{tail}", segment, re.I) for lab in labels)
-
-    if has(value["before"]):
+    """Same line: the label between the previous value and this one. Line above: a label in the same columns
+    (grid layouts: "BILL DATE" printed over "05-12-2026"); a label elsewhere on that line belongs to another value."""
+    pattern = re.compile("|".join(rf"(?<!\w){re.escape(lab)}(?!\w)" for lab in labels), re.I)
+    if pattern.search(value["before"]):
         return SAME_LINE
     above = lines[value["line"] - 1] if value["line"] > 0 else ""
-    return LINE_ABOVE if has(above, at_end=True) else 0.0
+    left, right = value["col"], value["col"] + len(value["text"])
+    return LINE_ABOVE if any(m.start() < right and left < m.end() for m in pattern.finditer(above)) else 0.0
 
 
-def assign_fields(text: str, template: dict) -> dict[str, list[dict]]:
+def assign_fields(text: str, template: dict) -> tuple[dict[str, list[dict]], list[dict]]:
     """Each field takes the best-scoring value of its type that carries its label; each value is used once.
-    A value with no label of the field nearby is never taken: '1756.00' is an amount, but not yet *which* amount."""
+    A value with no label of the field nearby is never taken: '1756.00' is an amount, but not yet *which* amount.
+    Returns (field → its values, every value found)."""
     lines = text.split("\n")
+    values = find_values(text)
     pairs = []
-    for value in find_values(text):
+    for value in values:
         for field, labels in template["labels"].items():
             if FIELD_TYPES[field] == value["type"] and (label := _label_score(labels, value, lines)):
                 pairs.append((label + value["score"], field, value))
@@ -133,14 +154,17 @@ def assign_fields(text: str, template: dict) -> dict[str, list[dict]]:
     for score, field, value in sorted(pairs, key=lambda p: -p[0]):
         if value["start"] in used:
             continue
-        if field == "billing_period":  # two dates on the period's line: start and end
-            if len(taken.get(field, [])) < 2 and all(v["line"] == value["line"] for v in taken.get(field, [])):
-                taken.setdefault(field, []).append(value)
-                used.add(value["start"])
-        elif field not in taken:
+        if field not in taken:
             taken[field] = [value]
             used.add(value["start"])
-    return taken
+    if len(period := taken.get("billing_period", [])) == 1:  # the end date follows the start date: "X to Y"
+        start = period[0]
+        end = next((v for v in values if v["type"] == "DATE_VALUE" and v["line"] == start["line"]
+                    and v["start"] > start["end"] and PERIOD_JOIN.match(text[start["end"]:v["start"]])), None)
+        if end:
+            period.append(end)
+            used.add(end["start"])
+    return taken, [v for v in values if v["start"] not in used]
 
 
 def _date(raw: str) -> date | None:
@@ -155,7 +179,8 @@ def _date(raw: str) -> date | None:
 def extract_fields(text: str, template: dict) -> tuple[dict, list[str]]:
     """Assigned values → typed values. Returns (values, warnings). Warnings never quote the text: it may be PII."""
     values, warnings = {}, []
-    for field, found in assign_fields(text, template).items():
+    taken, leftover = assign_fields(text, template)
+    for field, found in taken.items():
         raw = [v["text"] for v in sorted(found, key=lambda v: v["start"])]
         if field == "billing_period":
             if len(raw) == 2:
@@ -170,7 +195,24 @@ def extract_fields(text: str, template: dict) -> tuple[dict, list[str]]:
         keys = ("billing_period_start", "billing_period_end") if field == "billing_period" else (field,)
         if any(values.get(k) is None for k in keys):  # "is None": a tax of 0.00 is a real value
             warnings.append(f"{field}: not found")
+    values["other_charges"] = other_charges(leftover)
     return values, warnings
+
+
+def other_charges(leftover: list[dict]) -> list[dict]:
+    """Amounts no field took whose own label is a charge (FAC, surcharge, rebate…). The label is only the text
+    just before the amount (after the last column gap), never the rest of the line, so no name or address leaks."""
+    charges = []
+    for value in leftover:
+        if value["type"] != "AMOUNT":
+            continue
+        before = re.sub(r"[:₹]|\bRs\.?|\bINR\b", "", value["before"]).strip()  # currency first, then the last cell
+        label = re.split(r"\s{2,}", before)[-1]
+        # "FAC @ 0.50" is a rate and "discount of 0.25" a percentage, not amounts; a 40+ char "label" is a sentence
+        if CHARGE_WORDS.search(label) and len(label) <= MAX_CHARGE_LABEL and not RATE_TAIL.search(label):
+            amount = Decimal(value["text"].replace(",", ""))
+            charges.append({"label": label, "amount": -abs(amount) if CREDIT_WORDS.search(label) else amount})
+    return charges
 
 
 def check(bill: EbBill) -> tuple[list[str], list[str]]:
@@ -181,8 +223,10 @@ def check(bill: EbBill) -> tuple[list[str], list[str]]:
             errors.append(f"units_consumed {bill.units_consumed} ≠ current − previous reading "
                           f"({bill.current_reading - bill.previous_reading})")
     parts = (bill.fixed_charges, bill.energy_charges, bill.taxes)
-    if None not in (*parts, bill.total_amount) and abs(sum(parts) - bill.total_amount) > TOTAL_TOLERANCE:
-        errors.append(f"total_amount {bill.total_amount} ≠ fixed + energy + taxes ({sum(parts)})")
+    if None not in (*parts, bill.total_amount):
+        expected = sum(parts) + sum(c.amount for c in bill.other_charges)
+        if abs(expected - bill.total_amount) > TOTAL_TOLERANCE:
+            errors.append(f"total_amount {bill.total_amount} ≠ fixed + energy + taxes + other charges ({expected})")
     if bill.bill_date and bill.due_date and bill.due_date < bill.bill_date:
         warnings.append("due_date is before bill_date")
     if bill.billing_period_start and bill.billing_period_end and bill.billing_period_end < bill.billing_period_start:
@@ -207,8 +251,9 @@ def process(pages: list[str]) -> tuple[dict, dict[str, str]]:
 
     values, warnings = extract_fields(text, template)
     trace.append({"stage": "extract_fields", "method": "value first (Presidio recognizers) + label context",
-                  "llm_used": False, "found": sum(v is not None for v in values.values()),
-                  "of": len(EbBill.model_fields) - 2})  # minus board_name and state, which come from the template
+                  "llm_used": False, "found": sum(v is not None for k, v in values.items() if k != "other_charges"),
+                  "of": len(EbBill.model_fields) - 3,  # minus board_name, state (template) and other_charges
+                  "other_charges": len(values["other_charges"])})
 
     tokens = pii.Tokens()
     counts = {}

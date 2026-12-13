@@ -28,6 +28,18 @@ MSEDCL_BILL = {
     "fixed": "128.00", "energy": "1424.50", "tax": "248.40", "total": "1800.90",
 }
 
+# Grid layout copied from a modern "know your bill" page: labels over values, meter table, itemised charges.
+# Charges: 1512.40 + 100 + 72.60 (duty) + 45 + 38.70 + 12 - 20 + 0 = 1760.70
+TSSPDCL_BILL = {
+    "name": "Ravi Teja Reddy", "address": "Plot 22, Road No. 5, Banjara Hills, Hyderabad 500034",
+    "service_no": "110-245-367", "tariff": "LT-I(B) Domestic", "bill_date": "05-12-2026", "due_date": "20-12-2026",
+    "period": ("04-11-2026", "03-12-2026"), "previous": 10178, "current": 10456,
+    "energy": "1,512.40", "fixed": "100.00", "duty": "72.60", "total": "1,760.70",
+    "other": [("Customer Charges", "45.00"), ("Fuel Adjustment Charge (FAC)", "38.70"),
+              ("Delayed Payment Surcharge", "12.00"), ("Prompt Payment Rebate", "20.00"),
+              ("Previous Outstanding", "0.00")],
+}
+
 
 def _pdf(lines: list[tuple[float, float, str]]) -> bytes:
     doc = pymupdf.open()
@@ -108,7 +120,35 @@ def msedcl_pdf(b: dict = MSEDCL_BILL) -> bytes:
     return _pdf([(50, 60 + 20 * i, row) for i, row in enumerate(rows)])
 
 
-GENERATORS = {"bescom_bill.pdf": bescom_pdf, "tangedco_bill.pdf": tangedco_pdf, "msedcl_bill.pdf": msedcl_pdf}
+def tsspdcl_pdf(b: dict = TSSPDCL_BILL) -> bytes:
+    """Grid layout: each label sits above its value in the same column; charges are a two-column table."""
+    cols = (40, 190, 330, 460)
+
+    def grid(y: int, labels: list[str], values: list[str]) -> list:
+        return [(x, y, lab) for x, lab in zip(cols, labels)] + [(x, y + 13, val) for x, val in zip(cols, values)]
+
+    units = str(b["current"] - b["previous"])
+    lines = [(40, 40, "Telangana State Southern Power Distribution Company Limited (TSSPDCL)"),
+             (40, 54, "BILL OF SUPPLY - LT DOMESTIC"),
+             (330, 54, f"Amount Payable Rs. {b['total']}")]
+    lines += grid(85, ["CONSUMER NAME", "SERVICE NO.", "TARIFF", "BILL NO."],
+                  [b["name"], b["service_no"], b["tariff"], "BN2612-0457"])
+    lines += [(40, 120, "SERVICE ADDRESS"), (40, 133, b["address"])]
+    lines += grid(160, ["BILL DATE", "DUE DATE", "BILL PERIOD", "UNITS CONSUMED"],
+                  [b["bill_date"], b["due_date"], f"{b['period'][0]} to {b['period'][1]}", units])
+    lines += [(40, 200, "METER DETAILS")]
+    lines += grid(215, ["METER NUMBER", "PRESENT READING", "PREVIOUS READING", "MULTIPLYING FACTOR"],
+                  ["TS4471029", str(b["current"]), str(b["previous"]), "1"])
+    rows = [("Energy Charges", b["energy"]), ("Fixed Charges", b["fixed"]), *b["other"][:2],
+            ("Electricity Duty", b["duty"]), *b["other"][2:], ("NET AMOUNT PAYABLE", b["total"])]
+    lines += [(40, 255, "BILL DETAILS")]
+    for i, (label, amount) in enumerate(rows):
+        lines += [(40, 272 + 14 * i, label), (400, 272 + 14 * i, f"Rs. {amount}")]
+    return _pdf(lines)
+
+
+GENERATORS = {"bescom_bill.pdf": bescom_pdf, "tangedco_bill.pdf": tangedco_pdf, "msedcl_bill.pdf": msedcl_pdf,
+              "tsspdcl_grid_bill.pdf": tsspdcl_pdf}
 
 if __name__ == "__main__":
     out = Path(__file__).parent / "samples"
