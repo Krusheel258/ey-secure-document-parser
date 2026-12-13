@@ -9,11 +9,14 @@ EB-bill stage tells which label a value belongs to."""
 import numpy as np
 import pymupdf
 
+A4_WIDTH_PT = 595.0  # every page is scaled to this width first, so the point sizes below mean the same everywhere
 CHAR_PT = 4.0  # page points per text column
 SAME_LINE_PT = 3.0  # words whose baselines differ by less than this are on one line
 WORD_GAP_PT = 10.0  # a smaller gap is the space inside a phrase ("Fixed Charges"; OCR spaces words loosely), a bigger one is a column gap
 MIN_TEXT_CHARS = 20  # less text than this on a page = a scan (a QR code or page number alone isn't a text layer)
 OCR_DPI = 300  # Tesseract's sweet spot for printed text; lower loses small digits
+MAX_OCR_PX = 4000  # longest side of the OCR render: a photo's page is as many points as it has pixels, so 300 dpi
+                   # of a 4096 px photo would be ~17000 px (~500 MB); uploads are untrusted, so cap the memory
 IMAGE_TYPES = {".png", ".jpg", ".jpeg"}
 SKEW_ANGLES = [a / 4 for a in range(-12, 13)]  # -3° … +3° in quarter degrees: phone and flatbed scans
 PROFILE_DPI = 40  # small render, enough to see text rows
@@ -33,7 +36,9 @@ def extract(content: bytes, file_type: str = ".pdf") -> tuple[list[str], str]:
                 methods.add("ocr")
             else:
                 methods.add("pdf_text_layer")
-            pages.append(layout(words))
+            scale = A4_WIDTH_PT / page.rect.width  # a 72-dpi phone photo is a 4000-point page: bring it to A4
+            pages.append(layout([(x0 * scale, y0 * scale, x1 * scale, y1 * scale, *rest)
+                                 for x0, y0, x1, y1, *rest in words]))
     return pages, methods.pop() if len(methods) == 1 else "mixed"
 
 
@@ -44,7 +49,8 @@ def ocr_words(page: pymupdf.Page) -> list[tuple]:
         upright = fixed.new_page(width=page.rect.width, height=page.rect.height)
         upright.show_pdf_page(upright.rect, page.parent, page.number, rotate=angle)
         # shortcut: English only; regional bills need Tesseract's tam/kan/mar packs and a language guess
-        words = upright.get_text("words", textpage=upright.get_textpage_ocr(dpi=OCR_DPI, full=True, language="eng"))
+        dpi = min(OCR_DPI, int(MAX_OCR_PX * 72 / max(upright.rect.width, upright.rect.height)))
+        words = upright.get_text("words", textpage=upright.get_textpage_ocr(dpi=dpi, full=True, language="eng"))
     return [w for w in words if any(c.isalnum() for c in w[4])]  # dust and specks come back as "°", ":", "." alone
 
 

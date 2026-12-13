@@ -27,3 +27,15 @@ def test_noisy_tilted_scan_still_gets_most_fields():
         result, _ = eb_bill.process(*pdf_text.extract(scanned(tangedco_pdf(), dpi=150, skew=skew, specks=150)))
         assert len(missing(result)) <= 2 and result["validation_errors"] == []
         assert "not found" in " ".join(result["warnings"])  # what OCR lost is reported, never invented
+
+
+def test_a_huge_photo_is_ocrd_at_a_capped_size():
+    import time
+    import pymupdf
+    pix = pymupdf.open(stream=bescom_pdf(), filetype="pdf")[0].get_pixmap(dpi=500)
+    pix.set_dpi(72, 72)  # phone photos carry no real DPI: the page becomes one point per pixel, ~4100 x 5800 pt
+    photo = pix.tobytes("png")
+    assert max(pymupdf.open(stream=photo, filetype="png")[0].rect) > 4000
+    start = time.perf_counter()
+    result, _ = eb_bill.process(*pdf_text.extract(photo, ".png"))
+    assert time.perf_counter() - start < 10 and result["fields"]["total_amount"] == "2153.84"
