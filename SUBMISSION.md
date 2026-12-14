@@ -12,13 +12,13 @@
 - **Classification (`app/processing/classification/`):** Local multi-signal rule pipeline (`KeywordSignal`, `HeadingSignal`, `LayoutSignal`) with ambiguity margins, startup-validated YAML profiles, `UNKNOWN` fail-closed fallback, and a local-only Phase 2 model seam (`15/15` on `eval/classifier_cases.json`).
 - **Extraction (`app/processing/extraction/`):**
   - `CSV`/`XLSX`/`JSON`: deterministic parsing, data-first PII column detection, `BatchAnalyzerEngine` cell scanning, row truncation guard.
-  - `EB_BILL`: value-first extraction with isolated Presidio engine, 5 board YAML configs (`BESCOM`, `TANGEDCO`, `MSEDCL`, `TSSPDCL`, `AEML`), arithmetic & date checks.
+  - `EB_BILL`: value-first extraction with isolated Presidio engine, 5 boards (`BESCOM`, `TANGEDCO`, `MSEDCL`, `TSSPDCL`, `AEML`) as entries in one `electricity_bill/rules.yaml`, arithmetic & date checks.
   - `SALE_DEED`: multi-party extraction (sellers/buyers/witnesses, relationships, Indian numbering & words-vs-figures check).
   - `PUBLIC_NOTICE`: header-first title, authority, date, and reference extraction + LLM summary step.
 - **Sensitive Data Protection (`app/processing/privacy/`):** Presidio + Verhoeff Aadhaar + PAN + IFSC + context rules + `en_core_web_trf` NER (selected via 4-model bake-off), per-entity/per-level YAML redaction policy (`token`, `mask`, `remove`, `keep`), AES-256-GCM envelope vault with HKDF subkeys, Aadhaar never vaulted and always masked, true PDF deletion + scan pixel flattening + embedded image blanking + re-OCR verification.
 - **LLM Gateway (`app/processing/llm/`):** Single gateway module (AST-enforced), policy routing (`PUBLIC` raw / `INTERNAL` & `CONFIDENTIAL` redacted / `RESTRICTED` & `UNKNOWN` blocked), `<document>` spotlighting + tag defusal, pre-send and post-response PII scans, strict `extra="forbid"` Pydantic validation + retry, exponential backoff, OpenAI-compatible provider + offline `MockProvider`, persisted `llm_calls` audit log (prompt SHA-256 only).
 - **Persistence & Ops (`app/storage/`, `docker compose up`):** PostgreSQL 18 (`documents`, `vault_keys`, `vault_ciphertexts`, `jobs` with `FOR UPDATE SKIP LOCKED`, `llm_calls`, `audit_events`), configurable retention sweeper, standalone `python -m app.worker` scaling option.
-- **Tests, Eval & Docs:** 136 passing unit/integration tests (+ 2 Postgres persistence tests), `eval/run_eval.py` & `eval/classifier_eval.py`, `README.md`, `DESIGN.md`, `EVALUATION.md`, and `SUBMISSION.md`.
+- **Tests, Eval & Docs:** 130 passing unit/integration tests + 2 Postgres persistence tests (skipped unless `TEST_DATABASE_URL` is set), `eval/run_eval.py` & `eval/classifier_eval.py`, `README.md`, `DESIGN.md`, `EVALUATION.md`, and `SUBMISSION.md`.
 
 ## What Was Not Completed (Intentional Scope / Future)
 - **Regional Indian Language OCR packs** (Tamil, Kannada, Marathi, Hindi, Telugu — described in `DESIGN.md`; English Tesseract shipped).

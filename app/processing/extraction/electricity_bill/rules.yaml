@@ -33,6 +33,7 @@ common_labels:
 
 # Board-specific matching anchors and label aliases (checked in listed order on ties).
 boards:
+  # BESCOM (Karnataka). Labels from public sample bills. A new board = a new entry like this one, no code.
   - board: BESCOM
     state: Karnataka
     match_any: ["BESCOM", "Bangalore Electricity Supply"]
@@ -46,6 +47,7 @@ boards:
       taxes: ["Tax", "Electricity Tax"]
       total_amount: ["Net Amount Payable", "Total Bill Amount Due", "Net Amount"]
 
+  # TANGEDCO / TNPDCL (Tamil Nadu). Bills every two months; two-column layout.
   - board: TANGEDCO
     state: Tamil Nadu
     match_any: ["TANGEDCO", "TNPDCL", "Tamil Nadu Power Distribution", "Tamil Nadu Generation and Distribution"]
@@ -60,6 +62,7 @@ boards:
       taxes: ["Electricity Tax", "Tax"]
       total_amount: ["Net Amount Payable", "Grand Total Payable", "Net Amount"]
 
+  # MSEDCL / Mahavitaran (Maharashtra). Labels are a best guess for synthetic bills; confirm on a public sample.
   - board: MSEDCL
     state: Maharashtra
     match_any: ["MSEDCL", "Maharashtra State Electricity Distribution", "Mahavitaran"]
@@ -74,6 +77,7 @@ boards:
       taxes: ["Electricity Duty", "Tax"]
       total_amount: ["Net Bill Amount", "Bill Amount"]
 
+  # TSSPDCL (Telangana). Grid layout: labels printed ABOVE their values in columns.
   - board: TSSPDCL
     state: Telangana
     match_any: ["TSSPDCL", "Telangana State Southern Power Distribution", "TGSPDCL"]
@@ -88,6 +92,8 @@ boards:
       taxes: ["Electricity Duty", "Tax"]
       total_amount: ["Net Amount Payable", "Amount Payable"]
 
+  # Adani Electricity Mumbai. Labels from its public "know your bill" page; on that real image rules get 3 of 15
+  # fields (values printed masked, charges drawn as a chart): the gap the LLM-on-redacted-text fallback fills.
   - board: AEML
     state: Maharashtra
     match_any: ["Adani Electricity", "adanielectricity", "AEML"]  # OCR splits the logo; the web address survives
