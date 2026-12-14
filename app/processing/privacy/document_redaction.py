@@ -50,12 +50,10 @@ def _not_made(reason: str) -> dict:
 def _still_readable(data: bytes, pages: list[PageWords], hidden: dict[str, str]) -> int:
     with pymupdf.open(stream=data, filetype="pdf") as doc:
         # Output scanned pages are built upright, so no deskew search is needed.
-        # built upright: no skew search
         found = [doc[i].get_text("words") if p.ocr_angle is None else ocr_words(doc[i], angle=0)[0]
                  for i, p in enumerate(pages)]
     # Sub-3-character tokens match spurious OCR noise; redact them but verify >=3-char values.
     # shortcut: values under 3 characters ("Ro", a shard of a masked email) are redacted but not verified: OCR reads
-    # 2-letter shards in every smudge, so a check would only ever cry wolf; a stronger NER model stops making them
     checkable = [v for v in hidden if len("".join(_wanted(v))) >= MIN_FALLBACK_CHARS]
     return sum(any(_runs(words, value, page.rect.width) for words, page in zip(found, pages)) for value in checkable)
 

@@ -11,7 +11,6 @@ from app.storage.protocols import DocumentRepository, FileStore, JobQueue, Vault
 
 log = logging.getLogger(__name__)
 
-# (result, token → original, redacted file)
 Pipeline = Callable[[Document, bytes], tuple[dict, dict[str, str], bytes | None]]
 
 
@@ -72,16 +71,14 @@ class ProcessingWorker:
                     self._finish(job.doc_id, error="TooManyAttempts")
                 else:
                     self._process(job.doc_id)
-                self._jobs.done(job.doc_id)  # after the outcome is saved: a crash before this re-runs the document
+                self._jobs.done(job.doc_id)
             except Exception as e:  # noqa: BLE001
-                # the database or file store failed, not the document: keep the thread alive, don't ack
                 log.error("worker loop error, retrying: %s", type(e).__name__)
                 delay = self.backoff_delay(job.attempt if job else 1)
                 if job is not None:
                     try:
                         self._jobs.nack(job.doc_id, delay_s=delay)
                     except Exception:  # noqa: BLE001
-                        # the queue may be down too: its visibility timeout hands the job out again
                         log.warning("nack failed for %s; lease timeout will retry it", job.doc_id)
                 self._stopping.wait(delay)
 
@@ -95,14 +92,13 @@ class ProcessingWorker:
             doc.result, originals, redacted = self._pipeline(doc, self._files.get(doc_id))
         except Exception as e:  # noqa: BLE001 Document-level error is terminal for this upload.
             # Store only exception class names so document PII never reaches error fields or logs.
-            # only the error type: messages and tracebacks can carry document text (PII)
             log.error("document %s failed: %s", doc_id, type(e).__name__)
             doc.status, doc.error = Status.FAILED, type(e).__name__
             self._repo.update(doc)
             return
         if self._repo.get(doc_id) is None:
             return
-        self._vault.put(doc_id, originals)  # before DONE: a DONE document can always be rehydrated
+        self._vault.put(doc_id, originals)
         if redacted is not None:
             self._files.put(redacted_key(doc_id), redacted)
         llm_calls = [s for s in doc.result.get("processing_trace", []) if s.get("stage") == "llm"]

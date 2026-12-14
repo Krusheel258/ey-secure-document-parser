@@ -50,8 +50,6 @@ __all__ = [
 TOTAL_TOLERANCE = Decimal("1.00")  # boards round the payable amount to the rupee
 DATE_FORMATS = ["%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%d-%b-%Y", "%d/%b/%Y", "%d %b %Y"]  # India writes day first
 
-# Step 1: what a value looks like, whatever its label. Base score = how sure the shape alone is;
-# Presidio raises it when a context word (the "decoration": Rs., ₹, kWh…) sits near the value.
 VALUE_RECOGNIZERS = [
     PatternRecognizer("AMOUNT", context=["rs", "₹", "inr", "charges", "amount", "payable", "tax", "duty"], patterns=[
         Pattern("decimal", r"(?<![\d.])-?\d{1,3}(?:,\d{2,3})*\.\d{2}(?![\d.])|(?<![\d.,])-?\d+\.\d{2}(?![\d.])", 0.5)]),
@@ -63,21 +61,16 @@ VALUE_RECOGNIZERS = [
         Pattern("grouped digits", r"\b\d{2,4}(?:-\d{2,4}){2,4}\b", 0.4), Pattern("long digits", r"\b\d{9,13}\b", 0.4)]),
     PatternRecognizer("TARIFF_CODE", context=["tariff", "category"], patterns=[
         Pattern("LT/HT code", r"\b(?:LT|HT|LA|LTIP)[- ]?[0-9IVX][\w()-]*(?: [\w()-]+)*", 0.4)]),
-    PatternRecognizer("ADDRESS_LINE", patterns=[  # text up to a 6-digit pincode, after a ':' or a column gap
-        # no ":" and no column gap (2+ spaces) inside, so it never swallows the label in front of it
+    PatternRecognizer("ADDRESS_LINE", patterns=[
         Pattern("ends in pincode",
                 r"(?:(?<=:)|(?<=\s\s))(?:(?! {2})[^:\n])*?[A-Za-z](?:(?! {2})[^:\n])*?\b[1-9]\d{5}\b", 0.5)]),
     # Separate entity name so bill heuristics never mutate shared PERSON NER scans.
-    # spaCy misses names in padded table cells ("Consumer Name      Anil Kumar"); a name-shaped value still counts,
-    # just with a lower score than an NER hit, so the label context has to back it up
-    # Its own entity name: registered on the shared engine, a "PERSON" rule would also change CSV cell scans.
     PatternRecognizer("NAME_SHAPE", patterns=[
-        # one space: 2+ is a column gap
         Pattern("2-4 capitalised words", r"\b[A-Z][a-z]+(?: [A-Z][a-z]+){1,3}\b", 0.3)]),
 ]
 
 LOOK_UP_LINES = 3  # how far up a column label may sit above its value
-SAME_LINE, LINE_ABOVE = 1.0, 0.5  # label right before the value beats a label above it in the same column
+SAME_LINE, LINE_ABOVE = 1.0, 0.5
 BOUNDARY_TYPES = {"AMOUNT", "DATE_VALUE", "COUNT", "SERVICE_NUMBER"}  # a same-line label is searched after these
 PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–|—)?\s*$", re.IGNORECASE)  # "15-10-2026 to 14-11-2026"; OCR may drop the dash
 RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.IGNORECASE)
@@ -124,14 +117,13 @@ def find_values(text: str) -> list[dict]:
     """Detect typed candidate values and preceding same-line text slices."""
     entities = [*{r.supported_entities[0] for r in VALUE_RECOGNIZERS}, "PERSON"]
     line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
-    values, boundary = [], {}  # boundary: line → where the last typed value on it ended
+    values, boundary = [], {}
     hits = [h for h in _engine().analyze(text, language="en", entities=entities) if pii.has_shape(h, text)]
     for hit in sorted(hits, key=lambda h: h.start):
         line = next(i for i in range(len(line_starts) - 1, -1, -1) if line_starts[i] <= hit.start)
-        found = text[hit.start:hit.end].split("\n")[0]  # a value never runs onto the next line
+        found = text[hit.start:hit.end].split("\n")[0]
         start = hit.start + len(found) - len(found.lstrip())
-        kind = "PERSON" if hit.entity_type == "NAME_SHAPE" else hit.entity_type  # NER or name shape: both a person
-        # same-line label = text after the previous value: in "Bill Date: X  Due Date: Y", Y's label is only "Due Date"
+        kind = "PERSON" if hit.entity_type == "NAME_SHAPE" else hit.entity_type
         before = text[max(line_starts[line], boundary.get(line, 0)):start]
         values.append({"type": kind, "text": found.strip(), "score": hit.score, "line": line, "start": start,
                        "end": start + len(found.strip()), "col": start - line_starts[line], "before": before})
@@ -147,7 +139,6 @@ def _label_score(labels: list[str], value: dict, lines: list[str], starts: list[
         if not any(offset + m.end() <= s < value["start"] for s in starts):
             return SAME_LINE
     left, right = value["col"], value["col"] + len(value["text"])
-    # the nearest line above with text in these columns: other columns' rows (a name, an address) may sit between
     for above in reversed(lines[max(0, value["line"] - LOOK_UP_LINES):value["line"]]):
         if above[left:right].strip():
             return LINE_ABOVE if any(m.start() < right and left < m.end() for m in pattern.finditer(above)) else 0.0

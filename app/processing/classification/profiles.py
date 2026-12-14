@@ -36,9 +36,9 @@ class LayoutRule(Rules):
 class Signals(Rules):
     """Signal term groups for one document type profile."""
 
-    strong_anchors: TermGroup  # title-like phrases: alone almost enough
-    supporting_terms: TermGroup  # the type's own vocabulary
-    negative_terms: TermGroup | None = None  # words that say "not this type"
+    strong_anchors: TermGroup
+    supporting_terms: TermGroup
+    negative_terms: TermGroup | None = None
 
     @model_validator(mode="after")
     def _signs(self) -> Self:
@@ -55,8 +55,8 @@ class TypeProfile(Rules):
     id: DocumentType
     description: str
     min_score: float = Field(gt=0)
-    min_evidence: int = Field(ge=1)  # distinct anchor + supporting terms: content must confirm, whatever the title
-    include_board_names: bool = False  # electricity boards' names (extraction/electricity_bill/boards) are anchors
+    min_evidence: int = Field(ge=1)
+    include_board_names: bool = False
     signals: Signals
     heading: HeadingRule
     layout: LayoutRule = LayoutRule()
@@ -65,7 +65,7 @@ class TypeProfile(Rules):
 class ClassifierSettings(Rules):
     """Global settings shared across rule classification profiles."""
 
-    ambiguity_margin: float = Field(gt=0)  # top two types closer than this → unclassified, needs_fallback
+    ambiguity_margin: float = Field(gt=0)
 
 
 def settings() -> ClassifierSettings:

@@ -18,7 +18,7 @@ class Party(BaseModel):
     """Redacted seller or buyer entity extracted from a sale deed."""
 
     name: str | None
-    relationship: str | None  # "S/o <PERSON_2>"
+    relationship: str | None
     age: int | None
     address: str | None
     pan: str | None
@@ -35,7 +35,7 @@ class SaleDeed(BaseModel):
     buyers: list[Party]
     property_description: dict[str, str | None]
     boundaries: dict[str, str | None]
-    sale_consideration: str | None  # figures, as a decimal string
+    sale_consideration: str | None
     sale_consideration_in_words: str | None
     stamp_duty: str | None
     registration_fee: str | None

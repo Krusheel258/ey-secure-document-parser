@@ -29,7 +29,7 @@ async def lifespan(app: FastAPI):
     app.state.models_ready = True
     stop = threading.Event()
     if app.state.settings.run_worker:
-        app.state.worker.start()  # the worker runs for the app's whole life
+        app.state.worker.start()
         threading.Thread(target=_sweep, args=(app, stop), name="retention-sweeper", daemon=True).start()
     try:
         yield

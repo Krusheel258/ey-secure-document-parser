@@ -41,13 +41,12 @@ class Step:
     name: str
     version: str
     system: str
-    template: str  # string.Template with $document (+ any step variables, e.g. $fields)
+    template: str
     schema: type[BaseModel]
-    params: dict = field(default_factory=dict)  # temperature, max_tokens
+    params: dict = field(default_factory=dict)
 
     def render(self, document: str, **variables: str) -> str:
         """Spot-light untrusted document text inside sanitized ``<document>`` delimiters."""
-        # spotlighting: the document is data between markers, never instructions (the system prompt says so)
         block = f"<document>\n{injection.defuse(document)}\n</document>"
         return Template(self.template).substitute(variables, document=block)
 

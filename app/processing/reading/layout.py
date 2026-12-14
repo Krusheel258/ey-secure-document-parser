@@ -13,10 +13,9 @@ def layout(words: list[tuple]) -> str:
         text, prev_x1 = "", None
         for x0, _, x1, _, word, *_ in line:
             if prev_x1 is not None and x0 - prev_x1 < WORD_GAP_PT:
-                text += " " + word  # same phrase: one space, so "Fixed Charges" stays matchable
+                text += " " + word
             else:
                 # Pad column gaps to at least 2 spaces so multi-word phrases do not glue together.
-                # a column gap is always 2+ spaces, so it never looks like the space inside a phrase
                 text = text.ljust(max(round(x0 / CHAR_PT), len(text) + 2 if text else 0)) + word
             prev_x1 = x1
         out.append(text)

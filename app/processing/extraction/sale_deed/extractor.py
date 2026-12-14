@@ -77,7 +77,7 @@ def _parties(text: str, tokens: pii.Tokens) -> tuple[list[Party], list[Party]]:
         address = " ".join(address.split()) if address else None
         pan = first_match(r"PAN\s*(?:No\.?)?\s*[:\-]?\s*([A-Z]{5}\d{4}[A-Z])", own)
         aadhaar = first_match(r"Aadhaa?r\s*(?:No\.?)?\s*[:\-]?\s*(\d{4}\s*\d{4}\s*\d{4})", own)
-        aadhaar = " ".join(aadhaar.split()) if aadhaar else None  # a number wrapped over two lines reads as one
+        aadhaar = " ".join(aadhaar.split()) if aadhaar else None
         age_raw = m.group("age")
         party = Party(
             name=tokens("PERSON", m["name"]),
@@ -112,7 +112,6 @@ def _property(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
         "taluk": "LOCATION",
         "district": "LOCATION",
     }
-    # property_description is a protected field: every part tokenized except the extent (a size is not an identifier)
     return {k: tokens(entity[k], v) if v and k in entity else v for k, v in raw.items()}
 
 
@@ -127,7 +126,7 @@ def _boundaries(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
 def _witnesses(text: str, tokens: pii.Tokens) -> list[str]:
     block = text[text.upper().find("WITNESSES"):] if "WITNESSES" in text.upper() else ""
     names = re.findall(rf"^\s*\d+[.)]\s*(?:{_honorific()}\s+)?({NAME})", block, re.MULTILINE)
-    return [tokens("PERSON", n) for n in names]  # names only (brief §4.3)
+    return [tokens("PERSON", n) for n in names]
 
 
 def check(deed: SaleDeed) -> tuple[list[str], list[str]]:

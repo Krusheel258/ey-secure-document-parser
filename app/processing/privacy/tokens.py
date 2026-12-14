@@ -26,13 +26,13 @@ class Tokens:
         self.hidden: dict[str, str] = {}
         self._by_value: dict[tuple[str, str], str] = {}
         self._next = Counter()
-        self.found: set[str] = set()  # entity types seen in this document (drives its sensitivity)
-        self.keep: set[str] = set()  # known non-personal names in this document (the matched board's own names)
+        self.found: set[str] = set()
+        self.keep: set[str] = set()
 
     def tokenize(self, entity: str, value: str) -> str:
         """Assign or reuse a deterministic per-document token like ``<PERSON_1>``."""
         if (typed := self.hidden.get(value.strip(), "")).startswith("<"):
-            return typed  # first typing wins: a label already said what this is; NER's later guess doesn't re-type it
+            return typed
         key = (entity, value.strip())
         self.found.add(entity)
         if key not in self._by_value:

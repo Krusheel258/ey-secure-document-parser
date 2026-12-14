@@ -51,7 +51,7 @@ def mask_value(entity: str, value: str, tokens: Tokens) -> str:
         entity = "IN_AADHAAR"
     how = strategy(entity)
     if not value.strip() or how == "keep":
-        return value  # a bare place ("Tambaram" office) stays, as in a city column
+        return value
     if how == "token":
         return tokens(entity, value)
     shown = _mask(value) if how == "mask" else REMOVED
@@ -72,7 +72,7 @@ def apply_level(result: dict, tokens: Tokens, level: SensitivityLevel) -> dict:
     for value, shown in list(tokens.hidden.items()):
         if shown in swaps:
             if swaps[shown] == value:
-                del tokens.hidden[value]  # kept: nothing to black out in the file
+                del tokens.hidden[value]
             else:
                 tokens.hidden[value] = swaps[shown]
     return map_strings(result, lambda s: TOKEN_RE.sub(lambda m: swaps.get(m[0], m[0]), s), keys=True)
@@ -109,11 +109,9 @@ def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
     out = []
     for page in pages:
         # Replace known tokens first so field-level entities retain their assigned tokens.
-        # known values first, so they keep their field's token (NER would call an account number a phone)
         text, c = redact_text(replace_known(page, tokens), tokens)
         out.append(text)
         counts += c
-    # again: a name NER found only on page 2 must not stay readable on page 1
     return [replace_known(page, tokens) for page in out], counts
 
 
@@ -131,12 +129,9 @@ def redact_strings[T](value: T, tokens: Tokens, counts: Counter, entities: list[
 
 def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:
     """Replace already-seen PII substrings in ``text`` longest-first across line breaks."""
-    # longest first: "Ramesh Kumar" before "Ramesh"
     for value, shown in sorted(tokens.hidden.items(), key=lambda kv: -len(kv[0])):
         if skip and shown.startswith(skip):
             continue
-        # whole words only: a stray "Round" hit must not turn "Roundabout" into "<PERSON_3>about"
-        # any whitespace between words: a value read from one line may wrap onto two in the page text
         if not value.split():
             continue
         pattern = r"\s+".join(map(re.escape, value.split()))
@@ -145,7 +140,6 @@ def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:
 
 
 def _mask(value: str) -> str:
-    # every letter and digit hidden (Aadhaar: not even the last 4); the shape stays so a reader sees "an ID was here"
     return re.sub(r"[A-Za-z0-9]", "X", value)
 
 

@@ -53,7 +53,6 @@ TYPES: dict[DocumentType, TypeSpec] = {
         field_map={"notice_date": "date"},
     ),
 }
-# document type → its field extractor: (full text, tokens) → (result part, trace steps). New type = one line here.
 EXTRACTORS: dict[DocumentType, Callable[[str, pii.Tokens], tuple[dict, list[dict]]]] = {
     doc_type: spec.extract for doc_type, spec in TYPES.items()
 }
@@ -77,10 +76,9 @@ def run_pipeline(
         redacted, step = document_redaction.redact(pdf, pages, tokens.hidden)    # 6. redact the file itself
         result["processing_trace"].append(step)
         return result, originals, redacted
-    raise ValueError(f"no reader for {doc.file_type}")  # the API's allow-list makes this unreachable
+    raise ValueError(f"no reader for {doc.file_type}")
 
 
-# Source names from brief §4.6. A rule reading a text layer is exact; the same rule on OCR text can misread characters.
 SOURCES = {"pdf_text_layer": "deterministic", "ocr": "ocr_rule", "mixed": "ocr_rule"}
 CONFIDENCE = {"deterministic": 0.95, "ocr_rule": 0.8}  # heuristic, not a calibrated probability
 FAILED_CHECK = 0.5  # a field named in a validation error is doubtful

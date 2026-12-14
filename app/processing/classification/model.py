@@ -13,7 +13,7 @@ HEADING_LINES = 5  # Inspect the top few non-empty lines to allow stamp-paper he
 class Layout:
     """Document page geometry summary used as weak classification priors."""
 
-    orientation: str  # "portrait" | "landscape" (of the majority of pages)
+    orientation: str
     words_per_page: float
 
     @staticmethod
@@ -30,7 +30,7 @@ class DocumentContext:
 
     text: str
     pages: int
-    read_method: str  # pdf_text_layer | ocr | mixed
+    read_method: str
     layout: Layout | None = None
 
     @property
@@ -43,9 +43,9 @@ class DocumentContext:
 class SignalScore:
     """Contribution and rule-term matches from a single scoring signal."""
 
-    signal: str  # "strong_anchors", "heading", "layout"…
+    signal: str
     points: float
-    hits: tuple[str, ...] = ()  # which terms matched: rule words, never document text
+    hits: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -54,8 +54,8 @@ class TypeScore:
 
     document_type: DocumentType
     signals: tuple[SignalScore, ...]
-    evidence: int  # distinct anchor + supporting terms found: content must confirm, whatever the title says
-    eligible: bool  # reached its own min_score and min_evidence
+    evidence: int
+    eligible: bool
 
     @property
     def total(self) -> float:
@@ -74,10 +74,10 @@ class DecisionSource(StrEnum):
 class ClassificationResult:
     """Output emitted by a classification stage or pipeline."""
 
-    label: DocumentType  # UNKNOWN when no stage could decide
+    label: DocumentType
     reason: str
     decision_source: DecisionSource
-    needs_fallback: bool  # below threshold or ambiguous: a later stage may try; none left → UNKNOWN
+    needs_fallback: bool
     scores: tuple[TypeScore, ...] = field(default=())
 
     def summary(self) -> dict:

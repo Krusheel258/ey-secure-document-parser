@@ -31,7 +31,7 @@ def paragraphs(content: bytes) -> list[str]:
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
         raise BadDocx(type(e).__name__) from None
     out = []
-    for p in root.iter(f"{W}p"):  # table cells hold paragraphs too, so they come out in reading order
+    for p in root.iter(f"{W}p"):
         text = "".join(t.text or "" for t in p.iter(f"{W}t"))
         out.append(text)
     return out

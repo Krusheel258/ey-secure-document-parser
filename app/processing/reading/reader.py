@@ -16,9 +16,9 @@ IMAGE_TYPES = {".png", ".jpg", ".jpeg"}
 class PageWords(NamedTuple):
     """Word coordinates and optional deskew angle for a single PDF page."""
 
-    rect: pymupdf.Rect  # page size in points
-    words: list[tuple]  # PyMuPDF words (x0, y0, x1, y1, text, …) in page points
-    ocr_angle: float | None  # None = read from the text layer; else OCR'd after rotating the page by this angle
+    rect: pymupdf.Rect
+    words: list[tuple]
+    ocr_angle: float | None
 
 
 def extract(content: bytes, file_type: str = ".pdf") -> tuple[list[str], str]:
@@ -45,7 +45,7 @@ def to_pdf(content: bytes, file_type: str) -> bytes:
         with pymupdf.open(stream=content, filetype=file_type.lstrip(".")) as img:
             if img.page_count < 1:
                 raise ValueError("empty image")
-            info = img[0].get_image_info()  # read from the header: nothing decoded yet
+            info = img[0].get_image_info()
             if info and info[0]["width"] * info[0]["height"] > MAX_IMAGE_PIXELS:
                 raise TooLarge("image pixels")
             return img.convert_to_pdf()

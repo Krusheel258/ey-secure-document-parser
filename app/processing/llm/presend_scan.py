@@ -19,7 +19,6 @@ def raw_checked_entities() -> list[str]:
 def findings(prompt: str, entities: list[str] | None = None) -> list[str]:
     """Return sorted entity types detected in ``prompt``, failing closed on scanner errors."""
     # Replace safe tokens with "<>" rather than "" so adjacent words do not merge across gaps.
-    # a neutral "<>" (not ""): deleting a token would glue its label to the next words ("residing at - 560003, who…")
     text = SAFE.sub("<>", prompt)
     target = CHECKED if entities is None else entities
     try:

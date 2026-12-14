@@ -61,5 +61,5 @@ def main() -> None:
         log.info("worker stopped")
 
 
-if __name__ == "__main__":  # self-check: python -m app.processing.extraction.amounts
+if __name__ == "__main__":
     main()

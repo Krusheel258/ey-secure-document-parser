@@ -65,7 +65,7 @@ class RuleClassifier:
 
     def classify(self, ctx: DocumentContext) -> ClassificationResult:
         """Score all configured types and return the winning label or fallback signal."""
-        if not ctx.text.strip():  # nothing any later stage could read either
+        if not ctx.text.strip():
             return self._result(DocumentType.UNKNOWN, "no text found, even with OCR", False, ())
         scores = tuple(sorted((t.score(ctx) for t in self._types), key=lambda s: -s.total))
         ranked = [s for s in scores if s.eligible]

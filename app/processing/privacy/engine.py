@@ -27,33 +27,29 @@ ENTITIES = [
     "IN_PAN", "PHONE_NUMBER", "IFSC", "ADDRESS", "SURVEY_NUMBER",
 ]
 FIELD_ENTITIES = [e for e in ENTITIES if e != "LOCATION"]
-# a header or sheet name is one bare word: NER guesses there ("kyc", "ifsc" as people), shaped IDs are still sure
 LABEL_ENTITIES = [e for e in FIELD_ENTITIES if e != "PERSON"]
 NUMBER_ENTITIES = {"IN_AADHAAR", "PHONE_NUMBER", "ACCOUNT_NUMBER"}  # header names that may label an ID column
 ID_DIGITS = 8  # phone 10, Aadhaar 12, account 9-18; amounts, units and pincodes (6) are shorter
 VOTE_SAMPLE = 50  # values checked per column
 VOTE_SHARE = 0.5  # share of sampled values that must agree for the whole column to count as PII
 MIN_SCORE = 0.4  # Presidio's weakest patterns (a PAN-shaped "16-11-2026" scores 0.05) are guesses, not findings
-# Bake-off (eval/ner_bakeoff.py, 48 Indian names + 19 traps + real govt pages): trf 96% found / 2 false alarms
-# vs lg 92% / 9, and no false names on real pages; ~150 ms a page on CPU. Another model = this one line.
 NER_MODEL = "en_core_web_trf"
 
 # A hit must also have the value's real shape. Found on real government PDFs: "Government" and "generating" as
 # PANs (Presidio's context word "pan" matches inside "company"), dates "02.01.2019" and a pincode as phones.
 SHAPE = {
-    "IN_PAN": re.compile(r"[A-Z]{5}\d{4}[A-Z]", re.IGNORECASE),  # a PAN typed in lowercase is still a PAN
-    # a name has no run of 3+ digits (trf called the IFSC "SBIN0001234" a person); one OCR slip ("Ku1karni") is fine
+    "IN_PAN": re.compile(r"[A-Z]{5}\d{4}[A-Z]", re.IGNORECASE),
     "PERSON": re.compile(r"(?!.*\d{3})[^\n]+"),
-    # Indian numbers: 10-digit mobile, or STD code + landline; never a "/" (deed no. "2345/2025-26" has 10 digits)
     "PHONE_NUMBER": re.compile(r"(?=(?:\D*\d){10})[+\d\s().-]+"),
 }
+
 
 class LabelledRule(Rules):
     """Schema entry defining a context-labelled regex recognizer."""
 
     entity: str
     label: str
-    value: str  # regex
+    value: str
     score: float
 
 
@@ -82,7 +78,7 @@ class LabelledValue(EntityRecognizer):
         self.rx = re.compile(rf"(?:{label})\s*[:.\-]?\s*(?:no\.?|number)?\s*[:.\-]?\s*({value})", re.IGNORECASE)
         self.score = score
 
-    def load(self) -> None:  # nothing to load
+    def load(self) -> None:
         """No-op hook required by Presidio's ``EntityRecognizer`` base class."""
 
     def analyze(self, text: str, entities: list[str], nlp_artifacts: object = None) -> list[RecognizerResult]:
@@ -90,9 +86,9 @@ class LabelledValue(EntityRecognizer):
         out = []
         for m in self.rx.finditer(text):
             raw = m.group(1)
-            value = raw.lstrip(" :.-,").rstrip(" ,-")  # separators around the value stay readable
+            value = raw.lstrip(" :.-,").rstrip(" ,-")
             start = m.start(1) + len(raw) - len(raw.lstrip(" :.-,"))
-            if value and not value.startswith("<"):  # "<LOCATION_1>" is our own token, already hidden
+            if value and not value.startswith("<"):
                 out.append(RecognizerResult(self.supported_entities[0], start, start + len(value), self.score))
         return out
 
@@ -114,8 +110,8 @@ def analyzer() -> AnalyzerEngine:
                 "nlp_engine_name": "spacy", "models": [{"lang_code": "en", "model_name": NER_MODEL}],
             }).create_engine()
             engine = AnalyzerEngine(nlp_engine=nlp)
-            engine.registry.add_recognizer(InAadhaarRecognizer())  # regex + Verhoeff checksum; off by default
-            engine.registry.add_recognizer(InPanRecognizer())  # off by default
+            engine.registry.add_recognizer(InAadhaarRecognizer())
+            engine.registry.add_recognizer(InPanRecognizer())
             engine.registry.add_recognizer(PatternRecognizer(
                 supported_entity="IFSC", patterns=[Pattern("ifsc", r"\b[A-Z]{4}0[A-Z0-9]{6}\b", 0.6)],
             ))
@@ -180,14 +176,12 @@ def entity_from_values(values: list[str]) -> str | None:
     sample = _sample(values)
     votes = Counter()
     for v in sample:
-        # a value votes only if the match is (almost) all of it: "call Ramesh on …" is free text, not a name column
         hits = [h for h in analyzer().analyze(v, language="en", entities=ENTITIES) if _covers(h, v) and has_shape(h, v)]
         if hits:
             votes[max(hits, key=lambda h: h.score).entity_type] += 1
     if not votes:
         return None
     entity, count = votes.most_common(1)[0]
-    # LOCATION never wins a vote: a "city" or "state" column alone is not personal data; addresses come via the header
     return entity if entity != "LOCATION" and count >= VOTE_SHARE * len(sample) else None
 
 
@@ -201,7 +195,6 @@ def filter_hits(hits: list[RecognizerResult], text: str, tokens: Tokens) -> list
     # Cut at the line break first: a name NER runs into "Board Office" on the next line must not be dropped as an org.
     return [
         h for h in (_one_line(h, text) for h in hits)
-        # a bare place ("Chennai" in a city column) is not personal data; a place inside longer text is
         if not (h.entity_type == "LOCATION" and _covers(h, text))
         and not _is_org_name(h, text)
         and has_shape(h, text) and text[h.start:h.end].strip() not in tokens.keep

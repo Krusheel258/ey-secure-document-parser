@@ -37,7 +37,6 @@ def ocr_words(page: pymupdf.Page, angle: float | None = None,
         # shortcut: English only; regional bills need Tesseract's tam/kan/mar packs and a language guess
         dpi = min(OCR_DPI, int(MAX_OCR_PX * 72 / max(upright.rect.width, upright.rect.height)))
         words = upright.get_text("words", textpage=_ocr_textpage(upright, dpi, sleep=sleep))
-    # dust and specks come back as "°", ":", "." alone
     return [w for w in words if any(c.isalnum() for c in w[4])], angle
 
 
