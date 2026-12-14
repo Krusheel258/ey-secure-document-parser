@@ -15,6 +15,10 @@ run as two kinds of process: the **API** and the **worker**, each scaled by addi
 documents, the job queue and the vault. Only the **LLM gateway** talks to anything outside the trusted zone. Without
 `DATABASE_URL`, the stores run in memory for local development and tests.
 
+**Production change:** the LLM gateway is a module inside the worker today. In production it becomes its own service and
+the only container allowed to reach the internet, holding the vendor keys, quotas and the call audit (see DESIGN.md
+trade-offs). The `LlmGateway.run()` / `Provider` seam makes that a wrapper, not a rewrite.
+
 ## Low-level design (LLD)
 
 ### 2. Worker components
