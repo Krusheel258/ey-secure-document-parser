@@ -20,7 +20,7 @@ from app.processing.reading.ocr import MAX_OCR_PX, ocr_words, upright_page
 from app.processing.reading.reader import PageWords
 
 REDACT_DPI = 150  # output scans: readable, ~5x smaller than the 300 dpi OCR render
-PAD_PT = 1.0  # boxes grow a little: OCR word boxes hug the ink, and anti-aliased edges must not survive
+PAD_PT = 2.0  # boxes grow slightly: OCR word boxes hug ink, and anti-aliased edges must not survive
 MIN_FALLBACK_CHARS = 3  # shorter words match only whole words, and never alone outside their phrase ("Rd", "Se")
 
 
