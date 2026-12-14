@@ -108,6 +108,10 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
 
     # 4. full text: after the fields, so their tokens are reused ("<PERSON_1>" reads the same everywhere)
     result["redacted_text"], hits = pii.redact_pages(pages, tokens)
+    if "extracted_fields" in result:  # fields are cut from the raw text: redact them too, whatever the extractor did
+        result["extracted_fields"] = pii.redact_strings(result["extracted_fields"], tokens, hits)
+        # a value only the field pass found must not stay readable in the full text
+        result["redacted_text"] = [pii.replace_known(page, tokens) for page in result["redacted_text"]]
     trace.append({"stage": "redact_text", "hits": dict(hits)})
 
     # 5. how sensitive: from the PII found (fields + full text), not from the type

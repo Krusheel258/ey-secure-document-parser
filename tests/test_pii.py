@@ -144,3 +144,31 @@ def test_words_dates_and_serial_numbers_are_not_pii():
 
 def test_a_lowercase_pan_is_still_a_pan():
     assert "abcpk1234f" not in pii.redact_text("pan: abcpk1234f", pii.Tokens())[0]
+
+
+def test_notice_fields_are_redacted_like_the_text():
+    from app.processing import pipeline
+    from app.processing.llm.gateway import LlmGateway
+    from app.processing.llm.providers.mock import MockProvider
+    text = ("PUBLIC NOTICE\nSmt. Lakshmi Devi, Ph 9876543210, Karnataka Housing Board\n"
+            "Ref. No. KHB/2026/114 dated 03-11-2026\nNotice is hereby given that Survey No. 45/2 is for sale.\n")
+    reply = json.dumps({"title": None, "issuing_authority": None, "notice_date": None, "reference_number": None,
+                        "summary": "A notice."})
+    result, _ = pipeline.process_text([text], gateway=LlmGateway(MockProvider(reply)))
+    out = json.dumps(result["extracted_fields"]) + json.dumps(result["redacted_text"])
+    assert "Lakshmi" not in out and "9876543210" not in out
+    assert "Housing Board" in result["extracted_fields"]["issuing_authority"]  # the organisation stays readable
+
+
+def test_a_headerless_csv_does_not_leak_its_first_row_as_column_names():
+    csv = ("Ramesh Kumar,9876543210,ABCPK1234F\nSavitha Rao,9123456780,AMQPG4321H\n"
+           "Arjun Nair,9988776655,BXZPK5678L\n").encode()
+    result, _ = tables.process(".csv", csv)
+    out = json.dumps(result)
+    assert not [v for v in ("Ramesh", "9876543210", "ABCPK1234F") if v in out]
+
+
+def test_an_address_column_is_personal_data():
+    csv = b"address\n12 MG Road Bengaluru 560001\n4 Temple Street Chennai 600004\n"
+    result, _ = tables.process(".csv", csv)
+    assert result["sensitivity_level"] == "CONFIDENTIAL"

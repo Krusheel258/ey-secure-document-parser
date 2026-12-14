@@ -61,13 +61,15 @@ AADHAAR_DIGITS = 12
 ENTITIES = ["PERSON", "LOCATION", "EMAIL_ADDRESS", "IN_AADHAAR", "IN_PAN", "PHONE_NUMBER", "IFSC", "ADDRESS",
             "SURVEY_NUMBER"]
 
+FIELD_ENTITIES = [e for e in ENTITIES if e != "LOCATION"]
+
 # Column header words → entity. Used after the data: to name an ID column, or when the data found nothing.
 HEADER_HINTS = {
     "aadhaar": "IN_AADHAAR", "aadhar": "IN_AADHAAR", "uid": "IN_AADHAAR",
     "pan": "IN_PAN",
     "phone": "PHONE_NUMBER", "mobile": "PHONE_NUMBER", "contact": "PHONE_NUMBER",
     "email": "EMAIL_ADDRESS", "mail": "EMAIL_ADDRESS",
-    "address": "LOCATION", "addr": "LOCATION",
+    "address": "ADDRESS", "addr": "ADDRESS",  # a home address: personal (a bare city is LOCATION)
     "account": "ACCOUNT_NUMBER", "acct": "ACCOUNT_NUMBER", "consumer": "ACCOUNT_NUMBER",
     "ifsc": "IFSC",
     "pincode": "IN_PINCODE", "pin": "IN_PINCODE", "postal": "IN_PINCODE", "zip": "IN_PINCODE",
@@ -224,7 +226,8 @@ MIN_SCORE = 0.4  # Presidio's weakest patterns (a PAN-shaped "16-11-2026" scores
 # PANs (Presidio's context word "pan" matches inside "company"), dates "02.01.2019" and a pincode as phones.
 SHAPE = {
     "IN_PAN": re.compile(r"[A-Z]{5}\d{4}[A-Z]", re.IGNORECASE),  # a PAN typed in lowercase is still a PAN
-    "PHONE_NUMBER": re.compile(r"\D*(?:\d\D*){10,}"),  # Indian numbers: 10-digit mobile, or STD code + landline
+    # Indian numbers: 10-digit mobile, or STD code + landline; never a "/" (deed no. "2345/2025-26" has 10 digits)
+    "PHONE_NUMBER": re.compile(r"(?=(?:\D*\d){10})[+\d\s().-]+"),
 }
 
 
@@ -235,9 +238,9 @@ def _one_line(hit, text: str):
     return hit
 
 
-def redact_text(text: str, tokens: Tokens) -> tuple[str, Counter]:
+def redact_text(text: str, tokens: Tokens, entities: list[str] = ENTITIES) -> tuple[str, Counter]:
     """Free text: find each PII span and mask it in place. Returns the text and a count per entity."""
-    hits = [_one_line(h, text) for h in analyzer().analyze(text, language="en", entities=ENTITIES,
+    hits = [_one_line(h, text) for h in analyzer().analyze(text, language="en", entities=entities,
                                                          score_threshold=MIN_SCORE)
             # a bare place ("Chennai" in a city column) is not personal data; a place inside longer text is
             if not (h.entity_type == "LOCATION" and _covers(h, text))
@@ -257,15 +260,33 @@ def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
     out = []
     for page in pages:
         # known values first, so they keep their field's token (NER would call an account number a phone)
-        text, c = redact_text(_replace_known(page, tokens), tokens)
+        text, c = redact_text(replace_known(page, tokens), tokens)
         out.append(text)
         counts += c
     # again: a name NER found only on page 2 must not stay readable on page 1
-    return [_replace_known(page, tokens) for page in out], counts
+    return [replace_known(page, tokens) for page in out], counts
 
 
-def _replace_known(text: str, tokens: Tokens) -> str:
+def redact_strings(value, tokens: Tokens, counts: Counter):
+    """Every string inside fields/headers cut from the raw text: values already hidden, then NER + rules.
+    Extractors pick fields by layout, not by PII, so a notice's authority line can hold a name and a phone."""
+    if isinstance(value, str):
+        # places stay readable in fields (sensitivity.yaml: not personal; a home address is ADDRESS): the
+        # "Tambaram" registrar office, and NER's false places like "Guntas" (a land unit) don't spread into fields
+        text, c = redact_text(replace_known(value, tokens, skip="<LOCATION_"), tokens, FIELD_ENTITIES)
+        counts.update(c)
+        return text
+    if isinstance(value, dict):
+        return {k: redact_strings(v, tokens, counts) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_strings(v, tokens, counts) for v in value]
+    return value
+
+
+def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:
     for value, shown in sorted(tokens.hidden.items(), key=lambda kv: -len(kv[0])):  # longest first: "Ramesh Kumar" before "Ramesh"
+        if skip and shown.startswith(skip):
+            continue
         # whole words only: a stray "Round" hit must not turn "Roundabout" into "<PERSON_3>about"
         # any whitespace between words: a value read from one line may wrap onto two in the page text
         if not value.split():

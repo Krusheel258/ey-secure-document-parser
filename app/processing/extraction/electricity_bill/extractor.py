@@ -60,7 +60,7 @@ RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.I)
 MAX_CHARGE_LABEL = 40
 SUBTOTAL_WORDS = re.compile(r"\b(?:total|net|payable)\b", re.I)  # "Total Current Charges" sums the parts: not one more
 CREDIT_WORDS = re.compile(r"rebate|discount|subsidy", re.I)  # printed without a minus but taken off the bill
-PII_FIELDS = {"consumer_number": "ACCOUNT_NUMBER", "consumer_name": "PERSON", "service_address": "LOCATION"}
+PII_FIELDS = {"consumer_number": "ACCOUNT_NUMBER", "consumer_name": "PERSON", "service_address": "ADDRESS"}
 
 
 class OtherCharge(BaseModel):

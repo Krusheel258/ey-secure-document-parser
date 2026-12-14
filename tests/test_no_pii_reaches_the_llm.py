@@ -1,6 +1,7 @@
 """§7.5: the integration proof. Real documents go in through the API; a spy provider records EVERY prompt the
 gateway sends; no sensitive value from any document may appear in any of them."""
 import json
+import re
 
 from app.processing import pipeline
 from app.processing.llm.gateway import LlmGateway
@@ -36,4 +37,7 @@ def test_every_outgoing_prompt_is_free_of_pii(tmp_path, monkeypatch):
     for system, user in spy.sent:
         prompt = f"{system}\n{user}"
         assert not [v for v in SENSITIVE if v and v in prompt]
+    for name, result in results.items():  # the result is an output channel too, not only the prompt
+        text = json.dumps(result)  # whole words: "9876543210" sits inside the e-Stamp no. "IN-TN43219876543210X"
+        assert not [v for v in SENSITIVE if v and re.search(rf"(?<!\w){re.escape(v)}(?!\w)", text)], name
     assert any("Ministry of Power" in user for _, user in spy.sent)  # the raw route really sent the gazette
