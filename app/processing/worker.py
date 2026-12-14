@@ -36,9 +36,12 @@ class ProcessingWorker:
     def _run(self) -> None:
         while (doc_id := self._jobs.dequeue()) is not None:
             self._process(doc_id)
+            self._jobs.done(doc_id)  # after the outcome is saved: a crash before this re-runs the document
 
     def _process(self, doc_id: str) -> None:
         doc = self._repo.get(doc_id)
+        if doc is None:
+            return  # deleted (retention) while it waited
         doc.status = Status.PROCESSING
         self._repo.update(doc)
         try:
@@ -46,6 +49,7 @@ class ProcessingWorker:
             self._vault.put(doc_id, originals)  # before DONE: a DONE document can always be rehydrated
             if redacted is not None:
                 self._files.put(redacted_key(doc_id), redacted)
+            self._repo.record_llm_calls(doc_id, [s for s in doc.result.get("processing_trace", []) if s.get("stage") == "llm"])
             doc.status = Status.DONE
         except Exception as e:
             # only the error type: messages and tracebacks can carry document text (PII)

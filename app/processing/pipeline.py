@@ -113,6 +113,7 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
     # 5. how sensitive: from the PII found (fields + full text), not from the type
     result["sensitivity_level"], why = sensitivity.level(tokens.found | set(hits), text, document_type)
     trace.append({"stage": "sensitivity", "level": result["sensitivity_level"], "rule": why})
+    result = pii.apply_level(result, tokens, result["sensitivity_level"])        # 5b. the level's redaction rules
 
     filled = llm_assist(result, text, doc_id, gateway or default_gateway(), trace)  # 6. LLM, by policy
     result["field_confidence"] = confidence(result.get("extracted_fields"), method, result.get("validation_errors", []))

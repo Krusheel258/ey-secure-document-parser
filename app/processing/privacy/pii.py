@@ -1,20 +1,34 @@
 """PII detection + masking, shared by every document type.
 Detection = Presidio recognizers (regex + checksum + context) and spaCy NER for names/places.
-Masking = one policy (mask_value): PII → <TYPE_n> token, Aadhaar → all digits X, IFSC/pincode kept.
+Masking = one policy (mask_value), from redaction.yaml: per entity type token / mask / remove / keep,
+then stricter per sensitivity level (apply_level).
 Context rules (LabelledValue) add Aadhaar-by-label, ADDRESS, honorific names and survey numbers."""
 
+import json
 import re
 from collections import Counter
 from functools import cache
+from pathlib import Path
+
+import yaml
 
 from presidio_analyzer import AnalyzerEngine, EntityRecognizer, Pattern, PatternRecognizer, RecognizerResult
 from presidio_analyzer.predefined_recognizers import InAadhaarRecognizer, InPanRecognizer
 from presidio_anonymizer import AnonymizerEngine, OperatorConfig
 
 
-def _aadhaar(value: str) -> str:
-    # every digit hidden (no last 4: no rule needs it, see D26); the shape stays so a reader sees "an Aadhaar was here"
-    return re.sub(r"\d", "X", value)
+REDACTION = yaml.safe_load((Path(__file__).parent / "redaction.yaml").read_text())
+REMOVED = "[REMOVED]"
+
+
+def strategy(entity: str, level: str | None = None) -> str:
+    by_level = (REDACTION.get("by_level") or {}).get(level) or {}
+    return by_level.get(entity) or REDACTION["by_entity"].get(entity) or REDACTION["default"]
+
+
+def _mask(value: str) -> str:
+    # every letter and digit hidden (Aadhaar: no last 4, D26); the shape stays so a reader sees "an ID was here"
+    return re.sub(r"[A-Za-z0-9]", "X", value)
 
 
 class Tokens:
@@ -41,9 +55,6 @@ class Tokens:
         return self._by_value[key]
 
 
-# counted, not masked: an IFSC names a bank branch and a pincode an area of thousands of people;
-# neither identifies a person on its own (DPDP Act s.2(t)), see docs/ASSUMPTIONS.md
-KEEP = {"IFSC", "IN_PINCODE"}
 AADHAAR_DIGITS = 12
 
 # Only these are asked of Presidio: its US/UK recognizers otherwise report an Indian mobile as a UK NHS number.
@@ -96,11 +107,13 @@ class LabelledValue(EntityRecognizer):
 # label regex, value regex, score: higher than Presidio's guesses so the labelled reading wins an overlap
 LABELLED = [
     ("IN_AADHAAR", r"\b(?:aadhaa?r|uid)\b", r"\d{4}[\s-]{0,20}\d{4}[\s-]{0,20}\d{4}\b", 0.95),  # whatever its checksum
-    ("ADDRESS", r"\b(?:residing at|resident of|r/o|address)", r"(?!\d{6}\b)[^\n;]{3,120}?(?=,?\s*-?\s*\b\d{6}\b|\n|;|$|,?\s*hereinafter)", 0.85),
+    # \b after the label: not "addressed to", "addressee"
+    ("ADDRESS", r"\b(?:residing at|resident of|r/o|address)\b", r"(?!\d{6}\b)[^\n;]{3,120}?(?=,?\s*-?\s*\b\d{6}\b|\n|;|$|,?\s*hereinafter)", 0.85),
      # (?!pincode): once a token is stripped, "residing at - 560003, who…" must not read as a new address
     ("PERSON", r"\b(?:thiru|tmt|selvi|sri|smt|shri|kumari|s/o|d/o|w/o|c/o)\.?",
      r"(?-i:[A-Z][a-zA-Z.]*(?:\s+[A-Z][a-zA-Z.]*){0,3})", 0.85),
-    ("SURVEY_NUMBER", r"\b(?:survey|s\.\s?no|sy)", r"\d+(?:[/-]\d+[A-Z]?)*\b", 0.85),
+    # not "S. No.": in tables that is a serial number
+    ("SURVEY_NUMBER", r"\b(?:survey|sy)\b", r"\d+(?:[/-]\d+[A-Z]?)*\b", 0.85),
 ]
 
 
@@ -167,18 +180,52 @@ def _maybe_aadhaar(value: str) -> bool:
 
 
 def mask_value(entity: str, value: str, tokens: Tokens) -> str:
-    """The one masking policy: every PII value becomes a token (fully hidden, reversible via the vault),
-    except Aadhaar, which is masked and never vaulted (D12), and IFSC/pincode, which stay."""
-    if not value.strip() or entity in KEEP:
+    """The one masking policy, per entity type from redaction.yaml. An unlabelled 12-digit ID may be an
+    Aadhaar, so it gets Aadhaar's strategy."""
+    if entity == "ID_NUMBER" and _maybe_aadhaar(value):
+        entity = "IN_AADHAAR"
+    how = strategy(entity)
+    if not value.strip() or how == "keep":
         return value
-    if entity == "IN_AADHAAR" or (entity == "ID_NUMBER" and _maybe_aadhaar(value)):
-        tokens.hidden[value.strip()] = _aadhaar(value.strip())
-        tokens.found.add("IN_AADHAAR")
-        return _aadhaar(value)
-    return tokens(entity, value)
+    if how == "token":
+        return tokens(entity, value)
+    shown = _mask(value) if how == "mask" else REMOVED
+    tokens.hidden[value.strip()] = shown.strip()
+    tokens.found.add(entity)
+    return shown
+
+
+def apply_level(result: dict, tokens: Tokens, level: str) -> dict:
+    """The level's stricter rules, once the level is known: a token whose type the level masks, removes or keeps
+    is swapped everywhere in the result, and its original leaves the vault list (nothing left to rehydrate)."""
+    swaps = {}
+    for token, value in list(tokens.originals.items()):
+        how = strategy(token[1:].rsplit("_", 1)[0], level)
+        if how != "token":
+            swaps[token] = {"mask": _mask(value), "remove": REMOVED, "keep": value}[how]
+            del tokens.originals[token]
+    if not swaps:
+        return result
+    for value, shown in list(tokens.hidden.items()):
+        if shown in swaps:
+            if swaps[shown] == value:
+                del tokens.hidden[value]  # kept: nothing to black out in the file
+            else:
+                tokens.hidden[value] = swaps[shown]
+    text = json.dumps(result)
+    for token, shown in swaps.items():
+        text = text.replace(token, json.dumps(shown)[1:-1])  # tokens end in ">": <X_1> can't match inside <X_10>
+    return json.loads(text)
 
 
 MIN_SCORE = 0.4  # Presidio's weakest patterns (a PAN-shaped "16-11-2026" scores 0.05) are guesses, not findings
+
+# A hit must also have the value's real shape. Found on real government PDFs: "Government" and "generating" as
+# PANs (Presidio's context word "pan" matches inside "company"), dates "02.01.2019" and a pincode as phones.
+SHAPE = {
+    "IN_PAN": re.compile(r"[A-Z]{5}\d{4}[A-Z]", re.IGNORECASE),  # a PAN typed in lowercase is still a PAN
+    "PHONE_NUMBER": re.compile(r"\D*(?:\d\D*){10,}"),  # Indian numbers: 10-digit mobile, or STD code + landline
+}
 
 
 def _one_line(hit, text: str):
@@ -193,7 +240,8 @@ def redact_text(text: str, tokens: Tokens) -> tuple[str, Counter]:
     hits = [_one_line(h, text) for h in analyzer().analyze(text, language="en", entities=ENTITIES,
                                                          score_threshold=MIN_SCORE)
             # a bare place ("Chennai" in a city column) is not personal data; a place inside longer text is
-            if not (h.entity_type == "LOCATION" and _covers(h, text))]
+            if not (h.entity_type == "LOCATION" and _covers(h, text))
+            and (h.entity_type not in SHAPE or SHAPE[h.entity_type].fullmatch(text[h.start:h.end].strip()))]
     if not hits:
         return text, Counter()
     operators = {e: OperatorConfig("custom", {"lambda": lambda v, e=e: mask_value(e, v, tokens)}) for e in ENTITIES}

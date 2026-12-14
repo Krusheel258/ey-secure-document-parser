@@ -6,7 +6,7 @@ from app.processing.extraction import amounts
 from app.processing.extraction.sale_deed import extractor
 from app.processing.privacy import pii
 from synthetic.eb_bills import scanned
-from synthetic.sale_deeds import KA_DEED, TN_DEED, deed_pdf
+from synthetic.sale_deeds import KA_DEED, TN_DEED, deed_pages, deed_pdf
 
 RAW = ["Ramesh", "Venkatesan", "Gandhi Street", "4991 1866", "Lakshmi", "Murugan", "Senthil", "Manjunath",
        "Savitha", "Vijayanagar", "5432 1098", "Arjun", "Whitefield", "123/4B", "AMQPG4321H", "ABCPK1234F"]
@@ -64,3 +64,14 @@ def test_a_broken_word_file_fails_cleanly():
     from app.processing.reading.docx import BadDocx
     with pytest.raises(BadDocx):
         pipeline.run_pipeline(Document("x", ".docx", "", 0), b"PK\x03\x04 not really a zip")
+
+
+def test_redaction_follows_the_config_per_type_and_level(monkeypatch):
+    # shipped config: a RESTRICTED deed's PAN is masked, not tokenized, so the vault keeps no copy
+    result, originals = pipeline.process_text(deed_pages(TN_DEED))
+    assert result["sensitivity_level"] == "RESTRICTED"
+    assert not [t for t in originals if t.startswith("<IN_PAN")] and "XXXXXXXXXX" in "\n".join(result["redacted_text"])
+    # per type: names removed instead of tokenized
+    monkeypatch.setitem(pii.REDACTION["by_entity"], "PERSON", "remove")
+    result, originals = pipeline.process_text(deed_pages(TN_DEED))
+    assert pii.REMOVED in "\n".join(result["redacted_text"]) and not [t for t in originals if "PERSON" in t]
