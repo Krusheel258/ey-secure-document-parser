@@ -149,6 +149,7 @@ curl -s "http://localhost:8000/documents/2c8d3f6a-1b42-4c8d-9b3e-52f8c7a90123?re
 Returns the exact `DocumentView` with `<PERSON_1>`, `<ACCOUNT_NUMBER_1>`, and `<ADDRESS_1>` restored from the encrypted vault, and records `("rehydrate", doc_id, "rehydrator:<key_id>")` in `audit_events`. Aadhaar numbers are **never** vaulted and always remain masked (`XXXX XXXX XXXX`).
 
 ### Additional Endpoints
+- `GET /documents/{id}?include=text` — Also return `redacted_text` (full tokenized text, one entry per page). Left out by default because it can be far larger than the fields; combines with `?rehydrate=true`
 - `GET /documents?limit=50&offset=0&status=DONE` — Paginated document listing
 - `GET /documents/{id}/redacted` — Download redacted PDF (true object removal / flattened image + scrubbed metadata)
 - `POST /documents/{id}/retry` — Re-queue a `FAILED` document (`202` or `409`); one conditional `UPDATE … WHERE status='FAILED'`, so concurrent retries queue it once

@@ -164,6 +164,14 @@ def test_rehydrate_needs_the_rehydrator_role_and_returns_originals(client):
     assert "Priya" not in str(client.get(f"/documents/{doc_id}").json())  # the stored result is still redacted
 
 
+def test_full_text_only_when_asked(client):
+    doc_id = upload(client).json()["document_id"]
+    assert "redacted_text" not in wait_until_finished(client, doc_id, timeout=30)["result"]
+    text = client.get(f"/documents/{doc_id}?include=text").json()["result"]["redacted_text"]
+    assert "BESCOM" in text[0] and "<PERSON_1>" in text[0]
+    assert client.get(f"/documents/{doc_id}?include=everything").status_code == 422
+
+
 def test_rehydrate_after_shredding_is_410(client):
     doc_id = upload(client, name="a.csv", content=b"amount\n100\n").json()["document_id"]
     wait_until_finished(client, doc_id)

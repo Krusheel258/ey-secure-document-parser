@@ -47,7 +47,7 @@
     <div class="card">
       <h2>1. API key</h2>
       <label for="key">X-API-Key (kept in this tab only)</label>
-      <input id="key" type="password" placeholder="e.g. k-reader or k-rehydrate">
+      <input id="key" type="password" placeholder="e.g. demo-viewer or demo-rehydrator">
       <h2 style="margin-top:18px">2. Upload</h2>
       <div class="drop" id="drop">Drop a file here or click to choose<br>
         <span class="muted">PDF, PNG, JPG, DOCX, CSV, XLSX, JSON</span></div>
@@ -106,7 +106,7 @@ async function loadList() {
 async function show(id, rehydrate = false) {
   selected = id; clearTimeout(timer); loadList();
   try {
-    const d = await (await api(`/documents/${id}${rehydrate ? "?rehydrate=true" : ""}`)).json();
+    const d = await (await api(`/documents/${id}?include=text${rehydrate ? "&rehydrate=true" : ""}`)).json();
     const r = d.result || {};
     const busy = d.status === "QUEUED" || d.status === "PROCESSING";
     $("detail").innerHTML = `<div class="row"><h2 style="flex:1;margin:0">Result</h2>
@@ -121,6 +121,7 @@ async function show(id, rehydrate = false) {
         <dt>Validation</dt><dd>${esc((r.validation_errors || []).join("; ") || "none")}</dd>
         <dt>View</dt><dd>${rehydrate ? "<b>original values</b> (audited)" : "redacted (tokens)"}</dd></dl>
       <h2>Extracted fields</h2><pre>${esc(JSON.stringify(r.extracted_fields ?? r.tables ?? null, null, 2))}</pre>
+      ${r.redacted_text ? `<details><summary class="muted">${rehydrate ? "Full text (originals)" : "Redacted text"}</summary><pre>${esc([].concat(r.redacted_text).join("\n\n--- page ---\n\n"))}</pre></details>` : ""}
       <details><summary class="muted">Full result JSON</summary><pre>${esc(JSON.stringify(d, null, 2))}</pre></details>`;
     if (busy) timer = setTimeout(() => show(id, rehydrate), 1500);
   } catch (e) { $("detail").innerHTML = `<h2>Result</h2><p class="muted">${esc(e.message)}</p>`; }
