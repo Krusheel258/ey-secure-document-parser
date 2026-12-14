@@ -6,12 +6,12 @@ from functools import cache
 from app.processing.extraction import amounts
 from app.processing.extraction.sale_deed.schema import DeedRules, Party, SaleDeed, rules
 from app.processing.privacy import pii
-from app.processing.text_match import any_of, first_match
+from app.processing.text_match import any_of, first_match, iso_date
 
 __all__ = ["DeedRules", "Party", "SaleDeed", "check", "extract", "rules"]
 
 NAME = r"[A-Z][a-zA-Z.]*(?:[ \t]+[A-Z][a-zA-Z.]*){0,3}"
-RELATION = r"(?:[SDWC]/[o0]|son\s+of|daughter\s+of|wife\s+of|care\s+of)"
+RELATION = r"(?:[SDWC]/[o0]\.?|son\s+of|daughter\s+of|wife\s+of|care\s+of)"
 REL_MAP = {"son of": "S/o", "daughter of": "D/o", "wife of": "W/o", "care of": "C/o"}
 DATE = (
     r"\d{1,2}[-/.]\d{1,2}[-/.]\d{4}"
@@ -29,18 +29,25 @@ def _party() -> re.Pattern:
     hon = _honorific()
     return re.compile(
         rf"(?:(?i:{hon})[ \t]+)?(?P<name>{NAME}),?[ \t]+(?P<rel>(?i:{RELATION}))[ \t]+"
-        rf"(?:(?i:{hon})[ \t]+)?(?P<rel_name>{NAME})"
+        rf"(?:(?i:late)[ \t]+)?(?:(?i:{hon})[ \t]+)?(?P<rel_name>{NAME})"
         rf"(?:,?\s*(?i:aged(?:\s+about)?|age\s*[:\-]?)\s*(?P<age>\d{{1,3}})[\s.,]*(?i:years?|yrs\.?)?)?",
     )
 
 
 def _money(pattern: str, text: str) -> str | None:
-    raw = first_match(pattern + r"\s*[:\-]?\s*(?:Rs\.?|₹|INR)\s*([\d,]+(?:\.\d+)?)", text)
+    raw = first_match(pattern + r"[^\d\n]{0,30}?([\d,]+(?:\.\d+)?)", text)  # "Amount(Rs.) :", "(incl. …): Rs."
     value = amounts.figures(raw) if raw else None
     return str(value) if value is not None else None
 
 
+def _document_number(text: str) -> str | None:
+    # the deed's own number repeats (page headers, endorsement); a quoted earlier deed appears once in the recitals
+    found = re.findall(r"\bDoc(?:ument)?\.?\s*No\.?\s*[:\-]?\s*([\w/-]*\d[\w/-]*)", text, re.IGNORECASE)
+    return max(reversed(found), key=found.count) if found else None
+
+
 def _norm_rel(raw: str) -> str:
+    raw = raw.rstrip(".")
     clean = " ".join(raw.lower().split()).replace("/0", "/o")
     return REL_MAP.get(clean, raw.replace("/0", "/o"))
 
@@ -66,7 +73,7 @@ def _parties(text: str, tokens: pii.Tokens) -> tuple[list[Party], list[Party]]:
         shared = text[m.end():end_role if end_role != -1 else nxt]
         role = text[end_role:end_role + 80] if end_role != -1 else text[max(prev_end, m.start() - 120):m.start()]
         stop_at = (
-            r",?\s*(?:hereinafter|PAN\b|Aadhaa?r\b)|,?\s*$"  # $: `shared` already ends before "hereinafter"
+            r",?\s*(?:hereinafter|PAN\b|Aadhaa?r\b)|;|,?\s*$"  # $: `shared` already ends before "hereinafter"
             if end_role != -1
             else rf"(?:,?\s*(?:PAN\b|Aadhaa?r\b|{role_headers}\s*[:\-])|\n|$)"
         )
@@ -98,9 +105,11 @@ def _parties(text: str, tokens: pii.Tokens) -> tuple[list[Party], list[Party]]:
 def _property(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
     unit = any_of(rules().land_units, regex=True)
     raw = {
-        "survey_number": first_match(r"(?:Survey|Sy\.?|S\.)\s*No\.?\s*[:\-]?\s*(\d+(?:[/-]\d+[A-Z]?)*)", text),
+        "survey_number": first_match(r"(?:Survey|Sy\.?|S\.)\s*No\.?\s*[:\-]?\s*(\d+[A-Z]?(?:[/-][\dA-Z]+)*)\b", text),
         "plot_number": first_match(r"Plot\s*No\.?\s*[:\-]?\s*([\w/-]+)", text),
-        "extent": first_match(rf"Extent\s*[:\-]?\s*(?:measuring\s+)?([\d.,]+\s*{unit}(?:\s+[\d.]+\s*{unit})?)", text),
+        "extent": first_match(
+            rf"(?:Extent|extent\s+of|measuring|admeasuring)\s*[:\-]?\s*(?:measuring\s+)?([\d.,]+\s*{unit}(?:\s+[\d.]+\s*{unit})?)",
+            text),
         "village": first_match(r"Village\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
         "taluk": first_match(r"Taluk\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
         "district": first_match(r"District\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
@@ -124,7 +133,7 @@ def _boundaries(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
 
 
 def _witnesses(text: str, tokens: pii.Tokens) -> list[str]:
-    block = text[text.upper().find("WITNESSES"):] if "WITNESSES" in text.upper() else ""
+    block = text[text.upper().rfind("WITNESSES"):] if "WITNESSES" in text.upper() else ""
     names = re.findall(rf"^\s*\d+[.)]\s*(?:{_honorific()}\s+)?({NAME})", block, re.MULTILINE)
     return [tokens("PERSON", n) for n in names]
 
@@ -159,14 +168,15 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     reg_date = (
         first_match(rf"Sub-Registrar,?\s*[\w ]*?\s+on\s+({DATE})", text)
         or first_match(rf"(?:Date\s+of\s+Registration|Registered\s+on|executed\s+on)\s*[:\-]?\s*({DATE})", text)
+        or first_match(rf"Registered\b[^\n]{{0,60}}?\bon\s+({DATE})", text)
     )
     sro = (
         first_match(r"Office of the Sub-Registrar,?\s*([A-Z][\w ]+?)(?=\s+on\b|,|\n)", text)
         or first_match(r"(?:Sub-Registrar\s+Office|SRO)\s*[:\-]?\s*([A-Z][\w ]+?)(?=\s+on\b|,|\n)", text)
     )
     deed = SaleDeed(
-        document_number=first_match(r"Document\s*No\.?\s*[:\-]?\s*([\w/-]+)", text),
-        registration_date=reg_date,
+        document_number=_document_number(text),
+        registration_date=iso_date(reg_date),
         sub_registrar_office=sro,
         sellers=sellers,
         buyers=buyers,

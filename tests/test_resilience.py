@@ -91,7 +91,7 @@ def test_sale_deed_and_public_notice_edge_cases():
     assert len(fields["sellers"]) == 1 and len(fields["buyers"]) == 1
     assert fields["sellers"][0]["relationship"].startswith("S/o ")
     assert fields["buyers"][0]["age"] == 42
-    assert fields["registration_date"] == "15-05-2026"
+    assert fields["registration_date"] == "2026-05-15"
     assert len(fields["witnesses"]) == 2
 
     notice_text = (
@@ -105,7 +105,7 @@ def test_sale_deed_and_public_notice_edge_cases():
     )
     notice_out, _ = notice_extractor.extract(notice_text, pii.Tokens())
     assert notice_out["extracted_fields"]["issuing_authority"] == "GOVERNMENT OF INDIA"
-    assert notice_out["extracted_fields"]["date"] == "12-08-2026"
+    assert notice_out["extracted_fields"]["date"] == "2026-08-12"
     assert notice_out["extracted_fields"]["reference_number"] == "F. No. 11/2026-Tariff"
 
     street_out, _ = notice_extractor.extract(
@@ -287,7 +287,7 @@ def test_phase_refinements_across_reading_tables_deed_notice_and_llm(monkeypatch
         "SALE DEED\nDate of Registration: 12th March, 2024\nSale Consideration: Rs. 10,00,000/-",
         pii.Tokens(),
     )
-    assert deed_out["extracted_fields"]["registration_date"] == "12th March, 2024"
+    assert deed_out["extracted_fields"]["registration_date"] == "2024-03-12"
     assert deed_trace[-1] == {"stage": "validate", "errors": 0}
 
     # Public notice returns schema-validated fields and reports missing header warnings.

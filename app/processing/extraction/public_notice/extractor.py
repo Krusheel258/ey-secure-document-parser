@@ -5,7 +5,7 @@ from functools import cache
 
 from app.processing.extraction.public_notice.schema import NoticeRules, PublicNotice, rules
 from app.processing.privacy import pii
-from app.processing.text_match import any_of, first_match
+from app.processing.text_match import any_of, first_match, iso_date
 
 __all__ = ["NoticeRules", "PublicNotice", "check", "extract", "rules"]
 
@@ -15,6 +15,7 @@ DATE = (
     r"|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}\b"
 )
 LABELED_DATE = rf"(?:Dated|Date)\s*[:\-]?\s*({DATE})"
+DATELINE = rf",\s+the\s+({DATE})"  # "New Delhi, the 20th November, 2026": the notice's own date, not the masthead's
 REFERENCE = (
     r"((?:S\.O\.|G\.S\.R\.)\s*\d+\s*\(E\)"
     r"|(?:F\.\s*No\.|Ref\.?\s*No\.?|Notification\s+No\.|Order\s+No\.|Circular\s+No\.|O\.M\.\s+No\.)"
@@ -54,7 +55,8 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     titles, authority = _patterns()
     header = "\n".join([line for line in text.splitlines() if line.strip()][:HEADER_LINES])
     date = (
-        _first_line(LABELED_DATE, header)
+        _first_line(DATELINE, header)
+        or _first_line(LABELED_DATE, header)
         or _first_line(DATE, header)
         or _first_line(LABELED_DATE, text)
         or _first_line(DATE, text)
@@ -63,7 +65,7 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     notice = PublicNotice(
         title=(_first_line(titles, text) or next((line.strip() for line in text.splitlines() if line.strip()), None)),
         issuing_authority=_first_line(authority, header) or _first_line(authority, text),
-        date=date,
+        date=iso_date(date),
         reference_number=reference,
         summary=None,
     )
