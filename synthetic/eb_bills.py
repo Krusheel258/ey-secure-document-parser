@@ -3,9 +3,8 @@ Each board gets its own layout, labels and date format, like real bills.
 
 Run `uv run python -m synthetic.eb_bills` to write the PDFs to synthetic/out/."""
 
-from pathlib import Path
-
 import random
+from pathlib import Path
 
 import pymupdf
 

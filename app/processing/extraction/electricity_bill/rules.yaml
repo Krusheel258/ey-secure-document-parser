@@ -1,0 +1,15 @@
+# Electricity-bill vocabulary shared by every board (per-board labels: boards/<board>.yaml).
+# Words are regex pieces, case ignored, joined with "|": "charge" also matches "charges"; \b marks a whole word.
+
+# A leftover amount whose own label has one of these is a charge line (surcharges, FAC, rebates, arrears…).
+charge_words: [charge, duty, adjustment, '\bfac\b', rebate, discount, cess, rent, wheeling, arrear, outstanding,
+               interest, subsidy]
+# "Total Current Charges" sums the parts: not one more charge.
+subtotal_words: ['\btotal\b', '\bnet\b', '\bpayable\b']
+# Printed without a minus but taken off the bill.
+credit_words: [rebate, discount, subsidy]
+# Bill fields that are personal data → the entity they are tokenized as.
+pii_fields:
+  consumer_number: ACCOUNT_NUMBER
+  consumer_name: PERSON
+  service_address: ADDRESS

@@ -10,9 +10,15 @@ from fastapi import FastAPI
 from app.api.errors import register_error_handling
 from app.api.routes import documents, health
 from app.core.config import Settings
+from app.processing.classification import classifier
+from app.processing.extraction.electricity_bill import extractor as electricity_bill
+from app.processing.extraction.public_notice import extractor as public_notice
+from app.processing.extraction.sale_deed import extractor as sale_deed
+from app.processing.llm import gateway
 from app.processing.llm.gateway import LlmGateway
 from app.processing.llm.providers import from_settings
 from app.processing.pipeline import run_pipeline
+from app.processing.privacy import pii, sensitivity
 from app.processing.worker import Pipeline, ProcessingWorker
 from app.queueing.job_queue import InMemoryJobQueue
 from app.services.document_service import DocumentService
@@ -47,8 +53,9 @@ def _sweep(app: FastAPI, stop: threading.Event) -> None:
 def create_app(settings: Settings | None = None, pipeline: Pipeline | None = None) -> FastAPI:
     """Wiring only: build each piece once and hand it to whoever needs it.
     Swapping in Postgres/S3 later means changing the lines below, nothing else.
-    Bad config (LLM provider, missing master key) fails here, at startup, not on the first document."""
+    Bad config (rule files, LLM provider, missing master key) fails here, at startup, not on the first document."""
     settings = settings or Settings()
+    _check_rule_files()
     master_key = _master_key(settings)
     pipeline = pipeline or partial(run_pipeline, gateway=LlmGateway(from_settings(settings)))
     files = LocalFileStore(settings.storage_dir, master_key)
@@ -74,6 +81,15 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline | None = Non
     app.include_router(health.router)
     app.include_router(documents.router)
     return app
+
+
+def _check_rule_files() -> None:
+    """Read and validate every rule file once: a typo stops startup naming the file, not the first document."""
+    for load in (classifier.rules, electricity_bill.rules, electricity_bill.templates, public_notice.rules,
+                 sale_deed.rules, pii.rules, pii.redaction, sensitivity.rules, gateway.steps):
+        load()
+    for name in gateway.steps():
+        gateway.load_step(name)  # the prompt file exists and splits into [system] / [user]
 
 
 def _master_key(settings: Settings) -> bytes:

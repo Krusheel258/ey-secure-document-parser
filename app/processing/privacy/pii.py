@@ -8,9 +8,8 @@ import json
 import re
 from collections import Counter
 from functools import cache
-from pathlib import Path
+from typing import Literal
 
-import yaml
 from presidio_analyzer import (
     AnalyzerEngine,
     EntityRecognizer,
@@ -24,14 +23,51 @@ from presidio_analyzer.predefined_recognizers import (
     InPanRecognizer,
 )
 from presidio_anonymizer import AnonymizerEngine, OperatorConfig
+from pydantic import Field
 
-REDACTION = yaml.safe_load((Path(__file__).parent / "redaction.yaml").read_text())
+from app.core.rules import Rules, load
+
 REMOVED = "[REMOVED]"
+Strategy = Literal["token", "mask", "remove", "keep"]
 
 
-def strategy(entity: str, level: str | None = None) -> str:
-    by_level = (REDACTION.get("by_level") or {}).get(level) or {}
-    return by_level.get(entity) or REDACTION["by_entity"].get(entity) or REDACTION["default"]
+class LabelledRule(Rules):
+    entity: str
+    label: str  # regex, case ignored
+    value: str  # regex
+    score: float
+
+
+class PiiRules(Rules):
+    honorifics: list[str]
+    header_hints: dict[str, str]
+    person_header_words: list[str]
+    not_a_person: list[str]
+    labelled: list[LabelledRule]
+
+
+def rules() -> PiiRules:
+    return load("privacy/rules.yaml", PiiRules)
+
+
+def honorific_pattern(extra: list[str] = ()) -> str:
+    """The honorifics (+ any extra titles) as one regex alternation."""
+    return "|".join(map(re.escape, [*rules().honorifics, *extra]))
+
+
+class RedactionPolicy(Rules):
+    default: Strategy
+    by_entity: dict[str, Strategy]
+    by_level: dict[str, dict[str, Strategy]] = Field(default_factory=dict)
+
+
+def redaction() -> RedactionPolicy:
+    return load("privacy/redaction.yaml", RedactionPolicy)
+
+
+def strategy(entity: str, level: str | None = None) -> Strategy:
+    policy = redaction()
+    return policy.by_level.get(level, {}).get(entity) or policy.by_entity.get(entity) or policy.default
 
 
 def _mask(value: str) -> str:
@@ -76,19 +112,6 @@ FIELD_ENTITIES = [e for e in ENTITIES if e != "LOCATION"]
 # a header or sheet name is one bare word: NER guesses there ("kyc", "ifsc" as people), shaped IDs are still sure
 LABEL_ENTITIES = [e for e in FIELD_ENTITIES if e != "PERSON"]
 
-# Column header words → entity. Used after the data: to name an ID column, or when the data found nothing.
-HEADER_HINTS = {
-    "aadhaar": "IN_AADHAAR", "aadhar": "IN_AADHAAR", "uid": "IN_AADHAAR",
-    "pan": "IN_PAN",
-    "phone": "PHONE_NUMBER", "mobile": "PHONE_NUMBER", "contact": "PHONE_NUMBER",
-    "email": "EMAIL_ADDRESS", "mail": "EMAIL_ADDRESS",
-    "address": "ADDRESS", "addr": "ADDRESS",  # a home address: personal (a bare city is LOCATION)
-    "account": "ACCOUNT_NUMBER", "acct": "ACCOUNT_NUMBER", "consumer": "ACCOUNT_NUMBER",
-    "ifsc": "IFSC",
-    "pincode": "IN_PINCODE", "pin": "IN_PINCODE", "postal": "IN_PINCODE", "zip": "IN_PINCODE",
-}
-NOT_A_PERSON = {"bank", "branch", "company", "product", "file", "scheme", "board"}
-
 NUMBER_ENTITIES = {"IN_AADHAAR", "PHONE_NUMBER", "ACCOUNT_NUMBER"}  # header names that may label an ID column
 ID_DIGITS = 8  # phone 10, Aadhaar 12, account 9-18; amounts, units and pincodes (6) are shorter
 VOTE_SAMPLE = 50  # values checked per column
@@ -119,19 +142,6 @@ class LabelledValue(EntityRecognizer):
         return out
 
 
-# label regex, value regex, score: higher than Presidio's guesses so the labelled reading wins an overlap
-LABELLED = [
-    ("IN_AADHAAR", r"\b(?:aadhaa?r|uid)\b", r"\d{4}[\s-]{0,20}\d{4}[\s-]{0,20}\d{4}\b", 0.95),  # whatever its checksum
-    # \b after the label: not "addressed to", "addressee"
-    ("ADDRESS", r"\b(?:residing at|resident of|r/o|address)\b", r"(?!\d{6}\b)[^\n;]{3,120}?(?=,?\s*-?\s*\b\d{6}\b|\n|;|$|,?\s*hereinafter)", 0.85),
-     # (?!pincode): once a token is stripped, "residing at - 560003, who…" must not read as a new address
-    ("PERSON", r"\b(?:thiru|tmt|selvi|sri|smt|shri|kumari|s/o|d/o|w/o|c/o)\.?",
-     r"(?-i:[A-Z][a-zA-Z.]*(?:\s+[A-Z][a-zA-Z.]*){0,3})", 0.85),
-    # not "S. No.": in tables that is a serial number
-    ("SURVEY_NUMBER", r"\b(?:survey|sy)\b", r"\d+(?:[/-]\d+[A-Z]?)*\b", 0.85),
-]
-
-
 # Bake-off (eval/ner_bakeoff.py, 48 Indian names + 19 traps + real govt pages): trf 96% found / 2 false alarms
 # vs lg 92% / 9, and no false names on real pages; ~150 ms a page on CPU. Another model = this one line.
 NER_MODEL = "en_core_web_trf"
@@ -147,8 +157,9 @@ def analyzer() -> AnalyzerEngine:
     engine.registry.add_recognizer(InPanRecognizer())  # off by default
     engine.registry.add_recognizer(PatternRecognizer(
         supported_entity="IFSC", patterns=[Pattern("ifsc", r"\b[A-Z]{4}0[A-Z0-9]{6}\b", 0.6)]))
-    for entity, label, value, score in LABELLED:
-        engine.registry.add_recognizer(LabelledValue(entity, label, value, score))
+    for rule in rules().labelled:
+        label = rule.label.replace("{honorifics}", honorific_pattern())
+        engine.registry.add_recognizer(LabelledValue(rule.entity, label, rule.value, rule.score))
     return engine
 
 
@@ -158,10 +169,11 @@ def _anonymizer() -> AnonymizerEngine:
 
 
 def entity_from_header(header: str) -> str | None:
+    r = rules()
     words = set(re.split(r"[^a-z]+", header.lower()))
-    if words & {"name", "person"}:  # "account_holder_name" is a person, "bank_name" is not
-        return None if words & NOT_A_PERSON else "PERSON"
-    return next((HEADER_HINTS[w] for w in words if w in HEADER_HINTS), None)
+    if words & set(r.person_header_words):
+        return None if words & set(r.not_a_person) else "PERSON"
+    return next((r.header_hints[w] for w in words if w in r.header_hints), None)
 
 
 def _sample(values: list[str]) -> list[str]:

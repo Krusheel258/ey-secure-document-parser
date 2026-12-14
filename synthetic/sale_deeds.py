@@ -66,19 +66,19 @@ def deed_pages(d: dict) -> list[str]:
     words = number_to_words(d["amount"])
     b = d["boundaries"]
     return [
-        f"e-Stamp Certificate No. {d['estamp']}\nStamp Duty Paid: Rs. {d['stamp_duty']}\n"
+        (f"e-Stamp Certificate No. {d['estamp']}\nStamp Duty Paid: Rs. {d['stamp_duty']}\n"
         f"Consideration Price: Rs. {d['amount_text']}\n\n{d['title']}\n\n"
         f"This Deed of Sale is executed at {d['place']} on {d['date']}\n\nBY AND BETWEEN\n\n"
         f"{_side(d['sellers'], d['seller_role'])} of the ONE PART;\n\nAND\n\n"
-        f"{_side(d['buyers'], d['buyer_role'])} of the OTHER PART.",
+        f"{_side(d['buyers'], d['buyer_role'])} of the OTHER PART."),
 
-        f"NOW THIS DEED WITNESSETH AS FOLLOWS:\n\nIn consideration of a sum of Rs. {d['amount_text']}/- "
+        (f"NOW THIS DEED WITNESSETH AS FOLLOWS:\n\nIn consideration of a sum of Rs. {d['amount_text']}/- "
         f"(Rupees {words} only) paid by the {d['buyer_role']} to the {d['seller_role']}, the receipt of which is "
         f"acknowledged, the {d['seller_role']} hereby sells and conveys the property described in the Schedule "
         f"of Property below, with vacant possession.\n\nSCHEDULE OF PROPERTY\n\n"
         f"Survey No. {d['survey']}, Plot No. {d['plot']}, Extent: {d['extent']}\n"
         f"Village: {d['village']}, Taluk: {d['taluk']}, District: {d['district']}\n\n"
-        f"BOUNDARIES:\nNorth by: {b['North']}\nSouth by: {b['South']}\nEast by: {b['East']}\nWest by: {b['West']}",
+        f"BOUNDARIES:\nNorth by: {b['North']}\nSouth by: {b['South']}\nEast by: {b['East']}\nWest by: {b['West']}"),
 
         "IN WITNESS WHEREOF the parties have signed this deed on the day and year first above written.\n\n"
         "WITNESSES:\n" + "\n".join(f"{i}. {w}" for i, w in enumerate(d["witnesses"], 1)) +

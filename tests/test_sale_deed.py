@@ -73,6 +73,6 @@ def test_redaction_follows_the_config_per_type_and_level(monkeypatch):
     assert result["sensitivity_level"] == "RESTRICTED"
     assert not [t for t in originals if t.startswith("<IN_PAN")] and "XXXXXXXXXX" in "\n".join(result["redacted_text"])
     # per type: names removed instead of tokenized
-    monkeypatch.setitem(pii.REDACTION["by_entity"], "PERSON", "remove")
+    monkeypatch.setitem(pii.redaction().by_entity, "PERSON", "remove")
     result, originals = pipeline.process_text(deed_pages(TN_DEED))
     assert pii.REMOVED in "\n".join(result["redacted_text"]) and not [t for t in originals if "PERSON" in t]

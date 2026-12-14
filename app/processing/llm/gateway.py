@@ -18,9 +18,9 @@ from pathlib import Path
 from string import Template
 from typing import Protocol
 
-import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from app.core.rules import Rules, load
 from app.processing.llm import injection, policy, presend_scan
 from app.processing.llm.providers.chat_completions import ProviderError
 from app.processing.llm.schemas import SCHEMAS
@@ -53,14 +53,36 @@ class Step:
         return Template(self.template).substitute(variables, document=block)
 
 
+class StepSpec(Rules):
+    version: str
+    schema_name: str = Field(alias="schema")
+    temperature: float
+    max_tokens: int
+
+    @field_validator("schema_name")
+    @classmethod
+    def _known(cls, name: str) -> str:
+        if name not in SCHEMAS:
+            raise ValueError(f"unknown reply schema {name!r}, expected one of {sorted(SCHEMAS)}")
+        return name
+
+
+class StepsFile(Rules):
+    steps: dict[str, StepSpec]
+
+
+def steps() -> dict[str, StepSpec]:
+    return load("llm/steps.yaml", StepsFile).steps
+
+
 @cache
 def load_step(name: str) -> Step:
     """A step from steps.yaml + its prompt file ([system] … [user] …) + its reply schema."""
-    spec = yaml.safe_load((LLM_DIR / "steps.yaml").read_text())[name]
-    text = (LLM_DIR / "prompts" / spec["prompt"]).read_text()
+    spec = steps()[name]
+    text = (LLM_DIR / "prompts" / name / f"{spec.version}.txt").read_text()
     system, user = text.split("[user]\n", 1)
-    return Step(name, spec["version"], system.removeprefix("[system]\n").strip(), user.strip(),
-                SCHEMAS[spec["schema"]], {"temperature": spec["temperature"], "max_tokens": spec["max_tokens"]})
+    return Step(name, spec.version, system.removeprefix("[system]\n").strip(), user.strip(),
+                SCHEMAS[spec.schema_name], {"temperature": spec.temperature, "max_tokens": spec.max_tokens})
 
 
 class LlmGateway:

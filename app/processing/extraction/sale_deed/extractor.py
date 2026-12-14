@@ -2,19 +2,39 @@
 that Indian deeds share ("Sri X, S/o Y, aged about Z years, residing at …, hereinafter called the VENDOR").
 PII values are tokenized here; Aadhaar is masked and never vaulted (D12); the age and the extent stay readable."""
 import re
+from functools import cache
 
 from pydantic import BaseModel
 
+from app.core.rules import Rules, load
 from app.processing.extraction import amounts
 from app.processing.privacy import pii
 
-HON = r"(?:Thiru|Tmt|Selvi|Sri|Smt|Shri|Kumari|Mr|Mrs|Ms)\.?"
 NAME = r"[A-Z][A-Za-z.]*(?:\s+[A-Z][A-Za-z.]*){0,3}"
-PARTY = re.compile(rf"{HON}\s+(?P<name>{NAME}),?\s+(?P<rel>[SDWC]/o)\s+(?:{HON}\s+)?(?P<rel_name>{NAME}),?\s+"
-                   rf"aged\s+(?:about\s+)?(?P<age>\d{{1,3}})[\s.,]*years")
-SELLER_ROLES = ("VENDOR", "SELLER")
-BUYER_ROLES = ("PURCHASER", "BUYER", "VENDEE")
-UNIT = r"(?:acres?|guntas?|cents?|sq\.?\s*ft\.?|square\s+feet|square\s+yards|sq\.?\s*yds?\.?|hectares?|sq\.?\s*m\.?)"
+
+
+class DeedRules(Rules):
+    english_titles: list[str]
+    seller_roles: list[str]
+    buyer_roles: list[str]
+    land_units: list[str]
+
+
+def rules() -> DeedRules:
+    return load("extraction/sale_deed/rules.yaml", DeedRules)
+
+
+@cache
+def _honorific() -> str:
+    return rf"(?:{pii.honorific_pattern(rules().english_titles)})\.?"
+
+
+@cache
+def _party() -> re.Pattern:
+    """ "Sri X, S/o Y, aged about Z years": the sentence every Indian deed introduces a party with."""
+    hon = _honorific()
+    return re.compile(rf"{hon}\s+(?P<name>{NAME}),?\s+(?P<rel>[SDWC]/o)\s+(?:{hon}\s+)?(?P<rel_name>{NAME}),?\s+"
+                      rf"aged\s+(?:about\s+)?(?P<age>\d{{1,3}})[\s.,]*years")
 
 
 class Party(BaseModel):
@@ -56,7 +76,7 @@ def _parties(text: str, tokens: pii.Tokens) -> tuple[list[Party], list[Party]]:
     """Each party's own PAN/Aadhaar sit between its name and the next party; an address may be shared
     ("both residing at …"), so it is the first one after the party, up to its "hereinafter … called the ROLE"."""
     sellers, buyers = [], []
-    matches = list(PARTY.finditer(text))
+    matches = list(_party().finditer(text))
     for i, m in enumerate(matches):
         end_role = text.find("hereinafter", m.end())
         nxt = matches[i + 1].start() if i + 1 < len(matches) else len(text)
@@ -76,18 +96,19 @@ def _parties(text: str, tokens: pii.Tokens) -> tuple[list[Party], list[Party]]:
             pan=pii.mask_value("IN_PAN", pan, tokens) if pan else None,
             aadhaar=pii.mask_value("IN_AADHAAR", aadhaar, tokens) if aadhaar else None,
         )
-        if any(r in role for r in SELLER_ROLES):
+        if any(r in role for r in rules().seller_roles):
             sellers.append(party)
-        elif any(r in role for r in BUYER_ROLES):
+        elif any(r in role for r in rules().buyer_roles):
             buyers.append(party)
     return sellers, buyers
 
 
 def _property(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
+    unit = f"(?:{'|'.join(rules().land_units)})"
     raw = {
         "survey_number": _find(r"(?:Survey|Sy\.?|S\.)\s*No\.?\s*[:\-]?\s*(\d+(?:[/-]\d+[A-Z]?)*)", text),
         "plot_number": _find(r"Plot\s*No\.?\s*[:\-]?\s*([\w/-]+)", text),
-        "extent": _find(rf"Extent\s*[:\-]?\s*(?:measuring\s+)?([\d.,]+\s*{UNIT}(?:\s+[\d.]+\s*{UNIT})?)", text),
+        "extent": _find(rf"Extent\s*[:\-]?\s*(?:measuring\s+)?([\d.,]+\s*{unit}(?:\s+[\d.]+\s*{unit})?)", text),
         "village": _find(r"Village\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
         "taluk": _find(r"Taluk\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
         "district": _find(r"District\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
@@ -109,7 +130,7 @@ def _boundaries(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
 
 def _witnesses(text: str, tokens: pii.Tokens) -> list[str]:
     block = text[text.upper().find("WITNESSES"):] if "WITNESSES" in text.upper() else ""
-    names = re.findall(rf"^\s*\d+\.\s*(?:{HON}\s+)?({NAME})", block, re.MULTILINE)
+    names = re.findall(rf"^\s*\d+\.\s*(?:{_honorific()}\s+)?({NAME})", block, re.MULTILINE)
     return [tokens("PERSON", n) for n in names]  # names only (§4.3)
 
 

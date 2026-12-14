@@ -1,20 +1,25 @@
 """Which kind of document is this? It decides which fields to extract, not how sensitive the document is
 (that comes from the data: privacy/sensitivity.py). Local rules only: no LLM sees a document before we know."""
 import re
-from functools import cache
-from pathlib import Path
 
-import yaml
-
+from app.core.rules import Rules, load
 from app.processing.extraction.electricity_bill import extractor as electricity_bill
 
-CONFIG = Path(__file__).parent / "rules.yaml"
 TITLE_LINES = 5  # the heading: first non-empty lines (stamp-paper lines can come before "SALE DEED")
 
 
-@cache
-def types() -> dict[str, dict]:
-    return yaml.safe_load(CONFIG.read_text())["types"]
+class TypeRule(Rules):
+    min_hits: int
+    titles: list[str]
+    keywords: list[str]
+
+
+class ClassificationRules(Rules):
+    types: dict[str, TypeRule]
+
+
+def rules() -> ClassificationRules:
+    return load("classification/rules.yaml", ClassificationRules)
 
 
 def _at(keyword: str, text: str) -> re.Match | None:
@@ -31,12 +36,12 @@ def classify(text: str) -> tuple[str, str]:
     if not text.strip():
         return "UNKNOWN", "no text found, even with OCR"
     heading = "\n".join([line for line in text.splitlines() if line.strip()][:TITLE_LINES])
-    boards = [name for t in electricity_bill.templates() for name in t["match_any"]]
+    boards = [name for t in electricity_bill.templates() for name in t.match_any]
     confirmed = {}  # type → (its own words found, heading phrases found)
-    for name, spec in types().items():
-        content = _found(spec["keywords"], text)  # phase 1: the whole text must carry the type's own words
-        if len(content) >= spec["min_hits"]:
-            titles = spec["titles"] + (boards if name == "EB_BILL" else [])
+    for name, spec in rules().types.items():
+        content = _found(spec.keywords, text)  # phase 1: the whole text must carry the type's own words
+        if len(content) >= spec.min_hits:
+            titles = spec.titles + (boards if name == "EB_BILL" else [])
             confirmed[name] = (content, _found(titles, heading))
     if not confirmed:
         return "UNKNOWN", "no type has enough of its own words"

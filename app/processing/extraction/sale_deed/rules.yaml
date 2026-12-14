@@ -1,0 +1,11 @@
+# Sale-deed vocabulary. Indian honorifics (Thiru, Sri, Smt…) are shared with PII detection: privacy/rules.yaml.
+
+# Titles a party's name may also start with. Not used by PII detection: NER already finds names after them, and
+# a bare "Ms" label would match inside "MSEDCL".
+english_titles: [Mr, Mrs, Ms]
+# The word after "hereinafter called the …" decides a party's side.
+seller_roles: [VENDOR, SELLER]
+buyer_roles: [PURCHASER, BUYER, VENDEE]
+# Land units an "Extent" may be measured in (regex pieces, case ignored).
+land_units: ['acres?', 'guntas?', 'cents?', 'sq\.?\s*ft\.?', 'square\s+feet', 'square\s+yards', 'sq\.?\s*yds?\.?',
+             'hectares?', 'sq\.?\s*m\.?']

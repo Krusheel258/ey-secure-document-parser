@@ -1,8 +1,7 @@
-import yaml
 from pydantic import BaseModel
 
 from app.processing.llm import presend_scan
-from app.processing.llm.gateway import LLM_DIR, LlmGateway, Step, load_step
+from app.processing.llm.gateway import LlmGateway, Step, load_step, steps
 from app.processing.llm.providers.mock import MockProvider
 
 AADHAAR = "9999 4105 7058"  # UIDAI sandbox test number (valid Verhoeff, not a real person)
@@ -62,7 +61,7 @@ def test_registry_steps_retry_once_and_injection_is_flagged_and_boxed():
 
 def test_every_prompt_passes_the_presend_scan_itself():
     # our own instructions must never trip the scan ("XXXX" alone reads as a name), or every call is blocked
-    for name in yaml.safe_load((LLM_DIR / "steps.yaml").read_text()):
+    for name in steps():
         step = load_step(name)
         assert presend_scan.findings(f"{step.system}\n{step.render('Text.', fields='due_date')}") == [], name
 
