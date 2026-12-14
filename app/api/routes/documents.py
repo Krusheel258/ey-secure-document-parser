@@ -33,9 +33,10 @@ def get_document(document_id: str, request: Request, rehydrate: bool = False,
     role = role_of(request, x_api_key)
     if role != REHYDRATOR:
         raise HTTPException(403, "This key may not see original values")
+    doc = service(request).rehydrated(document_id)  # first: a 404 must not be audited as "seen"
     audit.info("document %s rehydrated by role %s", document_id, role)  # who saw raw PII, never the values
     request.app.state.repo.audit("rehydrate", document_id, role)
-    return DocumentView.of(service(request).rehydrated(document_id))
+    return DocumentView.of(doc)
 
 
 @router.get("/documents/{document_id}/redacted")

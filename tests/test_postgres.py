@@ -1,4 +1,5 @@
-"""The Postgres stores, end to end through the API. Runs only with TEST_DATABASE_URL set (docker compose up db),
+"""The Postgres stores, end to end through the API. Runs only with TEST_DATABASE_URL set (docker compose up db;
+stop the app container first: its worker would take these jobs from the shared queue),
 e.g. TEST_DATABASE_URL=postgresql://parser:parser@localhost:5432/parser uv run pytest -q tests/test_postgres.py"""
 import base64
 import os

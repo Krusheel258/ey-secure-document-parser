@@ -51,6 +51,7 @@ class PostgresDocumentRepository:
 
     def record_llm_calls(self, doc_id: str, calls: list[dict]) -> None:
         with self._pool.connection() as conn, conn.cursor() as cur:
+            cur.execute("DELETE FROM llm_calls WHERE doc_id = %s", (doc_id,))  # a re-run job replaces, not adds
             cur.executemany(f"INSERT INTO llm_calls (doc_id, {', '.join(LLM_COLUMNS)})"
                             f" VALUES (%s, {', '.join(['%s'] * len(LLM_COLUMNS))})",
                             [(doc_id, *(c.get(k) for k in LLM_COLUMNS)) for c in calls])
@@ -78,7 +79,9 @@ class PostgresDocumentRepository:
                 "documents_by_sensitivity": q("SELECT result->>'sensitivity_level' AS k, count(*) AS n FROM documents"
                                               " WHERE result IS NOT NULL GROUP BY 1"),
                 "llm_calls_by_outcome": q("SELECT outcome AS k, count(*) AS n FROM llm_calls GROUP BY 1"),
-                "jobs_waiting": conn.execute("SELECT count(*) AS n FROM jobs").fetchone()["n"],
+                "jobs_waiting": conn.execute("SELECT count(*) AS n FROM jobs WHERE claimed_at IS NULL").fetchone()["n"],
+                "jobs_dead": conn.execute("SELECT count(*) AS n FROM jobs WHERE attempts >= %s",
+                                          (PostgresJobQueue.MAX_ATTEMPTS,)).fetchone()["n"],
             }
 
 

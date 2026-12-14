@@ -93,7 +93,7 @@ def test_json_and_xlsx_become_tables():
         pd.DataFrame({"amount": ["100"]}).to_excel(w, sheet_name="totals", index=False)
     result, _ = tables.process(".xlsx", buf.getvalue())
     assert [t["name"] for t in result["extracted_fields"]["tables"]] == ["kyc", "totals"]
-    assert result["extracted_fields"]["tables"][0]["records"] == [{"pan": "<IN_PAN_1>"}]
+    assert result["extracted_fields"]["tables"][0]["records"] == [{"pan": "XXXXXXXXXX"}]  # RESTRICTED → PAN masked (redaction.yaml by_level)
 
 
 def test_same_value_same_token_and_aadhaar_is_never_vaulted():
@@ -140,3 +140,7 @@ def test_words_dates_and_serial_numbers_are_not_pii():
     assert not {"IN_PAN", "PHONE_NUMBER", "ADDRESS", "SURVEY_NUMBER"} & set(hits)
     _, hits = pii.redact_text("PAN: ABCPK1234F, phone 011-20849047, Survey No. 56/2", pii.Tokens())
     assert {"IN_PAN", "PHONE_NUMBER", "SURVEY_NUMBER"} <= set(hits)  # the real shapes still count
+
+
+def test_a_lowercase_pan_is_still_a_pan():
+    assert "abcpk1234f" not in pii.redact_text("pan: abcpk1234f", pii.Tokens())[0]

@@ -223,7 +223,7 @@ MIN_SCORE = 0.4  # Presidio's weakest patterns (a PAN-shaped "16-11-2026" scores
 # A hit must also have the value's real shape. Found on real government PDFs: "Government" and "generating" as
 # PANs (Presidio's context word "pan" matches inside "company"), dates "02.01.2019" and a pincode as phones.
 SHAPE = {
-    "IN_PAN": re.compile(r"[A-Z]{5}\d{4}[A-Z]"),
+    "IN_PAN": re.compile(r"[A-Z]{5}\d{4}[A-Z]", re.IGNORECASE),  # a PAN typed in lowercase is still a PAN
     "PHONE_NUMBER": re.compile(r"\D*(?:\d\D*){10,}"),  # Indian numbers: 10-digit mobile, or STD code + landline
 }
 
