@@ -3,11 +3,15 @@ result and the rehydrated one, stop the server.
 
     uv run python -m synthetic.try_samples            # all samples
     uv run python -m synthetic.try_samples bescom     # only files whose name contains "bescom"
+    BASE_URL=http://localhost:8000 REHYDRATE_KEY=… uv run python -m synthetic.try_samples --smoke
+                                                      # against a running stack (docker compose up): one line per
+                                                      # file, fails if a known synthetic PII value is in any result
 """
 
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -18,8 +22,11 @@ from pathlib import Path
 
 SAMPLES = Path(__file__).parent / "samples"
 PORT = 8799
-BASE = f"http://127.0.0.1:{PORT}"
-KEY = "try-rehydrator"  # a throwaway key for this local run only
+BASE = os.environ.get("BASE_URL") or f"http://127.0.0.1:{PORT}"
+KEY = os.environ.get("REHYDRATE_KEY") or "try-rehydrator"  # a throwaway key for a local run
+# values from the synthetic generators that must never appear in a redacted result
+KNOWN_PII = ["Ramesh", "Venkatesan", "Gandhi Street", "Lakshmi", "Murugan", "Senthil", "Manjunath", "Savitha",
+             "Arjun", "AMQPG4321H", "ABCPK1234F", "9999 4105 7058", "Mahesh Rao", "Govind Rao", "9876543210"]
 
 
 def call(path: str, data: bytes | None = None, headers: dict | None = None) -> dict:
@@ -36,7 +43,7 @@ def upload(file: Path) -> str:
 
 
 def wait(doc_id: str) -> dict:
-    for _ in range(100):
+    for _ in range(600):  # a scanned deed takes a while on a cold container
         doc = call(f"/documents/{doc_id}")
         if doc["status"] in ("DONE", "FAILED"):
             return doc
@@ -44,8 +51,28 @@ def wait(doc_id: str) -> dict:
     raise TimeoutError(doc_id)
 
 
+def smoke(files: list[Path]) -> None:
+    leaks = 0
+    for file in files:
+        start = time.time()
+        doc = wait(upload(file))
+        r = doc["result"] or {}
+        llm = next((s for s in r.get("processing_trace", []) if s.get("stage") == "llm"), {})
+        text = json.dumps(r, ensure_ascii=False)  # whole values only: "9876543210" sits inside an e-stamp number
+        found = [v for v in KNOWN_PII if re.search(rf"(?<!\w){re.escape(v)}(?!\w)", text)]
+        leaks += len(found)
+        print(f"{file.name:32} {doc['status']:6} {r.get('document_type', '-'):15} {r.get('sensitivity_level', '-'):12}"
+              f" llm={llm.get('outcome', '-'):20} {time.time() - start:5.1f}s" + (f"  LEAK {found}" if found else ""))
+    print(json.dumps(call("/metrics")))
+    if leaks:
+        sys.exit(f"{leaks} known PII value(s) in redacted results")
+
+
 def main() -> None:
-    files = [f for f in sorted(SAMPLES.iterdir()) if not sys.argv[1:] or sys.argv[1] in f.name]
+    args = [a for a in sys.argv[1:] if a != "--smoke"]
+    files = [f for f in sorted(SAMPLES.iterdir()) if not args or args[0] in f.name]
+    if os.environ.get("BASE_URL"):
+        return smoke(files) if "--smoke" in sys.argv else None
     env = {**os.environ, "API_KEYS": json.dumps({KEY: "rehydrator"}), "STORAGE_DIR": tempfile.mkdtemp(),
            "VAULT_MASTER_KEY": base64.b64encode(os.urandom(32)).decode()}
     server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT)],
@@ -64,7 +91,7 @@ def main() -> None:
             if doc["status"] == "DONE":
                 back = call(f"/documents/{doc['document_id']}?rehydrate=true", headers={"X-API-Key": KEY})
                 result = back["result"]
-                shown = result.get("fields") or [t["records"] for t in result.get("tables", [])]
+                shown = result.get("extracted_fields")
                 print("--- rehydrated:", json.dumps(shown, ensure_ascii=False))
     finally:
         server.terminate()

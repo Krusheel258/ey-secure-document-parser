@@ -6,7 +6,9 @@ DATE = (r"\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b"
         r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+\d{4}\b"
         r"|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}\b")
 TITLES = r"^\s*(public notice|notification|circular|office memorandum|order|tariff order|notice)\b.*$"
-AUTHORITY = (r"^\s*((?:Government of|Ministry of|Department of|Office of)[^\n]*"
+# not the gazette banner "PUBLISHED BY AUTHORITY" nor a numbered sentence ("2. This issues with the approval
+# of competent authority"): both seen on real gazettes / memos
+AUTHORITY = (r"^\s*(?!published by|\d|\()((?:Government of|Ministry of|Department of|Office of)[^\n]*"
              r"|[^\n]*(?:Commission|Board|Corporation|Company Limited|Authority|Directorate)[^\n]*)$")
 REFERENCE = r"((?:S\.O\.|G\.S\.R\.)\s*\d+\s*\(E\)|(?:F\.\s*No\.|Ref\.?\s*No\.?|No\.)\s*[:\-]?\s*[\w/().-]*\d[\w/().-]*)"
 

@@ -72,4 +72,4 @@ def process(file_type: str, content: bytes) -> tuple[dict, dict[str, str]]:
     result = {"document_type": "STRUCTURED_DATA", "sensitivity_level": level, "extracted_fields": {"tables": tables},
               "field_confidence": {"tables": {"confidence": 1.0, "source": "deterministic"}},  # parsed, not guessed
               "redaction_counts": dict(counts), "processing_trace": trace}
-    return result, tokens.originals
+    return pii.apply_level(result, tokens, level), tokens.originals  # the level's redaction rules, as for PDFs

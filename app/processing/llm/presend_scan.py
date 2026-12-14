@@ -7,7 +7,7 @@ from app.processing.privacy import pii
 
 # our own safe output: tokens (<PERSON_1>) and masked Aadhaar (XXXX XXXX XXXX); NER would read "Aadhaar XXXX" as a name
 SAFE = re.compile(r"<[A-Z_]+_\d+>|\bX{4}[ -]?X{4}[ -]?X{4}\b")
-CHECKED = [e for e in pii.ENTITIES if e not in pii.KEEP]  # IFSC/pincode are kept in redacted text on purpose
+CHECKED = [e for e in pii.ENTITIES if pii.strategy(e) != "keep"]  # kept types (IFSC, pincode) stay on purpose
 
 
 def findings(prompt: str) -> list[str]:
