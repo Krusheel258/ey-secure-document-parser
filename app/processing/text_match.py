@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from typing import Any
 
 
@@ -38,3 +39,21 @@ def first_match(pattern: str, text: str, flags: int = re.IGNORECASE) -> str | No
     """Return normalized text of the first match (group 1 if captured, else group 0)."""
     m = re.search(pattern, text, flags)
     return " ".join(m.group(1 if m.groups() else 0).split()).strip(" ,.;:-") if m else None
+
+
+DATE_FORMATS = ("%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%d-%b-%Y", "%d %B %Y", "%d %b %Y",
+                "%B %d %Y", "%b %d %Y", "%Y-%m-%d")
+
+
+def iso_date(raw: str | None) -> str | None:
+    """Indian day-first date as printed ("20th November, 2026", "09.12.2026") → "2026-11-20"; unparsed stays as is."""
+    if not raw:
+        return raw
+    text = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", raw.replace(",", " "), flags=re.IGNORECASE)
+    text = " ".join(text.split()).title()
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(text, fmt).date().isoformat()
+        except ValueError:
+            pass
+    return raw

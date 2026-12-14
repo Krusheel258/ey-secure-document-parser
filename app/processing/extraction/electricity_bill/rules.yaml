@@ -42,25 +42,26 @@ boards:
       consumer_name: ["Name"]
       tariff_category: ["Tariff Category"]
       billing_period: ["Billing Period"]
-      current_reading: ["Present Reading", "Current Reading"]
-      units_consumed: ["Units Consumed (Net Consumption)", "Net Consumption"]
+      current_reading: ["Present Reading", "Current Reading", "Present Rdg"]
+      previous_reading: ["Previous Rdg"]
+      units_consumed: ["Units Consumed (Net Consumption)", "Net Consumption", "Consumption"]
       taxes: ["Tax", "Electricity Tax"]
-      total_amount: ["Net Amount Payable", "Total Bill Amount Due", "Net Amount"]
+      total_amount: ["Net Amount Payable", "Total Bill Amount Due", "Net Amt Due", "Net Amount"]
 
   # TANGEDCO / TNPDCL (Tamil Nadu). Bills every two months; two-column layout.
   - board: TANGEDCO
     state: Tamil Nadu
     match_any: ["TANGEDCO", "TNPDCL", "Tamil Nadu Power Distribution", "Tamil Nadu Generation and Distribution"]
     labels:
-      consumer_number: ["Service Connection Number", "SC No."]
-      consumer_name: ["Consumer Name", "Name of Consumer"]
+      consumer_number: ["Service Connection Number", "Service Connection No.", "SC No."]
+      consumer_name: ["Consumer Name", "Name of Consumer", "Name"]
       bill_date: ["Assessment Date"]
       billing_period: ["Billing Period"]
       due_date: ["Last Date for Payment"]
       current_reading: ["Current Reading", "Present Reading"]
       units_consumed: ["Consumption", "Net Consumption"]
       taxes: ["Electricity Tax", "Tax"]
-      total_amount: ["Net Amount Payable", "Grand Total Payable", "Net Amount"]
+      total_amount: ["Net Amount Payable", "Grand Total Payable", "Total Amount Payable", "Net Amount"]
 
   # MSEDCL / Mahavitaran (Maharashtra). Labels are a best guess for synthetic bills; confirm on a public sample.
   - board: MSEDCL
@@ -82,15 +83,20 @@ boards:
     state: Telangana
     match_any: ["TSSPDCL", "Telangana State Southern Power Distribution", "TGSPDCL"]
     labels:
-      consumer_number: ["Service No.", "Service No", "USC No."]
+      # spot bills (thermal print, handed over at the meter) use short labels: USC No, Addr, Cat, Prs Rdg, EC, FC, ED
+      consumer_number: ["Service No.", "Service No", "USC No.", "USC No"]
       consumer_name: ["Consumer Name", "Name"]
-      service_address: ["Service Address"]
-      tariff_category: ["Category"]
+      service_address: ["Service Address", "Addr"]
+      tariff_category: ["Category", "Cat"]
       billing_period: ["Billing Period"]
-      current_reading: ["Present Reading", "Current Reading"]
-      units_consumed: ["Units (kWh)"]
-      taxes: ["Electricity Duty", "Tax"]
-      total_amount: ["Net Amount Payable", "Amount Payable"]
+      due_date: ["Due Dt"]
+      previous_reading: ["Prv Rdg"]
+      current_reading: ["Present Reading", "Current Reading", "Prs Rdg"]
+      units_consumed: ["Units (kWh)", "Units"]
+      fixed_charges: ["FC"]
+      energy_charges: ["EC"]
+      taxes: ["Electricity Duty", "Tax", "ED"]
+      total_amount: ["Net Amount Payable", "Amount Payable", "Bill amt"]
 
   # Adani Electricity Mumbai. Labels from its public "know your bill" page; on that real image rules get 3 of 15
   # fields (values printed masked, charges drawn as a chart): the gap the LLM-on-redacted-text fallback fills.

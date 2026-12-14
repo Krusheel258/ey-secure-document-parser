@@ -202,3 +202,14 @@ def test_the_shared_analyzer_gives_the_same_hits_under_concurrent_threads():
     alone = [hits(t) for t in texts]
     with cf.ThreadPoolExecutor(4) as ex:
         assert list(ex.map(hits, texts)) == alone
+
+
+def test_a_bill_whose_name_was_missed_never_reaches_the_llm():
+    from app.processing import pipeline
+    from app.processing.llm.gateway import LlmGateway
+    from app.processing.llm.providers.mock import MockProvider
+    spy = MockProvider("{}")
+    text = "TSSPDCL SPOT BILL\nUSC No\nUnits 183\nEnergy Charges 819.50\nBill Amount 925.48\n"  # no name, no address
+    result, _ = pipeline.process_text([text], gateway=LlmGateway(spy))
+    assert result["document_type"] == "EB_BILL" and spy.sent == []
+    assert "expected personal data not found" in " ".join(result["warnings"])

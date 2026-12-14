@@ -9,7 +9,7 @@ from app.api.schemas import DocumentSummary, DocumentView, UploadResponse
 from app.domain.document import Status
 from app.services.document_service import DocumentService
 
-router = APIRouter(dependencies=[Depends(caller)])
+router = APIRouter(dependencies=[Depends(caller)], tags=["documents"])
 audit = logging.getLogger("audit")
 
 

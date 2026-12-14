@@ -86,3 +86,54 @@ Measured on a 5-page 150 DPI skewed scanned PDF (Apple Silicon CPU, Tesseract `e
 | `document_redaction.redact` (pixel blanking + `scrub()` + re-OCR verify) | 2.15 s | 35% | Re-OCR verification |
 | **Total 5-page scanned PDF** | **6.16 s** | **100%** | **~1.23 s / page** |
 | **Baseline: 3-page digital Sale Deed PDF** | **1.24 s** | — | Text layer |
+
+- **Image-level redaction, before and after (`docs/images/`):** a synthetic BESCOM bill scanned at 150 dpi, tilted 1.5° with
+  specks. The page is straightened, the account number, name and address are blacked out (with their tokens), and the PIN
+  code stays readable by design.
+
+  | Before | After |
+  |---|---|
+  | ![scanned bill before redaction](docs/images/scan-before.png) | ![scanned bill after redaction](docs/images/scan-after.png) |
+
+- **A missed detector fails closed (`tests/test_pii.py::test_a_bill_whose_name_was_missed_never_reaches_the_llm`):** an
+  EB bill always carries a name, an address and a consumer number. If no detector finds one of them, the detectors most
+  likely missed it, so the document gets **no LLM call and no redacted file**, and a warning names what is missing. This
+  check was added after the spot-bill photo below showed that OCR splitting a label from its value let the name through.
+
+---
+
+## 6. Realistic samples modelled on real documents (`samples/`, `eval/local_real_eval.py samples`)
+
+12 synthetic documents whose **layout and wording copy real public documents** (MSEDCL bill specimens, Adani "know your
+bill" grid, BESCOM / TNPDCL prints, a TSSPDCL thermal spot-bill photo, TN / Karnataka / Telangana sale deeds, Gazette Part II
+and Part IV, a newspaper title notice, a rental-agreement negative). Every value is invented; every Aadhaar fails Verhoeff.
+Expected outputs in `samples/expected.json`, scored exactly like section 2. They were built after the rules, so unlike the
+generator set they were **not** tuned against: the first run scored **106 / 179 (59%)**. The misses drove the fixes
+(dotted relations "S/o.", the deed's own document number vs. a quoted one, label variants such as "Net Amt Due", spot-bill
+labels, ISO dates for every type). After the fixes: **156 / 179 (87%)**.
+
+| Sample | Type | Sensitivity | Exact | Misses |
+|---|---|---|---|---|
+| `aeml_grid_style.pdf` | `EB_BILL` | `CONFIDENTIAL` | **12/18** | `consumer_name`, `service_address`, `billing_period_start`, `billing_period_end`, `previous_reading`, `current_reading` |
+| `bescom_print_style.pdf` | `EB_BILL` | `CONFIDENTIAL` | **17/18** | `service_address` |
+| `gazette_part2_notification.pdf` | `PUBLIC_NOTICE` | `PUBLIC` | **6/6** | — |
+| `gazette_part4_change_of_name.pdf` | `PUBLIC_NOTICE` | `CONFIDENTIAL` | **5/6** | `date` |
+| `ka_kraya_patra_realistic.pdf` | `SALE_DEED` | `RESTRICTED` | **25/25** | — |
+| `msedcl_specimen_style.pdf` | `EB_BILL` | `CONFIDENTIAL` | **16/18** | `service_address`, `tariff_category` |
+| `newspaper_title_notice.pdf` | `PUBLIC_NOTICE` | `CONFIDENTIAL` | **6/6** | — |
+| `rental_agreement_negative.pdf` | `UNKNOWN` | `RESTRICTED` | **2/2** | — |
+| `tn_sale_deed_realistic.pdf` | `SALE_DEED` | `RESTRICTED` | **22/22** | — |
+| `tnpdcl_bimonthly_style.pdf` | `EB_BILL` | `CONFIDENTIAL` | **16/18** | `service_address`, `bill_date` |
+| `ts_sale_deed_realistic.pdf` | `SALE_DEED` | `RESTRICTED` | **22/22** | — |
+| `tsspdcl_spot_bill_photo.png` | `EB_BILL` | `CONFIDENTIAL` | **7/18** | `consumer_number`, `consumer_name`, `service_address`, `billing_period_start`, `billing_period_end`, `bill_date`, `due_date`, `current_reading`, `fixed_charges`, `energy_charges`, `total_amount` |
+
+**Redacted files withheld (fail closed):** `aeml_grid_style.pdf` and `tsspdcl_spot_bill_photo.png`. No detector found the
+consumer's name or address on these two layouts, so no redacted copy is produced and no LLM call is made (field scores
+unchanged). Before this check, the photo's redacted copy still showed the name: the reason the check exists.
+
+Remaining misses: the spot-bill photo is limited by OCR (tilted thermal print: "1819.50" read for "819.50", "USC No" split
+over two lines); multi-line addresses in two-column bill layouts; a few judgement calls (Gazette Part IV week-range date).
+
+**Real public files** (15, local only, never committed: `data/real-samples/`): 8 typed as expected; every miss fails
+closed (UNKNOWN → RESTRICTED → no LLM): 640×480 BESCOM photos too small to OCR, a KSEB bill (board not configured), a
+payment receipt and an Act (neither is one of the three types).

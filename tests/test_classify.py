@@ -26,12 +26,16 @@ def run(text):
     return pipeline.process_text([text])[0]
 
 
+def rule_of(result):
+    return next(s["rule"] for s in result["processing_trace"] if s["stage"] == "sensitivity")
+
+
 def test_sensitivity_is_the_stricter_of_found_and_expected_data():
     # no PAN/Aadhaar detected in this deed, but every sale deed carries them (Rule 114B): a miss can't lower it
     deed = run(DEED)
-    assert deed["sensitivity_level"] == "RESTRICTED" and "expected in every SALE_DEED" in deed["processing_trace"][-1]["rule"]
+    assert deed["sensitivity_level"] == "RESTRICTED" and "expected in every SALE_DEED" in rule_of(deed)
     found = run(DEED + " Vendor Aadhaar 9999 4105 7058.")
-    assert found["sensitivity_level"] == "RESTRICTED" and found["processing_trace"][-1]["rule"].startswith("found: government ID")
+    assert found["sensitivity_level"] == "RESTRICTED" and rule_of(found).startswith("found: government ID")
 
 
 def test_gazette_naming_an_officer_is_internal():
