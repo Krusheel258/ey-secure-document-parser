@@ -124,6 +124,9 @@ def find_values(text: str) -> list[dict]:
         found = text[hit.start:hit.end].split("\n")[0]
         start = hit.start + len(found) - len(found.lstrip())
         kind = "PERSON" if hit.entity_type == "NAME_SHAPE" else hit.entity_type
+        if kind == "PERSON" and (initials := re.search(r"(?:\b[A-Z]\.[ \t]?){1,3}$", text[line_starts[line]:start])):
+            start -= len(initials.group())  # NER drops the leading initials of "K. RAGHAVENDRA BHAT"
+            found = text[start:hit.end].split("\n")[0]
         before = text[max(line_starts[line], boundary.get(line, 0)):start]
         values.append({"type": kind, "text": found.strip(), "score": hit.score, "line": line, "start": start,
                        "end": start + len(found.strip()), "col": start - line_starts[line], "before": before})

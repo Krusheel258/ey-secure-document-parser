@@ -27,7 +27,7 @@ def test_noisy_tilted_scan_still_gets_most_fields():
     for skew in (1.5, -2.0):  # tilt both ways; specks; 150 dpi
         result, _ = pipeline.process_text(*reader.extract(scanned(tangedco_pdf(), dpi=150, skew=skew, specks=150)))
         assert len(missing(result)) <= 2 and result["validation_errors"] == []
-        assert "not found" in " ".join(result["warnings"])  # what OCR lost is reported, never invented
+        assert not missing(result) or "not found" in " ".join(result["warnings"])  # a loss is reported, never invented
 
 
 def test_a_huge_photo_is_ocrd_at_a_capped_size():

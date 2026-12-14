@@ -1,7 +1,7 @@
 # Public-notice vocabulary (case ignored). The date and reference-number shapes are parsing, so they stay in code.
 
 # A line starting with one of these is the notice's title.
-titles: [public notice, notification, circular, office memorandum, order, tariff order, notice]
+titles: [public notice, change of name, notification, circular, office memorandum, order, tariff order, notice]
 # The issuing authority: a line that starts with an office…
 authority_starts: [Government of, Ministry of, Department of, Office of]
 # …or names a body.

@@ -6,12 +6,12 @@ include_board_names: true  # board match_any names from electricity_bill/rules.y
 signals:
   strong_anchors:
     weight: 3.0
-    terms: [electricity bill, energy bill, bill of supply, electricity charges, power bill]
+    terms: [electricity bill, energy bill, bill of supply, electricity charges, power bill, spot bill]
   supporting_terms:
     weight: 1.0
     terms: [units consumed, kwh, meter reading, previous reading, current reading, tariff, due date, bill date,
             energy charges, fixed charges, consumer number, consumer no, service number, billing period,
-            amount payable, connected load, sanctioned load, meter no, electricity duty]
+            amount payable, connected load, sanctioned load, meter no, electricity duty, power distribution]
   negative_terms:
     weight: -3.0
     terms: [deed of sale, sale deed, gazette]

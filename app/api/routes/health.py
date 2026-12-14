@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.auth import caller
 
-router = APIRouter()
+router = APIRouter(tags=["operations"])
 
 
 @router.get("/health")
