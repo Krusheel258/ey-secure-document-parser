@@ -52,6 +52,10 @@ labelled:
     label: '\b(?:{honorifics}|s/o|d/o|w/o|c/o)\.?'
     value: '(?-i:[A-Z][a-zA-Z.]*(?:\s+[A-Z][a-zA-Z.]*){0,3})'
     score: 0.85
+  - entity: ACCOUNT_NUMBER  # bank account / UAN / PF numbers: long digit runs no pattern recognises on their own
+    label: '\b(?:a/c|acct|account|uan|pf)\b'
+    value: '\d{9,18}\b'
+    score: 0.85
   - entity: SURVEY_NUMBER  # not "S. No.": in tables that is a serial number
     label: '\b(?:survey|sy)\b'
     value: '\d+(?:[/-]\d+[A-Z]?)*\b'

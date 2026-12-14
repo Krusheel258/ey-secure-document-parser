@@ -24,7 +24,7 @@ AADHAAR_DIGITS = 12
 # Only these are asked of Presidio: its US/UK recognizers otherwise report an Indian mobile as a UK NHS number.
 ENTITIES = [
     "PERSON", "LOCATION", "EMAIL_ADDRESS", "IN_AADHAAR",
-    "IN_PAN", "PHONE_NUMBER", "IFSC", "ADDRESS", "SURVEY_NUMBER",
+    "IN_PAN", "PHONE_NUMBER", "IFSC", "ADDRESS", "SURVEY_NUMBER", "ACCOUNT_NUMBER",
 ]
 FIELD_ENTITIES = [e for e in ENTITIES if e != "LOCATION"]
 LABEL_ENTITIES = [e for e in FIELD_ENTITIES if e != "PERSON"]

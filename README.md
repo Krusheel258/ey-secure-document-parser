@@ -14,7 +14,7 @@ Privacy-aware document ingestion, classification, extraction, PII redaction/pseu
 |---|---|
 | Setup, sample requests/responses, assumptions + limitations | This file: [§1](#1-quick-start-one-command), [§2](#2-sample-api-requests--responses), [§5](#5-assumptions--known-limitations) |
 | DESIGN.md: architecture, PII data flow, threat model, trade-offs, scaling to ~1M docs/month | [DESIGN.md](DESIGN.md) (more diagrams in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)) |
-| Synthetic dataset: 3+ EB bills from 2+ states with 1+ scanned, 2 deeds, 1 structured file, 1 public document | [`synthetic/samples/`](synthetic/samples/): BESCOM (KA), TANGEDCO (TN), MSEDCL (MH) bills + `bescom_scanned.pdf`, `tangedco_noisy_scan.pdf`; `ka_sale_deed.pdf/.docx`; `customers.csv`, `tariff.json`; `gazette_notification.pdf`. Plus 12 realistic layouts in [`samples/`](samples/) (TN/TS deeds, 5 boards, notices) |
+| Synthetic dataset: 3+ EB bills from 2+ states with 1+ scanned, 2 deeds, 1 structured file, 1 public document | [`synthetic/samples/`](synthetic/samples/): BESCOM (KA), TANGEDCO (TN), MSEDCL (MH) bills + `bescom_scanned.pdf`, `tangedco_noisy_scan.pdf`; `ka_sale_deed.pdf/.docx`; `customers.csv`, `tariff.json`; `gazette_notification.pdf`. Plus 22 realistic files in [`samples/`](samples/): 5 bills, 5 deeds (one scanned, one DOCX), 5 notices, 4 structured (CSV/XLSX/JSON), 3 out-of-scope negatives |
 | Unit tests for PII detectors, incl. Aadhaar checksum and false positives | [`tests/test_pii.py`](tests/test_pii.py) (e.g. `test_aadhaar_needs_the_checksum_or_its_label`, `test_words_dates_and_serial_numbers_are_not_pii`) |
 | Integration test: no sensitive value reaches the LLM (spy provider) | [`tests/test_no_pii_reaches_the_llm.py`](tests/test_no_pii_reaches_the_llm.py) |
 | Extraction tests on the dataset | [`tests/test_electricity_bill.py`](tests/test_electricity_bill.py), [`tests/test_sale_deed.py`](tests/test_sale_deed.py) |
@@ -63,7 +63,7 @@ Open `http://localhost:8000/`: a one-page UI over the same API (no extra backend
 Every `/documents` route needs a key; change these in `.env` (`API_KEYS`) before any real use.
 
 1. Paste `demo-viewer` into **API key**; it shows "✓ key accepted".
-2. Drop a file from [`samples/`](samples/), e.g. `tn_sale_deed_realistic.pdf` or `bescom_print_style.pdf`.
+2. Drop a file from [`samples/`](samples/) (22 files, 3–5 per type; see its README), e.g. `tn_sale_deed_realistic.pdf`, `bescom_print_style.pdf` or `kyc_customers.xlsx`.
 3. The result fills in when processing ends: document type, sensitivity, personal data found, and an **Extracted fields** table where tokens (`<PERSON_1>`) and masks (`XXXX XXXX XXXX`) are highlighted, with per-field confidence and source.
 4. **Download redacted file** gives the redacted PDF (text removed, scans flattened). Structured files (CSV/XLSX/JSON) have none.
 5. Switch the key to `demo-rehydrator` and press **Rehydrate (originals)**: tokens become the original values; Aadhaar and PAN stay masked. With `demo-viewer` the same button returns 403.
