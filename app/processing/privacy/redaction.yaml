@@ -1,0 +1,14 @@
+# How each detected PII type is hidden (REQUIREMENTS §2.5: "configurable per field type and sensitivity level").
+#   token  = <TYPE_n>, same value → same token in a document; original sealed in the vault (reversible: pseudonymisation)
+#   mask   = every letter/digit → X, shape kept ("XXXX XXXX XXXX"); nothing vaulted (irreversible)
+#   remove = replaced by [REMOVED]; nothing vaulted (irreversible, not even the shape)
+#   keep   = left as is (not identifying on its own)
+default: token
+by_entity:
+  IN_AADHAAR: mask   # D26: never vaulted, every digit hidden (Aadhaar Act s.29: no storing beyond the purpose)
+  IFSC: keep         # D24: names a bank branch, not a person
+  IN_PINCODE: keep   # D24: an area of thousands of people
+# Stricter rules once the document's level is known (applied after detection; levels: sensitivity.yaml).
+by_level:
+  RESTRICTED:
+    IN_PAN: mask     # a document already holding ID numbers: keep no reversible copy of a second government ID
