@@ -22,7 +22,7 @@ python -c "import os,base64; print(base64.b64encode(os.urandom(32)).decode())"
 docker compose up --build
 ```
 
-Open `http://localhost:8000/` for the one-page UI (enter an API key from `API_KEYS`, drop a file, watch it process, rehydrate with a `rehydrator` key, download the redacted PDF). Swagger is at `/docs` (use **Authorize** with your `X-API-Key`), readiness at `/ready`.
+Then open the UI at `http://localhost:8000/` (see [Try it in the browser](#try-it-in-the-browser)). Swagger is at `/docs` (use **Authorize** with your `X-API-Key`), readiness at `/ready`.
 
 To run dedicated horizontal worker processes separately from API replicas:
 ```bash
@@ -33,8 +33,28 @@ RUN_WORKER=false docker compose --profile scaled up --build --scale worker=4
 
 ```bash
 uv sync
+cp .env.example .env    # gives the two demo API keys below
 .venv/bin/uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
 ```
+
+### Try it in the browser
+
+Open `http://localhost:8000/`: a one-page UI over the same API (no extra backend).
+
+| API key (from `.env.example`) | Role | Can do |
+|---|---|---|
+| `demo-viewer` | `viewer` | Upload, list, see redacted results, download the redacted PDF |
+| `demo-rehydrator` | `rehydrator` | All of the above, plus **Rehydrate** (original values; every view is written to the audit log) |
+
+Every `/documents` route needs a key; change these in `.env` (`API_KEYS`) before any real use.
+
+1. Paste `demo-viewer` into **API key**; it shows "✓ key accepted".
+2. Drop a file from [`samples/`](samples/), e.g. `tn_sale_deed_realistic.pdf` or `bescom_print_style.pdf`.
+3. The result fills in when processing ends: document type, sensitivity, personal data found, and an **Extracted fields** table where tokens (`<PERSON_1>`) and masks (`XXXX XXXX XXXX`) are highlighted, with per-field confidence and source.
+4. **Download redacted file** gives the redacted PDF (text removed, scans flattened). Structured files (CSV/XLSX/JSON) have none.
+5. Switch the key to `demo-rehydrator` and press **Rehydrate (originals)**: tokens become the original values; Aadhaar and PAN stay masked. With `demo-viewer` the same button returns 403.
+
+Expandable panels show the redacted full text (`?include=text`), the processing steps, and the raw JSON.
 
 Run the test suite, classifier eval, and full evaluation/benchmark:
 ```bash
