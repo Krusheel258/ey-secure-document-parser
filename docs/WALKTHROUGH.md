@@ -24,7 +24,7 @@ What happens: the value stays in the text as plain text. How the damage is limit
 1. **The level comes from the type as well as the findings.** A deed or a bill keeps its expected level, so a miss does not
    lower it to PUBLIC.
 2. **A type's expected PII that no detector found blocks the document.** A bill with no detected name or address gets
-   no LLM call and no redacted file, plus a warning (`sensitivity.missing_expected`). Found on a tilted spot-bill photo,
+   no LLM call, no redacted file and no full text, plus a warning (`sensitivity.missing_expected`). Found on a tilted spot-bill photo,
    where OCR split "Name" from its value.
 3. **RESTRICTED never leaves.** For deeds and unknown types, a miss stays inside the trusted zone.
 4. **The pre-send scan** runs the detectors again on the final prompt and blocks the call on a hit.

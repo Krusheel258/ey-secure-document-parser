@@ -97,7 +97,7 @@ Measured on a 5-page 150 DPI skewed scanned PDF (Apple Silicon CPU, Tesseract `e
 
 - **A missed detector fails closed (`tests/test_pii.py::test_a_bill_whose_name_was_missed_never_reaches_the_llm`):** an
   EB bill always carries a name, an address and a consumer number. If no detector finds one of them, the detectors most
-  likely missed it, so the document gets **no LLM call and no redacted file**, and a warning names what is missing. This
+  likely missed it, so the document gets **no LLM call, no redacted file and no full text**, and a warning names what is missing. This
   check was added after the spot-bill photo below showed that OCR splitting a label from its value let the name through.
 
 ---
