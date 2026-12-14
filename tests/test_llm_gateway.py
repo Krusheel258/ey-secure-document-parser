@@ -66,3 +66,16 @@ def test_every_prompt_passes_the_presend_scan_itself():
     for name in yaml.safe_load((LLM_DIR / "steps.yaml").read_text()):
         step = load_step(name)
         assert presend_scan.findings(f"{step.system}\n{step.render('Text.', fields='due_date')}") == [], name
+
+
+def test_the_provider_comes_from_config_not_code():
+    import pytest
+    from app.core.config import Settings
+    from app.processing.llm.providers import from_settings
+    s = lambda **kw: Settings(_env_file=None, **kw)
+    assert from_settings(s(llm_provider="")).name == "mock"
+    groq = from_settings(s(llm_provider="groq", llm_model="m", llm_api_key="k"))
+    own = from_settings(s(llm_provider="my-vllm", llm_model="m", llm_base_url="http://gpu:8000/v1/"))
+    assert (groq._url, own._url) == ("https://api.groq.com/openai/v1/chat/completions", "http://gpu:8000/v1/chat/completions")
+    with pytest.raises(ValueError):
+        from_settings(s(llm_provider="unknown-vendor", llm_model="m"))

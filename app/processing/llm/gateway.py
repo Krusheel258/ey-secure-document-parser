@@ -110,11 +110,8 @@ class LlmGateway:
 
 @cache
 def default_gateway() -> "LlmGateway":
-    """The process-wide gateway, provider from settings. Tests set LLM_PROVIDER=mock (tests/conftest.py)."""
+    """The process-wide gateway, provider from settings (LLM_*). Tests set LLM_PROVIDER=mock (tests/conftest.py)."""
     from app.core.config import Settings
-    from app.processing.llm.providers.gemini import GeminiProvider
-    from app.processing.llm.providers.mock import MockProvider
+    from app.processing.llm.providers import from_settings
 
-    settings = Settings()
-    use_gemini = settings.llm_provider == "gemini" or (settings.llm_provider == "auto" and settings.gemini_api_key)
-    return LlmGateway(GeminiProvider(settings.gemini_api_key, settings.llm_model) if use_gemini else MockProvider())
+    return LlmGateway(from_settings(Settings()))

@@ -13,7 +13,9 @@ class Settings(BaseSettings):
     storage_dir: Path = Path("data/uploads")
     vault_master_key: str = ""  # base64 of 32 bytes; empty = a random key per run (dev only: vault unreadable after restart)
     vault_retention_days: int = 30
-    gemini_api_key: str = ""
-    llm_provider: str = "auto"  # auto = gemini when a key is set, else mock (stated in README: §4.5 "state this clearly")
-    llm_model: str = "gemini-3.8-flash"
+    # any OpenAI-compatible LLM (app/processing/llm/providers): empty provider = offline mock
+    llm_provider: str = ""   # openai | gemini | groq | openrouter | mistral | ollama | any name + llm_base_url
+    llm_model: str = ""      # the vendor's model id, e.g. gemini-3.8-flash
+    llm_api_key: str = ""
+    llm_base_url: str = ""   # overrides the preset: self-hosted vLLM, Azure, a proxy…
     api_keys: dict[str, str] = {}  # API key → role; env API_KEYS as JSON: {"k-123": "rehydrator"}
