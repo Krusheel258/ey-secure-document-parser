@@ -101,7 +101,8 @@ class ProcessingWorker:
         self._vault.put(doc_id, originals)
         if redacted is not None:
             self._files.put(redacted_key(doc_id), redacted)
-        llm_calls = [s for s in doc.result.get("processing_trace", []) if s.get("stage") == "llm"]
+        # only calls the gateway made; a pipeline-level block ("no call") stays in the trace
+        llm_calls = [s for s in doc.result.get("processing_trace", []) if s.get("stage") == "llm" and "step" in s]
         self._repo.record_llm_calls(doc_id, llm_calls)
         doc.status = Status.DONE
         self._repo.update(doc)
