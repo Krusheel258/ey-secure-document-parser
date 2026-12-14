@@ -22,11 +22,11 @@
 | [`WALKTHROUGH.md`](WALKTHROUGH.md) | Answers to the brief's six walkthrough topics, each pointing to the code |
 | [`BUILD-LOG.md`](BUILD-LOG.md) | How it was built, step by step: decisions, corrections, mistakes and fixes, in order |
 | [`diagrams/`](diagrams) | The SVG diagrams, their source-pinned JSON in `diagrams/src/`, and `architecture.drawio` (editable in diagrams.net) |
-| [`../samples/README.md`](../samples/README.md) | The 12 realistic synthetic samples and which public layout each one copies |
+| [`../samples/README.md`](../samples/README.md) | The 23 realistic synthetic samples, which public layout each one copies, and how they are scored |
 
 ## Try it
 
-- **UI:** `http://localhost:8000/`: enter an API key from `API_KEYS`, drop a file, watch it process, rehydrate (rehydrator
+- **UI:** `http://localhost:8000/`: enter an API key (`demo-viewer` or `demo-rehydrator` from `.env.example`), drop a file, watch it process, rehydrate (rehydrator
   key only, audited), download the redacted PDF.
 - **Swagger:** `http://localhost:8000/docs`: press **Authorize**, paste the `X-API-Key`, call any route.
 - **Evaluate:** `uv run python -m eval.run_eval` (generator set) · `uv run python -m eval.local_real_eval samples` (realistic set).

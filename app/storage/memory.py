@@ -61,6 +61,8 @@ class InMemoryDocumentRepository:
 
     def record_llm_calls(self, doc_id: str, calls: list[dict]) -> None:
         """Replace prior LLM call records for ``doc_id`` with ``calls``."""
+        if missing := [c for c in calls if not (c.get("step") and c.get("outcome"))]:
+            raise ValueError(f"llm call record without step/outcome (NOT NULL in Postgres): {missing}")
         with self._lock:
             self.llm_calls = [c for c in self.llm_calls if c.get("doc_id") != doc_id]
             self.llm_calls += [{"doc_id": doc_id, **c} for c in calls]

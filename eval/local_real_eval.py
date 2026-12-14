@@ -40,7 +40,7 @@ def main() -> None:
     expected = json.loads(EXPECTED.read_text()) if EXPECTED.exists() else {}
     rows = []
     for path in sorted(REAL_DIR.iterdir()):
-        if not path.is_file() or path.suffix.lower() in (".json", ".md"):
+        if not path.is_file() or path.name == EXPECTED.name or path.suffix.lower() == ".md":
             continue
         raw = path.read_bytes()
         ext = path.suffix.lower()
@@ -66,11 +66,23 @@ def main() -> None:
                       **_flat(want.get("fields", {}))}
             row["misses"] = {k: [got.get(k), v] for k, v in labels.items() if not same(got.get(k), v)}
             row["score"] = f"{len(labels) - len(row['misses'])}/{len(labels)}"
+            # every raw personal value printed on the page must be absent from the redacted result (incl. full text)
+            shown = " ".join(json.dumps(res, ensure_ascii=False).casefold().split())
+            row["pii_leaked"] = [v for v in want.get("pii", []) if " ".join(v.casefold().split()) in shown]
+            row["pii_hidden"] = f"{len(want.get('pii', [])) - len(row['pii_leaked'])}/{len(want.get('pii', []))}"
         rows.append(row)
         print(
             f"{row['file']:22} type={row['document_type']:13} level={row['sensitivity_level']:12} "
-            f"red_pdf={row['redacted_pdf']!s:5} reason={row['redact_reason']} time={dt}s score={row.get('score', '-')}"
+            f"red_pdf={row['redacted_pdf']!s:5} reason={row['redact_reason']} time={dt}s score={row.get('score', '-')} "
+            f"pii_hidden={row.get('pii_hidden', '-')}"
         )
+    scored = [r for r in rows if "score" in r]
+    fields = [sum(int(r["score"].split("/")[i]) for r in scored) for i in (0, 1)]
+    hidden = [sum(int(r["pii_hidden"].split("/")[i]) for r in scored) for i in (0, 1)]
+    print(f"\nTotal: fields {fields[0]}/{fields[1]} · PII values hidden {hidden[0]}/{hidden[1]} · files {len(rows)}")
+    for r in scored:
+        if r["misses"] or r["pii_leaked"]:
+            print(f"  {r['file']}: misses={list(r['misses'])} leaked={r['pii_leaked']}")
     OUT_FILE.write_text(json.dumps(rows, indent=2))
     print(f"\nSaved {len(rows)} results to {OUT_FILE} (git-ignored).")
 

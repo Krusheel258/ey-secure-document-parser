@@ -44,13 +44,21 @@ def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
             return pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=str, keep_default_na=False)
         # numbers as strings: else a missing field turns 9876543210 into "9876543210.0"
         data = json.loads(content.decode("utf-8-sig"), parse_int=str, parse_float=str)
-        rows = data if isinstance(data, list) else [data]
-        # shortcut: nested objects flatten to "address.city" columns; lists stay one text cell and get the cell scan
-        return {"json": pd.json_normalize(rows).fillna("").astype(str)}
+        if isinstance(data, list):
+            return {"json": _frame(data)}
+        # each list of records inside the object is its own table ("accounts"), so nested people are real columns
+        lists = {k: v for k, v in data.items() if isinstance(v, list) and v and all(isinstance(x, dict) for x in v)}
+        rest = {k: v for k, v in data.items() if k not in lists}
+        return ({"json": _frame([rest])} if rest else {}) | {k: _frame(v) for k, v in lists.items()}
     except BadStructuredFile:
         raise
     except Exception as e:  # noqa: BLE001 Never leak raw file fragments in parser errors.
         raise BadStructuredFile(type(e).__name__) from None
+
+
+def _frame(rows: list) -> pd.DataFrame:
+    """Nested objects flatten to "borrower.name" columns; any list left inside a record stays one text cell."""
+    return pd.json_normalize(rows).fillna("").astype(str)
 
 
 def mask_table(df: pd.DataFrame, counts: Counter, tokens: pii.Tokens) -> list[dict]:

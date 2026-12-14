@@ -1,272 +1,580 @@
 {
-  "msedcl_specimen_style.pdf": {
-    "document_type": "EB_BILL",
-    "sensitivity_level": "CONFIDENTIAL",
-    "fields": {
-      "board_name": "MSEDCL",
-      "consumer_number": "170019284563",
-      "consumer_name": "SUNIL PRAKASH JADHAV",
-      "service_address": "FLAT NO 12, SHREE GANESH APARTMENT, KARVE NAGAR, PUNE - 411052",
-      "billing_period_start": "2026-11-03",
-      "billing_period_end": "2026-12-03",
-      "bill_date": "2026-12-04",
-      "due_date": "2026-12-24",
-      "units_consumed": "247",
-      "previous_reading": "8412",
-      "current_reading": "8659",
-      "tariff_category": "90 LT I Res 1-Phase",
-      "fixed_charges": "130.00",
-      "energy_charges": "1726.53",
-      "taxes": "361.46",
-      "total_amount": "2621.00"
-    }
+ "msedcl_specimen_style.pdf": {
+  "document_type": "EB_BILL",
+  "sensitivity_level": "CONFIDENTIAL",
+  "fields": {
+   "board_name": "MSEDCL",
+   "consumer_number": "170019284563",
+   "consumer_name": "SUNIL PRAKASH JADHAV",
+   "service_address": "FLAT NO 12, SHREE GANESH APARTMENT, KARVE NAGAR, PUNE - 411052",
+   "billing_period_start": "2026-11-03",
+   "billing_period_end": "2026-12-03",
+   "bill_date": "2026-12-04",
+   "due_date": "2026-12-24",
+   "units_consumed": "247",
+   "previous_reading": "8412",
+   "current_reading": "8659",
+   "tariff_category": "90 LT I Res 1-Phase",
+   "fixed_charges": "130.00",
+   "energy_charges": "1726.53",
+   "taxes": "361.46",
+   "total_amount": "2621.00"
   },
-  "aeml_grid_style.pdf": {
-    "document_type": "EB_BILL",
-    "sensitivity_level": "CONFIDENTIAL",
-    "fields": {
-      "board_name": "AEML",
-      "consumer_number": "152087364",
-      "consumer_name": "Meera Anil Kulkarni",
-      "service_address": "B-704, Sai Darshan CHS, Sher-E-Punjab Colony, Andheri East, Mumbai 400093",
-      "billing_period_start": "2026-10-22",
-      "billing_period_end": "2026-11-21",
-      "bill_date": "2026-11-28",
-      "due_date": "2026-12-15",
-      "units_consumed": "317",
-      "previous_reading": "21734.00",
-      "current_reading": "22051.00",
-      "tariff_category": "LT I (B)",
-      "fixed_charges": "125.00",
-      "energy_charges": "1842.40",
-      "taxes": "418.75",
-      "total_amount": "3020.15"
-    }
+  "pii": [
+   "SUNIL PRAKASH JADHAV",
+   "170019284563",
+   "FLAT NO 12, SHREE GANESH APARTMENT, KARVE NAGAR, PUNE - 411052"
+  ]
+ },
+ "aeml_grid_style.pdf": {
+  "document_type": "EB_BILL",
+  "sensitivity_level": "CONFIDENTIAL",
+  "fields": {
+   "board_name": "AEML",
+   "consumer_number": "152087364",
+   "consumer_name": "Meera Anil Kulkarni",
+   "service_address": "B-704, Sai Darshan CHS, Sher-E-Punjab Colony, Andheri East, Mumbai 400093",
+   "billing_period_start": "2026-10-22",
+   "billing_period_end": "2026-11-21",
+   "bill_date": "2026-11-28",
+   "due_date": "2026-12-15",
+   "units_consumed": "317",
+   "previous_reading": "21734.00",
+   "current_reading": "22051.00",
+   "tariff_category": "LT I (B)",
+   "fixed_charges": "125.00",
+   "energy_charges": "1842.40",
+   "taxes": "418.75",
+   "total_amount": "3020.15"
   },
-  "bescom_print_style.pdf": {
-    "document_type": "EB_BILL",
-    "sensitivity_level": "CONFIDENTIAL",
-    "fields": {
-      "board_name": "BESCOM",
-      "consumer_number": "7810452936",
-      "consumer_name": "K. RAGHAVENDRA BHAT",
-      "service_address": "No. 318, 9th Cross, 4th Block Jayanagar, Bengaluru - 560011",
-      "billing_period_start": "2026-11-01",
-      "billing_period_end": "2026-11-30",
-      "bill_date": "2026-12-01",
-      "due_date": "2026-12-15",
-      "units_consumed": "164",
-      "previous_reading": "15238",
-      "current_reading": "15402",
-      "tariff_category": "LT2a(i)",
-      "fixed_charges": "290.00",
-      "energy_charges": "1093.80",
-      "taxes": "124.83",
-      "total_amount": "1554.63"
-    }
+  "pii": [
+   "Meera Anil Kulkarni",
+   "152087364",
+   "B-704, Sai Darshan CHS, Sher-E-Punjab Colony, Andheri East, Mumbai 400093"
+  ]
+ },
+ "bescom_print_style.pdf": {
+  "document_type": "EB_BILL",
+  "sensitivity_level": "CONFIDENTIAL",
+  "fields": {
+   "board_name": "BESCOM",
+   "consumer_number": "7810452936",
+   "consumer_name": "K. RAGHAVENDRA BHAT",
+   "service_address": "No. 318, 9th Cross, 4th Block Jayanagar, Bengaluru - 560011",
+   "billing_period_start": "2026-11-01",
+   "billing_period_end": "2026-11-30",
+   "bill_date": "2026-12-01",
+   "due_date": "2026-12-15",
+   "units_consumed": "164",
+   "previous_reading": "15238",
+   "current_reading": "15402",
+   "tariff_category": "LT2a(i)",
+   "fixed_charges": "290.00",
+   "energy_charges": "1093.80",
+   "taxes": "124.83",
+   "total_amount": "1554.63"
   },
-  "tnpdcl_bimonthly_style.pdf": {
-    "document_type": "EB_BILL",
-    "sensitivity_level": "CONFIDENTIAL",
-    "fields": {
-      "board_name": "TANGEDCO",
-      "consumer_number": "04-213-008-417",
-      "consumer_name": "S. VALLIAMMAI",
-      "service_address": "No. 22/7, Perumal Koil Street, Mylapore, Chennai - 600004",
-      "billing_period_start": "2026-10-05",
-      "billing_period_end": "2026-12-05",
-      "bill_date": "2026-12-06",
-      "due_date": "2026-12-26",
-      "units_consumed": "411",
-      "previous_reading": "4087",
-      "current_reading": "4498",
-      "tariff_category": "LA1A",
-      "fixed_charges": "0.00",
-      "energy_charges": "1235.00",
-      "taxes": "0.00",
-      "total_amount": "1235.00"
-    }
+  "pii": [
+   "K. RAGHAVENDRA BHAT",
+   "7810452936",
+   "No. 318, 9th Cross, 4th Block Jayanagar, Bengaluru - 560011"
+  ]
+ },
+ "tnpdcl_bimonthly_style.pdf": {
+  "document_type": "EB_BILL",
+  "sensitivity_level": "CONFIDENTIAL",
+  "fields": {
+   "board_name": "TANGEDCO",
+   "consumer_number": "04-213-008-417",
+   "consumer_name": "S. VALLIAMMAI",
+   "service_address": "No. 22/7, Perumal Koil Street, Mylapore, Chennai - 600004",
+   "billing_period_start": "2026-10-05",
+   "billing_period_end": "2026-12-05",
+   "bill_date": "2026-12-06",
+   "due_date": "2026-12-26",
+   "units_consumed": "411",
+   "previous_reading": "4087",
+   "current_reading": "4498",
+   "tariff_category": "LA1A",
+   "fixed_charges": "0.00",
+   "energy_charges": "1235.00",
+   "taxes": "0.00",
+   "total_amount": "1235.00"
   },
-  "tsspdcl_spot_bill_photo.png": {
-    "document_type": "EB_BILL",
-    "sensitivity_level": "CONFIDENTIAL",
-    "fields": {
-      "board_name": "TSSPDCL",
-      "consumer_number": "112093847",
-      "consumer_name": "B. NARSIMHA REDDY",
-      "service_address": "H.No 8-2-614/A, Road No 11, Banjara Hills, Hyderabad 500034",
-      "billing_period_start": "2026-11-11",
-      "billing_period_end": "2026-12-11",
-      "bill_date": "2026-12-11",
-      "due_date": "2026-12-25",
-      "units_consumed": "183",
-      "previous_reading": "30215",
-      "current_reading": "30398",
-      "tariff_category": "LT-I(B)",
-      "fixed_charges": "50.00",
-      "energy_charges": "819.50",
-      "taxes": "10.98",
-      "total_amount": "925.48"
-    }
+  "pii": [
+   "S. VALLIAMMAI",
+   "04-213-008-417",
+   "No. 22/7, Perumal Koil Street, Mylapore, Chennai - 600004"
+  ]
+ },
+ "tsspdcl_spot_bill_photo.png": {
+  "document_type": "EB_BILL",
+  "sensitivity_level": "CONFIDENTIAL",
+  "fields": {
+   "board_name": "TSSPDCL",
+   "consumer_number": "112093847",
+   "consumer_name": "B. NARSIMHA REDDY",
+   "service_address": "H.No 8-2-614/A, Road No 11, Banjara Hills, Hyderabad 500034",
+   "billing_period_start": "2026-11-11",
+   "billing_period_end": "2026-12-11",
+   "bill_date": "2026-12-11",
+   "due_date": "2026-12-25",
+   "units_consumed": "183",
+   "previous_reading": "30215",
+   "current_reading": "30398",
+   "tariff_category": "LT-I(B)",
+   "fixed_charges": "50.00",
+   "energy_charges": "819.50",
+   "taxes": "10.98",
+   "total_amount": "925.48"
   },
-  "tn_sale_deed_realistic.pdf": {
-    "document_type": "SALE_DEED",
-    "sensitivity_level": "RESTRICTED",
-    "fields": {
-      "document_number": "6284/2026",
-      "registration_date": "2026-11-18",
-      "sub_registrar_office": "Pallavaram",
-      "sellers": [
-        {
-          "name": "P. ELANGOVAN",
-          "age": 58,
-          "address": "No. 41, Kamarajar Salai, Ashok Nagar, Chennai - 600083"
-        }
-      ],
-      "buyers": [
-        {
-          "name": "R. KAVITHA",
-          "age": 44,
-          "address": "Plot No. 9, Thiruvalluvar Nagar, Thiruvanmiyur, Chennai - 600041"
-        }
-      ],
-      "property_description": {
-        "survey_number": "214/3B",
-        "extent": "4.5 Cents"
-      },
-      "boundaries": {
-        "north": "Plot No. 25",
-        "south": "30 Feet Road",
-        "east": "Land of Thiru. Muniyandi",
-        "west": "Plot No. 27"
-      },
-      "sale_consideration": "3850000",
-      "stamp_duty": "269500",
-      "registration_fee": "77000",
-      "witnesses": [
-        "M. SARAVANAN",
-        "J. DHANALAKSHMI"
-      ]
+  "pii": [
+   "B. NARSIMHA REDDY",
+   "112093847",
+   "H.No 8-2-614/A, Road No 11, Banjara Hills, Hyderabad 500034"
+  ]
+ },
+ "tn_sale_deed_realistic.pdf": {
+  "document_type": "SALE_DEED",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {
+   "document_number": "6284/2026",
+   "registration_date": "2026-11-18",
+   "sub_registrar_office": "Pallavaram",
+   "sellers": [
+    {
+     "name": "P. ELANGOVAN",
+     "age": 58,
+     "address": "No. 41, Kamarajar Salai, Ashok Nagar, Chennai - 600083"
     }
-  },
-  "ka_kraya_patra_realistic.pdf": {
-    "document_type": "SALE_DEED",
-    "sensitivity_level": "RESTRICTED",
-    "fields": {
-      "document_number": "HSK-1-04512-2026-27",
-      "registration_date": "2026-11-24",
-      "sub_registrar_office": "Hoskote",
-      "sellers": [
-        {
-          "name": "CHANNABASAVAIAH H.R.",
-          "age": 67,
-          "address": "No. 112, 3rd Cross, Bhuvaneshwari Nagar, Hoskote, Bengaluru Rural District - 562114"
-        },
-        {
-          "name": "GIRIJAMMA",
-          "age": 61,
-          "address": "No. 7/1, Kote Road, Hoskote Town, Bengaluru Rural District - 562114"
-        }
-      ],
-      "buyers": [
-        {
-          "name": "ADITYA NARAYAN HEGDE",
-          "age": 39,
-          "address": "Flat No. 504, Prestige Lakeside Habitat, Varthur, Bengaluru - 560087"
-        }
-      ],
-      "property_description": {
-        "survey_number": "87/2",
-        "extent": "2 Acres 15 Guntas"
-      },
-      "boundaries": {
-        "north": "Land of Sri. Venkataswamy",
-        "south": "Survey No. 87/1",
-        "east": "Survey No. 88",
-        "west": "Cart Track"
-      },
-      "sale_consideration": "11240000",
-      "stamp_duty": "562000",
-      "registration_fee": "112400",
-      "witnesses": [
-        "PRASANNA KUMAR B.S.",
-        "LATHA MANJUNATH"
-      ]
+   ],
+   "buyers": [
+    {
+     "name": "R. KAVITHA",
+     "age": 44,
+     "address": "Plot No. 9, Thiruvalluvar Nagar, Thiruvanmiyur, Chennai - 600041"
     }
+   ],
+   "property_description": {
+    "survey_number": "214/3B",
+    "extent": "4.5 Cents"
+   },
+   "boundaries": {
+    "north": "Plot No. 25",
+    "south": "30 Feet Road",
+    "east": "Land of Thiru. Muniyandi",
+    "west": "Plot No. 27"
+   },
+   "sale_consideration": "3850000",
+   "stamp_duty": "269500",
+   "registration_fee": "77000",
+   "witnesses": [
+    "M. SARAVANAN",
+    "J. DHANALAKSHMI"
+   ]
   },
-  "ts_sale_deed_realistic.pdf": {
-    "document_type": "SALE_DEED",
-    "sensitivity_level": "RESTRICTED",
-    "fields": {
-      "document_number": "9173/2026",
-      "registration_date": "2026-12-02",
-      "sub_registrar_office": "Medchal",
-      "sellers": [
-        {
-          "name": "KONDA SRINIVAS GOUD",
-          "age": 49,
-          "address": "H.No. 2-3-118/4, Nagole Main Road, Bandlaguda, Hyderabad - 500068"
-        }
-      ],
-      "buyers": [
-        {
-          "name": "PADMA LATHA VEMULA",
-          "age": 36,
-          "address": "Flat No. 302, Sri Sai Residency, Kukatpally Housing Board Colony, Hyderabad - 500072"
-        }
-      ],
-      "property_description": {
-        "survey_number": "312/A",
-        "extent": "200 Square Yards"
-      },
-      "boundaries": {
-        "north": "33 Feet wide Road",
-        "south": "Plot No. 72",
-        "east": "Plot No. 62",
-        "west": "Plot No. 60"
-      },
-      "sale_consideration": "6400000",
-      "stamp_duty": "352000",
-      "registration_fee": "32000",
-      "witnesses": [
-        "GADDAM RAJU",
-        "MOHAMMED IRFAN"
-      ]
+  "pii": [
+   "P. ELANGOVAN",
+   "No. 41, Kamarajar Salai, Ashok Nagar, Chennai - 600083",
+   "R. KAVITHA",
+   "Plot No. 9, Thiruvalluvar Nagar, Thiruvanmiyur, Chennai - 600041",
+   "M. SARAVANAN",
+   "J. DHANALAKSHMI"
+  ]
+ },
+ "ka_kraya_patra_realistic.pdf": {
+  "document_type": "SALE_DEED",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {
+   "document_number": "HSK-1-04512-2026-27",
+   "registration_date": "2026-11-24",
+   "sub_registrar_office": "Hoskote",
+   "sellers": [
+    {
+     "name": "CHANNABASAVAIAH H.R.",
+     "age": 67,
+     "address": "No. 112, 3rd Cross, Bhuvaneshwari Nagar, Hoskote, Bengaluru Rural District - 562114"
+    },
+    {
+     "name": "GIRIJAMMA",
+     "age": 61,
+     "address": "No. 7/1, Kote Road, Hoskote Town, Bengaluru Rural District - 562114"
     }
-  },
-  "gazette_part2_notification.pdf": {
-    "document_type": "PUBLIC_NOTICE",
-    "sensitivity_level": "PUBLIC",
-    "fields": {
-      "title": "NOTIFICATION",
-      "issuing_authority": "Ministry of New and Renewable Energy",
-      "date": "2026-11-20",
-      "reference_number": "S.O. 5126(E)"
+   ],
+   "buyers": [
+    {
+     "name": "ADITYA NARAYAN HEGDE",
+     "age": 39,
+     "address": "Flat No. 504, Prestige Lakeside Habitat, Varthur, Bengaluru - 560087"
     }
+   ],
+   "property_description": {
+    "survey_number": "87/2",
+    "extent": "2 Acres 15 Guntas"
+   },
+   "boundaries": {
+    "north": "Land of Sri. Venkataswamy",
+    "south": "Survey No. 87/1",
+    "east": "Survey No. 88",
+    "west": "Cart Track"
+   },
+   "sale_consideration": "11240000",
+   "stamp_duty": "562000",
+   "registration_fee": "112400",
+   "witnesses": [
+    "PRASANNA KUMAR B.S.",
+    "LATHA MANJUNATH"
+   ]
   },
-  "gazette_part4_change_of_name.pdf": {
-    "document_type": "PUBLIC_NOTICE",
-    "sensitivity_level": "CONFIDENTIAL",
-    "fields": {
-      "title": "CHANGE OF NAME",
-      "issuing_authority": null,
-      "date": "2026-11-21",
-      "reference_number": null
+  "pii": [
+   "CHANNABASAVAIAH H.R.",
+   "No. 112, 3rd Cross, Bhuvaneshwari Nagar, Hoskote, Bengaluru Rural District - 562114",
+   "GIRIJAMMA",
+   "No. 7/1, Kote Road, Hoskote Town, Bengaluru Rural District - 562114",
+   "ADITYA NARAYAN HEGDE",
+   "Flat No. 504, Prestige Lakeside Habitat, Varthur, Bengaluru - 560087",
+   "PRASANNA KUMAR B.S.",
+   "LATHA MANJUNATH"
+  ]
+ },
+ "ts_sale_deed_realistic.pdf": {
+  "document_type": "SALE_DEED",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {
+   "document_number": "9173/2026",
+   "registration_date": "2026-12-02",
+   "sub_registrar_office": "Medchal",
+   "sellers": [
+    {
+     "name": "KONDA SRINIVAS GOUD",
+     "age": 49,
+     "address": "H.No. 2-3-118/4, Nagole Main Road, Bandlaguda, Hyderabad - 500068"
     }
-  },
-  "newspaper_title_notice.pdf": {
-    "document_type": "PUBLIC_NOTICE",
-    "sensitivity_level": "CONFIDENTIAL",
-    "fields": {
-      "title": "PUBLIC NOTICE",
-      "issuing_authority": null,
-      "date": "2026-12-09",
-      "reference_number": null
+   ],
+   "buyers": [
+    {
+     "name": "PADMA LATHA VEMULA",
+     "age": 36,
+     "address": "Flat No. 302, Sri Sai Residency, Kukatpally Housing Board Colony, Hyderabad - 500072"
     }
+   ],
+   "property_description": {
+    "survey_number": "312/A",
+    "extent": "200 Square Yards"
+   },
+   "boundaries": {
+    "north": "33 Feet wide Road",
+    "south": "Plot No. 72",
+    "east": "Plot No. 62",
+    "west": "Plot No. 60"
+   },
+   "sale_consideration": "6400000",
+   "stamp_duty": "352000",
+   "registration_fee": "32000",
+   "witnesses": [
+    "GADDAM RAJU",
+    "MOHAMMED IRFAN"
+   ]
   },
-  "rental_agreement_negative.pdf": {
-    "document_type": "UNKNOWN",
-    "sensitivity_level": "RESTRICTED",
-    "fields": {}
-  }
+  "pii": [
+   "KONDA SRINIVAS GOUD",
+   "H.No. 2-3-118/4, Nagole Main Road, Bandlaguda, Hyderabad - 500068",
+   "PADMA LATHA VEMULA",
+   "Flat No. 302, Sri Sai Residency, Kukatpally Housing Board Colony, Hyderabad - 500072",
+   "GADDAM RAJU",
+   "MOHAMMED IRFAN"
+  ]
+ },
+ "gazette_part2_notification.pdf": {
+  "document_type": "PUBLIC_NOTICE",
+  "sensitivity_level": "PUBLIC",
+  "fields": {
+   "title": "NOTIFICATION",
+   "issuing_authority": "Ministry of New and Renewable Energy",
+   "date": "2026-11-20",
+   "reference_number": "S.O. 5126(E)"
+  },
+  "pii": []
+ },
+ "gazette_part4_change_of_name.pdf": {
+  "document_type": "PUBLIC_NOTICE",
+  "sensitivity_level": "CONFIDENTIAL",
+  "fields": {
+   "title": "CHANGE OF NAME",
+   "issuing_authority": null,
+   "date": "2026-11-21",
+   "reference_number": null
+  },
+  "pii": [
+   "DEEPAK KUMAR CHAURASIYA",
+   "RAM NARESH CHAURASIYA",
+   "DEEPAK CHAURASIA",
+   "House No. 47, Gali No. 3"
+  ]
+ },
+ "newspaper_title_notice.pdf": {
+  "document_type": "PUBLIC_NOTICE",
+  "sensitivity_level": "CONFIDENTIAL",
+  "fields": {
+   "title": "PUBLIC NOTICE",
+   "issuing_authority": null,
+   "date": "2026-12-09",
+   "reference_number": null
+  },
+  "pii": [
+   "YELLAPRAGADA VENKATA RAMANA",
+   "Y. Subba Rao",
+   "Flat No. 104, Laxmi Enclave"
+  ]
+ },
+ "rental_agreement_negative.pdf": {
+  "document_type": "UNKNOWN",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {},
+  "pii": [
+   "NIRMALA SUBRAMANYA",
+   "K. Subramanya",
+   "ROHIT SAXENA",
+   "Alok Saxena",
+   "4321 9030 8230",
+   "9283 1534 2122"
+  ]
+ },
+ "ap_sale_deed_scanned.pdf": {
+  "document_type": "SALE_DEED",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {
+   "document_number": "11842/2026",
+   "registration_date": "2026-11-18",
+   "sub_registrar_office": "Madhurawada",
+   "sellers": [
+    {
+     "name": "Bonthu Venkata Ramana",
+     "age": 63,
+     "address": "D.No. 9-14-21, Siripuram, Visakhapatnam - 530003"
+    }
+   ],
+   "buyers": [
+    {
+     "name": "Gudivada Kiran Kumar",
+     "age": 41,
+     "address": "Flat 4B, Sai Towers, MVP Colony, Visakhapatnam - 530017"
+    },
+    {
+     "name": "Gudivada Swathi",
+     "age": 37,
+     "address": "Flat 4B, Sai Towers, MVP Colony, Visakhapatnam - 530017"
+    }
+   ],
+   "property_description": {
+    "survey_number": "88/3",
+    "plot_number": "41",
+    "extent": "240 Sq. Yards",
+    "village": "Madhurawada",
+    "taluk": "Visakhapatnam Rural",
+    "district": "Visakhapatnam"
+   },
+   "boundaries": {
+    "north": "40 Feet Road",
+    "south": "Plot No. 52",
+    "east": "Plot No. 42",
+    "west": "Plot No. 40"
+   },
+   "sale_consideration": "5275000",
+   "stamp_duty": "395625",
+   "registration_fee": "52750",
+   "witnesses": [
+    "Pydi Raju",
+    "Allu Naveen"
+   ]
+  },
+  "pii": [
+   "Bonthu Venkata Ramana",
+   "Bonthu Appa Rao",
+   "Gudivada Kiran Kumar",
+   "Gudivada Swathi",
+   "Gudivada Satyam",
+   "AKLPR7731Q",
+   "BQRPK2290L",
+   "CWEPS6612N",
+   "7310 4429 8812",
+   "6620 1934 5571",
+   "5518 7720 3394",
+   "D.No. 9-14-21, Siripuram",
+   "Pydi Raju",
+   "Allu Naveen"
+  ]
+ },
+ "mh_sale_deed.docx": {
+  "document_type": "SALE_DEED",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {
+   "document_number": "18765/2026",
+   "registration_date": "2026-12-02",
+   "sub_registrar_office": "Haveli No. 2",
+   "sellers": [
+    {
+     "name": "Dattatray Ganpat Kulkarni",
+     "age": 66,
+     "address": "Flat 7, Shantiban Society, Kothrud, Pune - 411038"
+    }
+   ],
+   "buyers": [
+    {
+     "name": "Neha Sameer Joshi",
+     "age": 33,
+     "address": "B-204, Lunkad Gardens, Viman Nagar, Pune - 411014"
+    }
+   ],
+   "property_description": {
+    "survey_number": "214/1A",
+    "plot_number": "B-11",
+    "extent": "960 Sq. Ft.",
+    "village": "Kothrud",
+    "taluk": "Haveli",
+    "district": "Pune"
+   },
+   "boundaries": {
+    "north": "Internal Road",
+    "south": "Plot No. B-12",
+    "east": "Open Space",
+    "west": "Plot No. B-10"
+   },
+   "sale_consideration": "8640000",
+   "stamp_duty": "604800",
+   "registration_fee": "30000",
+   "witnesses": [
+    "Amol Pawar",
+    "Rahul Deshmukh"
+   ]
+  },
+  "pii": [
+   "Dattatray Ganpat Kulkarni",
+   "Ganpat Kulkarni",
+   "Neha Sameer Joshi",
+   "Sameer Joshi",
+   "AHFPK4410D",
+   "BZTPJ9081C",
+   "8803 2291 4467",
+   "4417 6603 2289",
+   "Shantiban Society",
+   "Lunkad Gardens",
+   "Amol Pawar",
+   "Rahul Deshmukh"
+  ]
+ },
+ "lost_deed_newspaper_notice.pdf": {
+  "document_type": "PUBLIC_NOTICE",
+  "sensitivity_level": "CONFIDENTIAL",
+  "fields": {
+   "title": "PUBLIC NOTICE",
+   "issuing_authority": null,
+   "date": "2026-12-08",
+   "reference_number": null
+  },
+  "pii": [
+   "Kavitha Narayanan",
+   "R. Narayanan",
+   "No. 31, 4th Cross, Indiranagar",
+   "9845012345"
+  ]
+ },
+ "municipal_tender_notice.pdf": {
+  "document_type": "PUBLIC_NOTICE",
+  "sensitivity_level": "PUBLIC",
+  "fields": {
+   "title": "E-TENDER NOTICE",
+   "issuing_authority": "Pune Municipal Corporation",
+   "date": "2026-12-01",
+   "reference_number": "PMC/RD/2026-27/118"
+  },
+  "pii": []
+ },
+ "kyc_customers.xlsx": {
+  "document_type": "STRUCTURED_DATA",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {},
+  "pii": [
+   "Arvind Menon",
+   "Farah Siddiqui",
+   "Harpreet Singh Gill",
+   "9447012345",
+   "9820098765",
+   "9814023456",
+   "arvind.menon@example.com",
+   "farah.s@example.com",
+   "hp.gill@example.com",
+   "AQWPM4471K",
+   "BNMPS2208R",
+   "CXZPG7719T",
+   "3321 7765 0918",
+   "9104 5526 7731",
+   "2207 9183 4465"
+  ]
+ },
+ "loan_accounts.json": {
+  "document_type": "STRUCTURED_DATA",
+  "sensitivity_level": "CONFIDENTIAL",
+  "fields": {},
+  "pii": [
+   "Sameer Joshi",
+   "Ritu Agarwal",
+   "9922334455",
+   "9890011223",
+   "Lunkad Gardens",
+   "12, Prabhat Road",
+   "HL00918273",
+   "HL00918274"
+  ]
+ },
+ "employee_payroll.csv": {
+  "document_type": "STRUCTURED_DATA",
+  "sensitivity_level": "CONFIDENTIAL",
+  "fields": {},
+  "pii": [
+   "Vivek Chandran",
+   "Meenakshi Iyer",
+   "Tarun Bhattacharya",
+   "602010045512",
+   "917010056677123",
+   "38291045567"
+  ]
+ },
+ "branch_directory.csv": {
+  "document_type": "STRUCTURED_DATA",
+  "sensitivity_level": "INTERNAL",
+  "fields": {},
+  "pii": []
+ },
+ "property_tax_receipt_negative.pdf": {
+  "document_type": "UNKNOWN",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {},
+  "pii": [
+   "A. Selvaraj",
+   "No. 18, Bharathi Street"
+  ]
+ },
+ "salary_slip_negative.pdf": {
+  "document_type": "UNKNOWN",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {},
+  "pii": [
+   "Pooja Hegde Rao",
+   "DFRPR5521K",
+   "50100277341892",
+   "101722349981"
+  ]
+ },
+ "payslip_table_negative.pdf": {
+  "document_type": "UNKNOWN",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {},
+  "pii": [
+   "Nikhil Raghavendra Bhat",
+   "BHKPB4471M",
+   "918010044127365",
+   "100938475612"
+  ]
+ }
 }

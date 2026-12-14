@@ -15,7 +15,7 @@ Short answers to the six walkthrough topics in the brief, each pointing to the c
 | LLM | **Nothing leaves.** RESTRICTED gets no external call, so deeds are extracted by local rules | `llm/policy.py` |
 | Redacted file | A PDF with the text removed (not covered), scrubbed, and re-read before it is kept | `privacy/document_redaction.py` |
 | Store | `documents.result` holds tokens only; the original file stays encrypted; the vault stays encrypted | `storage/postgres/` |
-| Read API | Tokens by default. `?rehydrate=true` needs the rehydrator role and writes an audit event; Aadhaar stays masked | `api/routes/documents.py` |
+| Read API | Tokens by default; full text only with `?include=text`. `?rehydrate=true` needs the rehydrator role and writes an audit event; Aadhaar stays masked | `api/routes/documents.py` |
 | Retention | After `RETENTION_DAYS`: the file, vault key and record are deleted; deleting the key leaves the ciphertext unreadable | `DocumentService.delete_expired` |
 
 ## 2. The PII detector misses an unusual ID format
@@ -24,7 +24,7 @@ What happens: the value stays in the text as plain text. How the damage is limit
 1. **The level comes from the type as well as the findings.** A deed or a bill keeps its expected level, so a miss does not
    lower it to PUBLIC.
 2. **A type's expected PII that no detector found blocks the document.** A bill with no detected name or address gets
-   no LLM call and no redacted file, plus a warning (`sensitivity.missing_expected`). Found on a tilted spot-bill photo,
+   no LLM call, no redacted file and no full text, plus a warning (`sensitivity.missing_expected`). Found on a tilted spot-bill photo,
    where OCR split "Name" from its value.
 3. **RESTRICTED never leaves.** For deeds and unknown types, a miss stays inside the trusted zone.
 4. **The pre-send scan** runs the detectors again on the final prompt and blocks the call on a hit.

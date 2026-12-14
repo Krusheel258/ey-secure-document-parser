@@ -1,0 +1,4 @@
+emp_id,employee_name,department,bank_account,ifsc,net_salary
+E-1021,Vivek Chandran,Finance,602010045512,HDFC0001234,54200
+E-1022,Meenakshi Iyer,HR,917010056677123,UTIB0000456,61850
+E-1023,Tarun Bhattacharya,IT,38291045567,SBIN0007788,72400

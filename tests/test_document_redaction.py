@@ -59,11 +59,13 @@ def test_value_not_found_on_the_page_gives_no_file():
 def test_aadhaar_is_masked_in_the_text_and_gone_from_the_pdf():
     aadhaar = "9999 4105 7058"  # UIDAI sandbox test number: passes Verhoeff, belongs to no real person
     doc = pymupdf.open()
-    doc.new_page().insert_text((72, 72), f"BESCOM bill. Consumer Aadhaar No: {aadhaar}. Name: Priya Sharma")
+    doc.new_page().insert_text((72, 72), f"BESCOM ELECTRICITY BILL\nConsumer Aadhaar No: {aadhaar}\nName: Priya Sharma\n"
+                                         "Consumer No.: 1234567890\nAddress: No. 4, MG Road, Bengaluru - 560001\n"
+                                         "Units Consumed: 120\nNet Amount Payable: Rs. 940.00")
     pdf = doc.tobytes()
     result, (redacted, _) = run(pdf)
     assert aadhaar not in "\n".join(result["redacted_text"])
-    assert "4991" not in text_of(redacted) and "XXXX XXXX XXXX" in text_of(redacted)
+    assert "7058" not in text_of(redacted) and "XXXX XXXX XXXX" in text_of(redacted)
 
 
 def test_a_name_found_on_a_later_page_is_hidden_on_every_page(monkeypatch):

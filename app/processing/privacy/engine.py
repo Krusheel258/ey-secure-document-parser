@@ -13,7 +13,14 @@ from presidio_analyzer import (
     RecognizerResult,
 )
 from presidio_analyzer.nlp_engine import NlpEngineProvider
-from presidio_analyzer.predefined_recognizers import InAadhaarRecognizer, InPanRecognizer
+from presidio_analyzer.predefined_recognizers import (
+    InAadhaarRecognizer,
+    InGstinRecognizer,
+    InPanRecognizer,
+    InPassportRecognizer,
+    InVehicleRegistrationRecognizer,
+    InVoterRecognizer,
+)
 from presidio_anonymizer import AnonymizerEngine
 
 from app.core.rules import Rules, load
@@ -21,10 +28,13 @@ from app.processing.privacy.tokens import Tokens
 from app.processing.text_match import any_of
 
 AADHAAR_DIGITS = 12
+INDIA_ID_RECOGNIZERS = (InAadhaarRecognizer, InPanRecognizer, InPassportRecognizer, InVoterRecognizer,
+                        InVehicleRegistrationRecognizer, InGstinRecognizer)
 # Only these are asked of Presidio: its US/UK recognizers otherwise report an Indian mobile as a UK NHS number.
 ENTITIES = [
     "PERSON", "LOCATION", "EMAIL_ADDRESS", "IN_AADHAAR",
-    "IN_PAN", "PHONE_NUMBER", "IFSC", "ADDRESS", "SURVEY_NUMBER",
+    "IN_PAN", "PHONE_NUMBER", "IFSC", "ADDRESS", "SURVEY_NUMBER", "ACCOUNT_NUMBER",
+    "IN_PASSPORT", "IN_VOTER", "IN_VEHICLE_REGISTRATION", "IN_GSTIN", "CREDIT_CARD",
 ]
 FIELD_ENTITIES = [e for e in ENTITIES if e != "LOCATION"]
 LABEL_ENTITIES = [e for e in FIELD_ENTITIES if e != "PERSON"]
@@ -110,8 +120,8 @@ def analyzer() -> AnalyzerEngine:
                 "nlp_engine_name": "spacy", "models": [{"lang_code": "en", "model_name": NER_MODEL}],
             }).create_engine()
             engine = AnalyzerEngine(nlp_engine=nlp)
-            engine.registry.add_recognizer(InAadhaarRecognizer())
-            engine.registry.add_recognizer(InPanRecognizer())
+            for india_id in INDIA_ID_RECOGNIZERS:  # Presidio ships these but leaves them off by default
+                engine.registry.add_recognizer(india_id())
             engine.registry.add_recognizer(PatternRecognizer(
                 supported_entity="IFSC", patterns=[Pattern("ifsc", r"\b[A-Z]{4}0[A-Z0-9]{6}\b", 0.6)],
             ))

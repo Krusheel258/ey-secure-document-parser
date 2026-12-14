@@ -35,6 +35,20 @@
   dl { display:grid; grid-template-columns: 180px 1fr; gap:4px 12px; margin:10px 0; }
   dt { color:var(--muted); } dd { margin:0; word-break:break-word; }
   #msg { margin-top:10px; font-size:13px; }
+  .hint { font-size:12px; color:var(--muted); margin-top:6px; } .hint code { background:#f2f4f7; padding:0 4px; border-radius:4px; }
+  #keyState.ok { color:var(--ok); } #keyState.bad { color:var(--bad); }
+  .summary { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin:12px 0 16px; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .stat .k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .stat .v { font-size:15px; font-weight:600; margin-top:2px; word-break:break-word; }
+  .note { border-radius:8px; padding:8px 12px; margin:0 0 12px; font-size:13px; }
+  .note.warn { background:#fff4e0; color:#7a4a00; } .note.err { background:#fdeceb; color:var(--bad); } .note.info { background:#eef2ff; color:#2a3f9e; }
+  table.fields td { vertical-align:top; } table.fields td.path { color:var(--muted); white-space:nowrap; font-family:ui-monospace,Menlo,monospace; font-size:12px; }
+  .tok { background:#efe9ff; color:#5b2bb5; border-radius:4px; padding:0 4px; font-family:ui-monospace,Menlo,monospace; font-size:12px; }
+  .mask { background:#eceff3; color:#475467; border-radius:4px; padding:0 4px; font-family:ui-monospace,Menlo,monospace; font-size:12px; }
+  .chip { display:inline-block; background:#f2f4f7; border-radius:99px; padding:1px 8px; margin:2px 4px 2px 0; font-size:12px; }
+  details { margin-top:12px; } summary { cursor:pointer; }
+  ol.trace { margin:6px 0 0; padding-left:20px; font-size:13px; } ol.trace li { margin:3px 0; }
 </style>
 </head>
 <body>
@@ -47,7 +61,10 @@
     <div class="card">
       <h2>1. API key</h2>
       <label for="key">X-API-Key (kept in this tab only)</label>
-      <input id="key" type="password" placeholder="e.g. k-reader or k-rehydrate">
+      <input id="key" type="password" placeholder="e.g. demo-viewer or demo-rehydrator">
+      <div class="hint">Keys come from <code>API_KEYS</code> in <code>.env</code>. The example config ships
+        <code>demo-viewer</code> (redacted view) and <code>demo-rehydrator</code> (may also see originals, audited).
+        <span id="keyState"></span></div>
       <h2 style="margin-top:18px">2. Upload</h2>
       <div class="drop" id="drop">Drop a file here or click to choose<br>
         <span class="muted">PDF, PNG, JPG, DOCX, CSV, XLSX, JSON</span></div>
@@ -95,36 +112,84 @@ $("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over
 async function loadList() {
   try {
     const docs = await (await api("/documents?limit=50")).json();
+    $("keyState").className = "ok"; $("keyState").textContent = "✓ key accepted";
     $("list").innerHTML = docs.map((d) => `<tr class="doc ${d.document_id === selected ? "sel" : ""}" onclick="show('${d.document_id}')">
       <td>${esc(d.document_id.slice(0, 8))}<span class="muted">${esc(d.file_type)}</span></td>
       <td><span class="pill ${d.status}">${d.status}</span></td>
       <td class="muted">${new Date(d.created_at).toLocaleTimeString()}</td></tr>`).join("") ||
       `<tr><td colspan="3" class="muted">No documents yet.</td></tr>`;
-  } catch (e) { $("list").innerHTML = `<tr><td colspan="3" class="muted">${esc(e.message)}</td></tr>`; }
+  } catch (e) {
+    $("keyState").className = "bad"; $("keyState").textContent = "✗ " + e.message;
+    $("list").innerHTML = `<tr><td colspan="3" class="muted">Enter a valid API key to see documents.</td></tr>`;
+  }
 }
 
 async function show(id, rehydrate = false) {
   selected = id; clearTimeout(timer); loadList();
   try {
-    const d = await (await api(`/documents/${id}${rehydrate ? "?rehydrate=true" : ""}`)).json();
+    const d = await (await api(`/documents/${id}?include=text${rehydrate ? "&rehydrate=true" : ""}`)).json();
     const r = d.result || {};
     const busy = d.status === "QUEUED" || d.status === "PROCESSING";
-    $("detail").innerHTML = `<div class="row"><h2 style="flex:1;margin:0">Result</h2>
-        <button class="ghost" onclick="show('${id}', ${!rehydrate})" ${d.status !== "DONE" ? "disabled" : ""}>
-          ${rehydrate ? "Show redacted" : "Rehydrate (originals)"}</button>
-        <button class="ghost" onclick="download('${id}')" ${d.status !== "DONE" ? "disabled" : ""}>Redacted file</button></div>
-      <dl><dt>Document</dt><dd>${esc(id)}</dd>
-        <dt>Status</dt><dd><span class="pill ${d.status}">${d.status}</span> ${esc(d.error || "")}</dd>
-        <dt>Type</dt><dd>${esc(r.document_type || "—")}</dd>
-        <dt>Sensitivity</dt><dd>${r.sensitivity_level ? `<span class="pill lvl-${r.sensitivity_level}">${r.sensitivity_level}</span>` : "—"}</dd>
-        <dt>Redactions</dt><dd>${esc(Object.entries(r.redaction_counts || {}).map(([k, v]) => k + " ×" + v).join(", ") || "—")}</dd>
-        <dt>Validation</dt><dd>${esc((r.validation_errors || []).join("; ") || "none")}</dd>
-        <dt>View</dt><dd>${rehydrate ? "<b>original values</b> (audited)" : "redacted (tokens)"}</dd></dl>
-      <h2>Extracted fields</h2><pre>${esc(JSON.stringify(r.extracted_fields ?? r.tables ?? null, null, 2))}</pre>
+    const action = (label, fn, ok = true) => `<button class="ghost" onclick="${fn}" ${d.status !== "DONE" || !ok ? "disabled" : ""}>${label}</button>`;
+    const hasFile = (r.processing_trace || []).some((t) => t.stage === "redact_document" && t.produced);
+    const missing = (r.warnings || []).filter((m) => /^\w+: not found$/.test(m)).map((m) => m.split(":")[0]);
+    const notes = [
+      ...(d.error ? [["err", d.error]] : []),
+      ...(r.validation_errors || []).map((m) => ["err", "Validation: " + m]),
+      ...(r.warnings || []).filter((m) => m.startsWith("expected personal data not found")).map((m) => ["err", m]),
+      ...(missing.length ? [["warn", "Fields not found: " + missing.join(", ")]] : []),
+      ...(r.warnings || []).filter((m) => !/^\w+: not found$/.test(m) && !m.startsWith("expected personal data not found")).map((m) => ["warn", m]),
+      ...(rehydrate ? [["info", "Showing original values (this view was written to the audit log). Aadhaar and PAN stay masked."]] : []),
+      ...(busy ? [["info", "Processing… this page refreshes on its own."]] : []),
+    ];
+    $("detail").innerHTML = `<div class="row"><h2 style="flex:1;margin:0">Result <span class="muted" style="text-transform:none;letter-spacing:0">${esc(id)}</span></h2>
+        ${action(rehydrate ? "Show redacted" : "Rehydrate (originals)", `show('${id}', ${!rehydrate})`)}
+        ${action("Download redacted file", `download('${id}')`, hasFile)}</div>
+      <div class="summary">
+        <div class="stat"><div class="k">Status</div><div class="v"><span class="pill ${d.status}">${d.status}</span></div></div>
+        <div class="stat"><div class="k">Document type</div><div class="v">${esc(r.document_type || "—")}</div></div>
+        <div class="stat"><div class="k">Sensitivity</div><div class="v">${r.sensitivity_level ? `<span class="pill lvl-${r.sensitivity_level}">${r.sensitivity_level}</span>` : "—"}</div></div>
+        <div class="stat"><div class="k">View</div><div class="v">${rehydrate ? "Originals" : "Redacted"}</div></div>
+      </div>
+      ${notes.map(([k, m]) => `<div class="note ${k}">${esc(m)}</div>`).join("")}
+      ${r.redaction_counts ? `<h2>Personal data found</h2><div>${Object.entries(r.redaction_counts).map(([k, v]) => `<span class="chip">${esc(k)} × ${v}</span>`).join("") || '<span class="muted">none</span>'}</div>` : ""}
+      ${r.extracted_fields ? `<h2 style="margin-top:16px">Extracted fields</h2>${fieldsView(r.extracted_fields, r.field_confidence || {})}` : ""}
+      ${r.redacted_text ? `<details><summary class="muted">${rehydrate ? "Full text (originals)" : "Redacted text"}</summary><pre>${esc([].concat(r.redacted_text).join("\n\n--- page ---\n\n"))}</pre></details>` : ""}
+      ${r.processing_trace ? `<details><summary class="muted">Processing steps (${r.processing_trace.length})</summary><ol class="trace">${r.processing_trace.map(traceLine).join("")}</ol></details>` : ""}
       <details><summary class="muted">Full result JSON</summary><pre>${esc(JSON.stringify(d, null, 2))}</pre></details>`;
     if (busy) timer = setTimeout(() => show(id, rehydrate), 1500);
   } catch (e) { $("detail").innerHTML = `<h2>Result</h2><p class="muted">${esc(e.message)}</p>`; }
 }
+
+// Show tokens and masks as chips so it is clear what was hidden.
+const val = (v) => v === null || v === undefined || v === "" ? '<span class="muted">—</span>'
+  : esc(v).replace(/&lt;[A-Z_]+_\d+&gt;/g, (t) => `<span class="tok">${t}</span>`).replace(/\bX[X ]{3,}X\b/g, (m) => `<span class="mask">${m}</span>`);
+
+function rows(value, path, out) {
+  if (Array.isArray(value) && value.length && value.every((x) => x === null || typeof x !== "object")) out.push([path, value.join(", ")]);
+  else if (Array.isArray(value)) value.forEach((x, i) => rows(x, `${path}[${i + 1}]`, out));
+  else if (value && typeof value === "object") Object.entries(value).forEach(([k, v]) => rows(v, path ? `${path}.${k}` : k, out));
+  else out.push([path, value]);
+  return out;
+}
+
+function tableView(t) {
+  const cols = (t.schema || []).map((c) => c.column);
+  return `<p class="muted">${esc(t.name)}: ${t.records.length} row(s); PII columns: ${esc((t.schema || []).filter((c) => c.pii_entity).map((c) => c.column + " → " + c.pii_entity).join(", ") || "none")}</p>
+    <table class="fields"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+    <tbody>${t.records.slice(0, 50).map((rec) => `<tr>${cols.map((c) => `<td>${val(rec[c])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+function fieldsView(fields, conf) {
+  if (Array.isArray(fields.tables)) return fields.tables.map(tableView).join("");
+  return `<table class="fields"><thead><tr><th>Field</th><th>Value</th><th>Confidence</th></tr></thead><tbody>${
+    rows(fields, "", []).map(([path, v]) => {
+      const c = conf[path.split(/[.[]/)[0]];
+      return `<tr><td class="path">${esc(path)}</td><td>${val(v)}</td><td class="muted">${c ? `${c.confidence} · ${esc(c.source)}` : ""}</td></tr>`;
+    }).join("")}</tbody></table>`;
+}
+
+const traceLine = (t) => `<li><b>${esc(t.stage)}</b> <span class="muted">${esc(Object.entries(t).filter(([k, v]) => k !== "stage" && typeof v !== "object").map(([k, v]) => `${k}: ${v}`).join(" · "))}</span></li>`;
 
 async function download(id) {
   try {

@@ -1,0 +1,26 @@
+{
+  "branch": "Kothrud",
+  "generated_on": "2026-12-01",
+  "accounts": [
+    {
+      "loan_account": "HL00918273",
+      "borrower": {
+        "name": "Sameer Joshi",
+        "mobile": "9922334455",
+        "address": "B-204, Lunkad Gardens, Viman Nagar, Pune - 411014"
+      },
+      "sanctioned": 4500000,
+      "emi": 39870
+    },
+    {
+      "loan_account": "HL00918274",
+      "borrower": {
+        "name": "Ritu Agarwal",
+        "mobile": "9890011223",
+        "address": "12, Prabhat Road, Erandwane, Pune - 411004"
+      },
+      "sanctioned": 2800000,
+      "emi": 24810
+    }
+  ]
+}

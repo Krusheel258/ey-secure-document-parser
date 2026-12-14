@@ -14,6 +14,7 @@ from app.processing.privacy.engine import (
     AADHAAR_DIGITS,
     ENTITIES,
     FIELD_ENTITIES,
+    ID_DIGITS,
     MIN_SCORE,
     analyzer,
     anonymizer,
@@ -135,7 +136,9 @@ def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:
         if not value.split():
             continue
         pattern = r"\s+".join(map(re.escape, value.split()))
-        text = re.sub(rf"(?<!\w){pattern}(?!\w)", lambda _, shown=shown: shown, text)
+        digits = value.replace(" ", "")  # a long ID glued to letters still counts; a short number never does
+        edge = r"\d" if digits.isdigit() and len(digits) >= ID_DIGITS else r"\w"
+        text = re.sub(rf"(?<!{edge}){pattern}(?!{edge})", lambda _, shown=shown: shown, text)
     return text
 
 

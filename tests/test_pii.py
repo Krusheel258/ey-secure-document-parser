@@ -213,3 +213,44 @@ def test_a_bill_whose_name_was_missed_never_reaches_the_llm():
     result, _ = pipeline.process_text([text], gateway=LlmGateway(spy))
     assert result["document_type"] == "EB_BILL" and spy.sent == []
     assert "expected personal data not found" in " ".join(result["warnings"])
+    assert result["redacted_text"] is None  # a missed name may be in the text, so it is withheld too
+
+
+def test_labelled_bank_account_and_uan_are_hidden():
+    pages, _ = pii.redact_pages(["PAYSLIP\nBank A/c No: 50100277341892   UAN: 101722349981\nNet Pay: 36,920.00"],
+                                Tokens())
+    text = " ".join(pages)
+    assert "50100277341892" not in text and "101722349981" not in text and "36,920.00" in text
+
+
+def test_a_known_number_glued_to_letters_is_still_replaced():
+    from app.processing.privacy.redactor import replace_known
+    tokens = Tokens()
+    tokens.hidden["170019284563"] = "<ACCOUNT_NUMBER_1>"
+    assert replace_known("Beneficiary Account Number: MSEDCL170019284563", tokens).endswith("MSEDCL<ACCOUNT_NUMBER_1>")
+    assert replace_known("ref 91700192845631", tokens) == "ref 91700192845631"  # never inside a longer number
+    tokens.hidden["9"] = "<SURVEY_NUMBER_1>"
+    assert replace_known("Land of <PERSON_9>", tokens) == "Land of <PERSON_9>"  # a short number never inside a token
+
+
+def test_people_nested_in_a_json_list_are_hidden():
+    doc = {"branch": "Kothrud", "accounts": [
+        {"loan_account": "HL00918273", "borrower": {"name": "Sameer Joshi", "mobile": "9922334455"}},
+        {"loan_account": "HL00918274", "borrower": {"name": "Ritu Agarwal", "mobile": "9890011223"}}]}
+    result, _ = tables.process(".json", json.dumps(doc).encode())
+    shown = json.dumps(result)
+    assert not [v for v in ("Sameer Joshi", "Ritu Agarwal", "9922334455", "9890011223") if v in shown]
+
+
+def test_an_unknown_document_releases_no_text():
+    from app.processing import pipeline
+    result, _ = pipeline.process_text(["EMPNAME                 Asha Verghese           STD DAYS        30.00\nNET PAY 41,000"])
+    assert result["document_type"] == "UNKNOWN" and result["redacted_text"] is None
+    assert "Asha" not in str(result)
+
+
+def test_more_indian_ids_are_found():
+    from app.processing.privacy.engine import ENTITIES
+    text = "Passport No: K8823451, Voter ID: ABC1234567, Vehicle No: KA05MN1234, GSTIN: 29ABCDE1234F1Z5"
+    found = {h.entity_type for h in pii.analyzer().analyze(text, language="en", entities=ENTITIES)}
+    assert {"IN_PASSPORT", "IN_VOTER", "IN_VEHICLE_REGISTRATION", "IN_GSTIN"} <= found

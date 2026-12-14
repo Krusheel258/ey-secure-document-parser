@@ -1,6 +1,7 @@
 """Document upload, lookup, retry, erasure, and redacted download endpoints."""
 
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
 
@@ -44,18 +45,28 @@ def list_documents(
 
 
 @router.get("/documents/{document_id}")
-def get_document(document_id: str, request: Request, rehydrate: bool = False) -> DocumentView:
-    """Fetch a document's redacted result or rehydrate PII for authorized roles."""
+def get_document(
+    document_id: str, request: Request, rehydrate: bool = False, include: Literal["text"] | None = None
+) -> DocumentView:
+    """Fetch a document's redacted result or rehydrate PII for authorized roles; ``include=text`` adds the full text."""
     svc = service(request)
     if not rehydrate:
-        return DocumentView.of(svc.get(document_id))
+        return view(svc.get(document_id), include)
     if request.state.role != REHYDRATOR:
         raise HTTPException(403, "This key may not see original values")
     actor = f"{request.state.role}:{request.state.key_id}"
     doc = svc.rehydrated(document_id, actor=actor)
     if doc.status == Status.DONE:
         audit.info("document %s rehydrated by %s", document_id, actor)
-    return DocumentView.of(doc)
+    return view(doc, include)
+
+
+def view(doc, include: str | None) -> DocumentView:
+    """Drop the full redacted text unless asked: it can be far bigger than the fields."""
+    out = DocumentView.of(doc)
+    if include != "text" and out.result:
+        out.result = {k: v for k, v in out.result.items() if k != "redacted_text"}
+    return out
 
 
 @router.post("/documents/{document_id}/retry", status_code=202)

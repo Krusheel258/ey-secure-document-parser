@@ -70,3 +70,14 @@ def test_a_bad_document_is_a_final_failure_not_a_retry(tmp_path):
     worker, repo = worker_for(tmp_path, queue, pipeline=corrupt)
     worker._run()
     assert (repo.get("d1").status, repo.get("d1").error, queue.acked) == (Status.FAILED, "ValueError", ["d1"])
+
+
+def test_a_blocked_llm_step_is_not_saved_as_an_llm_call(tmp_path):
+    blocked = {"stage": "llm", "outcome": "blocked_expected_pii_missing", "missing": ["PERSON"], "llm_used": False}
+    made = {"stage": "llm", "step": "eb-bill-fill", "outcome": "ok", "provider": "mock"}
+    queue = ScriptedQueue(Job("d1", 1))
+    worker, repo = worker_for(tmp_path, queue, pipeline=lambda doc, content: (
+        {"processing_trace": [blocked, made]}, {}, None))
+    worker._run()
+    assert repo.get("d1").status == Status.DONE  # Postgres rejected the blocked step (step is NOT NULL)
+    assert [c["step"] for c in repo.llm_calls] == ["eb-bill-fill"]
