@@ -1,2 +1,2 @@
-# Settings shared by every type profile (types/<type>.yaml). How a document is scored: ARCHITECTURE.md.
-ambiguity_margin: 2.0  # top two eligible types closer than this → unclassified (needs_fallback), never a guess
+# Global classification thresholds shared by profiles under types/*.yaml.
+ambiguity_margin: 2.0  # Minimum gap between top two eligible types; closer scores fail closed to fallback/UNKNOWN.

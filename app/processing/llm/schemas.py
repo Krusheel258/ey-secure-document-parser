@@ -1,6 +1,5 @@
-"""The reply shape each LLM step may return: allow-listed fields only (extra = rejected), real types, short text.
-A reply that doesn't fit is never used (brief §4.5: schema-validated output; also limits what an injected
-instruction can do)."""
+"""Strict allow-listed Pydantic reply schemas for structured LLM steps."""
+
 from datetime import date
 from decimal import Decimal
 
@@ -8,10 +7,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class Reply(BaseModel):
+    """Base schema rejecting any keys not explicitly declared by the step."""
+
     model_config = ConfigDict(extra="forbid")
 
 
 class NoticeSummary(Reply):
+    """Structured fields and concise summary extracted from a public notice."""
+
     title: str | None = Field(None, max_length=200)
     issuing_authority: str | None = Field(None, max_length=200)
     notice_date: date | None = None
@@ -20,7 +23,8 @@ class NoticeSummary(Reply):
 
 
 class EbBillFill(Reply):
-    """Only the non-PII bill fields: names, numbers and addresses stay with the rules + tokens."""
+    """Non-PII numeric and date fields allowed for electricity bill gap-filling."""
+
     billing_period_start: date | None = None
     billing_period_end: date | None = None
     bill_date: date | None = None

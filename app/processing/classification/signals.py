@@ -1,5 +1,5 @@
-"""Scoring strategies. Each signal looks at one kind of evidence and returns points; a type's score is the sum of
-its signals. A new kind of evidence = a new Signal class + its block in the profile, no change to the classifier."""
+"""Composable scoring signals evaluated by the rule classifier."""
+
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -10,34 +10,39 @@ TITLE_WORDS = 8  # "Bangalore Electricity Supply Company Limited (BESCOM)" is 6
 
 
 class Signal(Protocol):
+    """Protocol for a single weighted classification signal."""
+
     name: str
 
-    def score(self, ctx: DocumentContext) -> SignalScore: ...
+    def score(self, ctx: DocumentContext) -> SignalScore:
+        """Compute points and matched terms for ``ctx``."""
+        ...
 
 
 @dataclass(frozen=True)
 class KeywordSignal:
-    """Each DIFFERENT term found anywhere counts once (whole words, case ignored): repeating "vendor" twenty
-    times is not twenty clues. Negative groups use a negative weight."""
+    """Awards points once per distinct whole-word match found anywhere in text."""
+
     name: str
     terms: tuple[str, ...]
     weight: float
 
     def score(self, ctx: DocumentContext) -> SignalScore:
+        """Count distinct term hits multiplied by signal weight."""
         hits = tuple(words_in(self.terms, ctx.text))
         return SignalScore(self.name, len(hits) * self.weight, hits)
 
 
 @dataclass(frozen=True)
 class HeadingSignal:
-    """An anchor in a title line is the strongest clue, and the earlier the line the stronger.
-    Bonus × (1 − line / HEADING_LINES). A title is short: "...owner under a sale deed" in a notice's opening
-    sentence is a mention, not a heading."""
+    """Awards a position-decayed bonus when an anchor appears in an early title line."""
+
     anchors: tuple[str, ...]
     bonus: float
     name: str = "heading"
 
     def score(self, ctx: DocumentContext) -> SignalScore:
+        """Score the earliest short heading line containing a strong anchor."""
         for line_no, line in enumerate(ctx.heading):
             if len(line.split()) > TITLE_WORDS:
                 continue
@@ -48,8 +53,8 @@ class HeadingSignal:
 
 @dataclass(frozen=True)
 class LayoutSignal:
-    """Weak prior from page shape: a penalty when the page looks unlike the type (a 600-word page is not a bill
-    form). No layout known (text-only input) → 0."""
+    """Weak penalty applied when page orientation or word density mismatches expectations."""
+
     orientation: str | None
     orientation_penalty: float
     min_words_per_page: float | None
@@ -58,6 +63,7 @@ class LayoutSignal:
     name: str = "layout"
 
     def score(self, ctx: DocumentContext) -> SignalScore:
+        """Penalize out-of-range orientation or word density when layout metadata exists."""
         if ctx.layout is None:
             return SignalScore(self.name, 0.0)
         points, why = 0.0, []

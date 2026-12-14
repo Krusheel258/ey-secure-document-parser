@@ -1,23 +1,24 @@
-"""The classification contract: what every classifier gets (DocumentContext) and gives back
-(ClassificationResult). Rules today, a local model later: both speak only these types."""
+"""Shared types and contracts for document classification stages."""
+
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
 
 from app.domain.document import DocumentType
 
-HEADING_LINES = 5  # the title block: the first non-empty lines (stamp-paper lines can come before "SALE DEED")
+HEADING_LINES = 5  # Inspect the top few non-empty lines to allow stamp-paper headers before titles.
 
 
 @dataclass(frozen=True)
 class Layout:
-    """Page shape from PyMuPDF. Unknown (None) when only text is at hand: layout signals then score 0."""
-    orientation: str  # "portrait" | "landscape" (of the majority of pages)
+    """Document page geometry summary used as weak classification priors."""
+
+    orientation: str
     words_per_page: float
 
     @staticmethod
     def of(pages: list) -> Layout:
-        """From reader.PageWords: page rects + word lists."""
+        """Compute orientation and word density from extracted page word boxes."""
         landscape = sum(p.rect.width > p.rect.height for p in pages)
         return Layout("landscape" if landscape > len(pages) / 2 else "portrait",
                       sum(len(p.words) for p in pages) / max(len(pages), 1))
@@ -25,50 +26,62 @@ class Layout:
 
 @dataclass(frozen=True)
 class DocumentContext:
+    """Input snapshot passed to each classifier stage."""
+
     text: str
     pages: int
-    read_method: str  # pdf_text_layer | ocr | mixed
+    read_method: str
     layout: Layout | None = None
 
     @property
     def heading(self) -> list[str]:
+        """Return the leading non-empty lines inspected for document headings."""
         return [line for line in self.text.splitlines() if line.strip()][:HEADING_LINES]
 
 
 @dataclass(frozen=True)
 class SignalScore:
-    signal: str  # "strong_anchors", "heading", "layout"…
+    """Contribution and rule-term matches from a single scoring signal."""
+
+    signal: str
     points: float
-    hits: tuple[str, ...] = ()  # which terms matched: rule words, never document text
+    hits: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class TypeScore:
+    """Aggregated signal score and threshold eligibility for one document type."""
+
     document_type: DocumentType
     signals: tuple[SignalScore, ...]
-    evidence: int  # distinct anchor + supporting terms found: content must confirm, whatever the title says
-    eligible: bool  # reached its own min_score and min_evidence
+    evidence: int
+    eligible: bool
 
     @property
     def total(self) -> float:
+        """Sum of signal points rounded for deterministic comparison."""
         return round(sum(s.points for s in self.signals), 2)
 
 
 class DecisionSource(StrEnum):
+    """Origin of a classification decision."""
+
     RULES = "rules"
-    LOCAL_MODEL = "local_model"  # Phase 2 (see ARCHITECTURE.md)
+    LOCAL_MODEL = "local_model"  # Phase 2 (see DESIGN.md)
 
 
 @dataclass(frozen=True)
 class ClassificationResult:
-    label: DocumentType  # UNKNOWN when no stage could decide
+    """Output emitted by a classification stage or pipeline."""
+
+    label: DocumentType
     reason: str
     decision_source: DecisionSource
-    needs_fallback: bool  # below threshold or ambiguous: a later stage may try; none left → UNKNOWN
+    needs_fallback: bool
     scores: tuple[TypeScore, ...] = field(default=())
 
     def summary(self) -> dict:
-        """For the processing trace and metrics: scores and rule hit counts, never document text."""
+        """Build a trace-safe summary containing scores without document text."""
         return {"document_type": self.label, "rule": self.reason, "decision_source": self.decision_source,
                 "needs_fallback": self.needs_fallback,
                 "scores": {s.document_type: {"total": s.total, "evidence": s.evidence, "eligible": s.eligible}
@@ -76,9 +89,11 @@ class ClassificationResult:
 
 
 class Classifier(Protocol):
-    """One stage of the classification pipeline. `runs_locally` must be True: a document's type is decided
-    before its sensitivity is known, so nothing may leave the machine at this point."""
+    """Protocol implemented by every local classification stage."""
+
     name: str
     runs_locally: bool
 
-    def classify(self, ctx: DocumentContext) -> ClassificationResult: ...
+    def classify(self, ctx: DocumentContext) -> ClassificationResult:
+        """Classify ``ctx`` without calling external network services."""
+        ...

@@ -1,36 +1,37 @@
-"""Public notice fields (brief §4.3): title, issuing authority, date, reference number by rules; the short summary is
-the one thing rules can't write, so it comes from the LLM step (pipeline), which may also fill a field rules missed."""
+"""Rule-based metadata extractor and validator for public notices and gazettes."""
+
 import re
 from functools import cache
 
-from app.core.rules import Rules, load
+from app.processing.extraction.public_notice.schema import NoticeRules, PublicNotice, rules
 from app.processing.privacy import pii
 from app.processing.text_match import any_of, first_match
 
-DATE = (r"\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b"
-        r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+\d{4}\b"
-        r"|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}\b")
-REFERENCE = r"((?:S\.O\.|G\.S\.R\.)\s*\d+\s*\(E\)|(?:F\.\s*No\.|Ref\.?\s*No\.?|No\.)\s*[:\-]?\s*[\w/().-]*\d[\w/().-]*)"
+__all__ = ["NoticeRules", "PublicNotice", "check", "extract", "rules"]
 
-
-class NoticeRules(Rules):
-    titles: list[str]
-    authority_starts: list[str]
-    authority_contains: list[str]
-    not_authority: list[str]
-
-
-def rules() -> NoticeRules:
-    return load("extraction/public_notice/rules.yaml", NoticeRules)
+DATE = (
+    r"\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b"
+    r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+\d{4}\b"
+    r"|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}\b"
+)
+LABELED_DATE = rf"(?:Dated|Date)\s*[:\-]?\s*({DATE})"
+REFERENCE = (
+    r"((?:S\.O\.|G\.S\.R\.)\s*\d+\s*\(E\)"
+    r"|(?:F\.\s*No\.|Ref\.?\s*No\.?|Notification\s+No\.|Order\s+No\.|Circular\s+No\.|O\.M\.\s+No\.)"
+    r"\s*[:\-]?\s*[\w/().-]*\d[\w/().-]*)"
+)
+HEADER_LINES = 20
 
 
 @cache
 def _patterns() -> tuple[str, str]:
     r = rules()
-    title = rf"^\s*({any_of(r.titles)})\b.*$"
-    # a numbered sentence ("2. This issues with the approval of competent authority") is never the authority
-    authority = (rf"^\s*(?!{any_of(r.not_authority)}|\d|\()({any_of(r.authority_starts)}[^\n]*"
-                 rf"|[^\n]*{any_of(r.authority_contains)}[^\n]*)$")
+    title = rf"^[ \t]*({any_of(r.titles)})\b.*$"
+    # Check negative lookahead at line start before leading spaces so regex backtracking cannot bypass it.
+    authority = (
+        rf"^(?![ \t]*(?:{any_of(r.not_authority)}|\d|\())[ \t]*({any_of(r.authority_starts)}[^\n]*"
+        rf"|[^\n]*{any_of(r.authority_contains)}[^\n]*)$"
+    )
     return title, authority
 
 
@@ -38,15 +39,39 @@ def _first_line(pattern: str, text: str) -> str | None:
     return first_match(pattern, text, re.IGNORECASE | re.MULTILINE)
 
 
+def check(notice: PublicNotice) -> tuple[list[str], list[str]]:
+    """Report missing rule-extracted header metadata without failing document validity."""
+    warnings = []
+    if notice.issuing_authority is None:
+        warnings.append("issuing_authority: not found")
+    if notice.date is None:
+        warnings.append("date: not found")
+    return [], warnings
+
+
 def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
+    """Extract and validate public notice metadata; summary is populated by LLM assist."""
     titles, authority = _patterns()
-    fields = {
-        "title": _first_line(titles, text) or next((line.strip() for line in text.splitlines() if line.strip()), None),
-        "issuing_authority": _first_line(authority, text),
-        "date": _first_line(DATE, text),
-        "reference_number": _first_line(REFERENCE, text),
-        "summary": None,  # LLM step
-    }
+    header = "\n".join([line for line in text.splitlines() if line.strip()][:HEADER_LINES])
+    date = (
+        _first_line(LABELED_DATE, header)
+        or _first_line(DATE, header)
+        or _first_line(LABELED_DATE, text)
+        or _first_line(DATE, text)
+    )
+    reference = _first_line(REFERENCE, header) or _first_line(REFERENCE, text)
+    notice = PublicNotice(
+        title=(_first_line(titles, text) or next((line.strip() for line in text.splitlines() if line.strip()), None)),
+        issuing_authority=_first_line(authority, header) or _first_line(authority, text),
+        date=date,
+        reference_number=reference,
+        summary=None,
+    )
+    errors, warnings = check(notice)
+    fields = notice.model_dump(mode="json")
     found = sum(v is not None for v in fields.values())
-    return ({"extracted_fields": fields, "validation_errors": [], "warnings": []},
-            [{"stage": "extract_fields", "method": "rules (headings, dates, reference patterns)", "found": found}])
+    trace = [
+        {"stage": "extract_fields", "method": "rules (headings, dates, reference patterns)", "found": found},
+        {"stage": "validate", "errors": len(errors)},
+    ]
+    return {"extracted_fields": fields, "validation_errors": errors, "warnings": warnings}, trace

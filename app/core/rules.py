@@ -1,7 +1,10 @@
-"""The one reader for rule files: the business vocabulary and policies each processing slice keeps next to its
-code (<slice>/rules.yaml, like Presidio's recognizer YAML inside its package). Code is the mechanism, these files
-are the words. Every file is checked against its slice's model (unknown keys refused), so a typo stops startup
-(app.main) naming the file and the field, instead of surfacing on the first document."""
+"""Validated YAML rule loader for processing slices.
+
+Each processing package stores domain vocabulary and policy configuration in
+adjacent YAML files. Files are validated strictly against Pydantic models at
+startup so typos fail fast instead of surfacing on the first document.
+"""
+
 from functools import cache
 from pathlib import Path
 
@@ -12,17 +15,18 @@ PROCESSING = Path(__file__).resolve().parent.parent / "processing"
 
 
 class Rules(BaseModel):
-    """Base of every rule-file model: a misspelt key is an error, not a silently ignored setting."""
+    """Base schema for YAML rule files; rejects unknown keys."""
+
     model_config = ConfigDict(extra="forbid")
 
 
 class RuleFileError(ValueError):
-    pass
+    """Raised when a YAML rule file cannot be read, parsed, or validated."""
 
 
 @cache
 def load[M: Rules](relative: str, model: type[M]) -> M:
-    """`relative` to app/processing, e.g. "classification/rules.yaml". Read once per process."""
+    """Load and cache a validated rule file relative to ``app/processing``."""
     try:
         return model.model_validate(yaml.safe_load((PROCESSING / relative).read_text()))
     except (OSError, yaml.YAMLError, ValidationError) as e:
@@ -30,5 +34,5 @@ def load[M: Rules](relative: str, model: type[M]) -> M:
 
 
 def load_dir[M: Rules](relative: str, model: type[M]) -> list[M]:
-    """Every *.yaml in a folder (one file per vendor, e.g. electricity boards), in name order."""
+    """Load all ``*.yaml`` files inside a directory in sorted filename order."""
     return [load(f"{relative}/{p.name}", model) for p in sorted((PROCESSING / relative).glob("*.yaml"))]

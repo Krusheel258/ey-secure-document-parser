@@ -10,5 +10,5 @@ steps:
   eb-bill-fill:
     version: v1
     schema: EbBillFill
-    temperature: 0.0
+    temperature: 0.0  # extraction, not creativity: same input → same answer
     max_tokens: 400

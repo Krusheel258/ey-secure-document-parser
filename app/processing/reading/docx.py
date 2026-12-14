@@ -1,6 +1,5 @@
-"""DOCX → text with the standard library: a .docx is a zip holding word/document.xml; paragraphs are <w:p>, text
-runs <w:t>, table cells <w:tc>. Then the text is laid out as PDF pages, so a Word file takes the same path as a
-digital PDF (classify → extract → redact text → redacted PDF copy). No python-docx for ~20 lines."""
+"""Bounded DOCX paragraph extraction and PDF conversion using stdlib XML/ZIP."""
+
 import io
 import zipfile
 from xml.etree import ElementTree
@@ -13,26 +12,33 @@ LINES_PER_PAGE = 60
 
 
 class BadDocx(ValueError):
-    pass
+    """Raised when a DOCX archive is corrupt or exceeds safe XML size limits."""
 
 
 def paragraphs(content: bytes) -> list[str]:
+    """Extract paragraph strings in reading order from ``word/document.xml``."""
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as z:
             info = z.getinfo("word/document.xml")
             if info.file_size > MAX_XML_BYTES:
                 raise BadDocx("document.xml too large")
-            root = ElementTree.fromstring(z.read(info))
+            # Bounded stream read defends against lying central-directory file_size headers (zip bombs).
+            with z.open(info) as stream:
+                xml_bytes = stream.read(MAX_XML_BYTES + 1)
+            if len(xml_bytes) > MAX_XML_BYTES:
+                raise BadDocx("document.xml too large")
+            root = ElementTree.fromstring(xml_bytes)
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
         raise BadDocx(type(e).__name__) from None
     out = []
-    for p in root.iter(f"{W}p"):  # table cells hold paragraphs too, so they come out in reading order
+    for p in root.iter(f"{W}p"):
         text = "".join(t.text or "" for t in p.iter(f"{W}t"))
         out.append(text)
     return out
 
 
 def to_pdf(content: bytes) -> bytes:
+    """Render extracted DOCX paragraphs into an A4 multi-page PDF."""
     lines = paragraphs(content)
     doc = pymupdf.open()
     for i in range(0, max(len(lines), 1), LINES_PER_PAGE):

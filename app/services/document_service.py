@@ -1,3 +1,5 @@
+"""Document lifecycle use cases: ingestion, lookup, retry, rehydration, and erasure."""
+
 import hashlib
 import logging
 import re
@@ -11,21 +13,53 @@ from app.domain.errors import (
     DocumentNotFound,
     EmptyFile,
     FileTooLarge,
+    InvalidStateError,
     UnsupportedFileType,
     VaultEntryGone,
 )
-from app.queueing.job_queue import JobQueue
-from app.storage.document_repository import DocumentRepository
-from app.storage.file_store import FileStore, redacted_key
-from app.storage.vault import Vault
+from app.processing.privacy import pii
+from app.storage.file_store import redacted_key
+from app.storage.protocols import DocumentRepository, FileStore, JobQueue, Vault
 
 ALLOWED_TYPES = {".pdf", ".png", ".jpg", ".jpeg", ".docx", ".csv", ".xlsx", ".json"}
-TOKEN = re.compile(r"<[A-Z_]+_\d+>")  # <PERSON_1>, <IN_PAN_2>…
+SAFE_DOC_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 log = logging.getLogger(__name__)
 
 
+def _validate_content(file_type: str, content: bytes) -> None:
+    # Verify payload signatures rather than trusting file extensions alone.
+    if file_type == ".pdf":
+        if not content.lstrip().startswith(b"%PDF-"):
+            raise UnsupportedFileType("File content does not match PDF signature")
+    elif file_type == ".png":
+        if not content.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise UnsupportedFileType("File content does not match PNG signature")
+    elif file_type in (".jpg", ".jpeg"):
+        if not content.startswith(b"\xff\xd8\xff"):
+            raise UnsupportedFileType("File content does not match JPEG signature")
+    elif file_type in (".docx", ".xlsx"):
+        if not content.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+            raise UnsupportedFileType(f"File content does not match {file_type} archive signature")
+    elif file_type == ".json":
+        if b"\x00" in content:
+            raise UnsupportedFileType("Invalid binary bytes in JSON file")
+        try:
+            head = content.decode("utf-8-sig").lstrip()
+        except UnicodeDecodeError:
+            raise UnsupportedFileType("JSON file is not valid UTF-8") from None
+        if not head.startswith(("{", "[")):
+            raise UnsupportedFileType("File content does not look like JSON")
+    elif file_type == ".csv":
+        if b"\x00" in content:
+            raise UnsupportedFileType("Invalid binary bytes in CSV file")
+        try:
+            content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise UnsupportedFileType("CSV file is not valid UTF-8") from None
+
+
 class DocumentService:
-    """The upload and lookup use cases. Knows our rules, knows nothing about HTTP."""
+    """Orchestrates upload deduplication, queue dispatch, rehydration, and erasure."""
 
     def __init__(self, repo: DocumentRepository, files: FileStore, jobs: JobQueue, vault: Vault,
                  max_bytes: int) -> None:
@@ -36,8 +70,7 @@ class DocumentService:
         self.max_bytes = max_bytes
 
     def upload(self, filename: str, content: bytes) -> Document:
-        """validate → hash → store file → save record (dedupe) → queue for processing."""
-        # shortcut: type checked by extension only; the ingest stage will check the real bytes (magic numbers)
+        """Validate, store, deduplicate by SHA-256, and queue a document."""
         file_type = Path(filename).suffix.lower()
         if file_type not in ALLOWED_TYPES:
             raise UnsupportedFileType(
@@ -46,6 +79,7 @@ class DocumentService:
             raise FileTooLarge(f"File is larger than {self.max_bytes // (1024 * 1024)} MB")
         if not content:
             raise EmptyFile("File is empty")
+        _validate_content(file_type, content)
 
         new_doc = Document(
             id=str(uuid4()), file_type=file_type,
@@ -56,23 +90,45 @@ class DocumentService:
         doc = self._repo.add(new_doc)
         if doc is not new_doc:  # same bytes uploaded before: keep the old document, drop our extra copy
             self._files.delete(new_doc.id)
-            if doc.status == Status.FAILED:  # re-uploading a failed document is the user's way to retry it
-                doc.status, doc.error = Status.QUEUED, None
-                self._repo.update(doc)
+            if self._repo.requeue_failed(doc.id):  # re-uploading a failed document retries it
                 self._jobs.enqueue(doc.id)
+                return self.get(doc.id)
             return doc
-        self._jobs.enqueue(doc.id)
+        try:
+            self._jobs.enqueue(doc.id)
+        except Exception:
+            # Roll back orphaned record/file so a failed enqueue never strands a QUEUED document.
+            self._repo.delete(doc.id)
+            self._files.delete(doc.id)
+            raise
         return doc
 
     def get(self, doc_id: str) -> Document:
+        """Fetch document metadata by ID, rejecting malformed identifiers."""
+        if not SAFE_DOC_ID.fullmatch(doc_id):
+            raise DocumentNotFound("Document not found")
         doc = self._repo.get(doc_id)
         if doc is None:
             raise DocumentNotFound("Document not found")
         return doc
 
+    def list_documents(self, limit: int = 50, offset: int = 0, status: Status | None = None) -> list[Document]:
+        """List stored documents in reverse chronological order."""
+        return self._repo.list(limit=limit, offset=offset, status=status)
+
+    def retry(self, doc_id: str, actor: str | None = None) -> Document:
+        """Re-queue a ``FAILED`` document and record an audit event."""
+        doc = self.get(doc_id)
+        # compare-and-set in the store: two API replicas retrying at once queue the job only once
+        if not self._repo.requeue_failed(doc_id):
+            raise InvalidStateError(f"Only FAILED documents can be retried (current status: {doc.status})")
+        self._jobs.enqueue(doc_id)
+        if actor:
+            self._repo.audit("retry", doc_id, actor)
+        return self.get(doc_id)
+
     def redacted_file(self, doc_id: str) -> bytes:
-        """The document itself with every hidden value removed (PDF). Not there until DONE, nor for structured
-        files (their result is the redacted copy) or when redaction failed closed (see processing_trace)."""
+        """Load the redacted PDF artifact for a completed document."""
         if self.get(doc_id).status != Status.DONE:
             raise DocumentNotFound("No redacted file for this document yet")
         try:
@@ -80,37 +136,37 @@ class DocumentService:
         except FileNotFoundError:
             raise DocumentNotFound("No redacted file for this document") from None
 
-    def rehydrated(self, doc_id: str) -> Document:
-        """A copy of the document with every token swapped back for its original. The stored result is untouched."""
+    def rehydrated(self, doc_id: str, actor: str | None = None) -> Document:
+        """Return a copy of ``doc_id`` with vault tokens restored to originals.
+
+        The stored redacted record remains unchanged. Audits only when a completed
+        document is actually rehydrated.
+        """
         doc = self.get(doc_id)
         if doc.status != Status.DONE:
-            return doc  # nothing to put back yet
+            return doc
         originals = self._vault.get(doc_id)
         if originals is None:
             raise VaultEntryGone("Original values are no longer kept for this document")
-        return replace(doc, result=_restore(doc.result, originals))
+        if actor:
+            self._repo.audit("rehydrate", doc_id, actor)
+        return replace(doc, result=pii.restore_tokens(doc.result, originals))
 
     def delete_expired(self, retention: timedelta, now: datetime | None = None) -> int:
-        """Retention: every document older than `retention` loses its original file, redacted file, vault entry
-        and record. Files and vault first: a record left behind by a crash is found and deleted on the next sweep."""
-        expired = self._repo.created_before((now or datetime.now(UTC)) - retention)
+        """Delete documents older than ``retention`` and purge expired vault keys."""
+        ref_now = now or datetime.now(UTC)
+        expired = self._repo.created_before(ref_now - retention)
         for doc_id in expired:
             self._files.delete(doc_id)
             self._files.delete(redacted_key(doc_id))
             self._vault.delete(doc_id)
             self._repo.delete(doc_id)
             self._repo.audit("retention_delete", doc_id, "system")
+        self._vault.purge_expired(ref_now)
         if expired:
             log.info("retention: deleted %d document(s)", len(expired))
         return len(expired)
 
-
-def _restore(node, originals: dict[str, str]):
-    """Walks any result shape (tables now, extracted fields later) and replaces tokens inside strings."""
-    if isinstance(node, str):
-        return TOKEN.sub(lambda m: originals.get(m[0], m[0]), node)
-    if isinstance(node, list):
-        return [_restore(n, originals) for n in node]
-    if isinstance(node, dict):
-        return {k: _restore(v, originals) for k, v in node.items()}
-    return node
+    def stats(self) -> dict:
+        """Return aggregate repository and queue counters."""
+        return self._repo.stats()
