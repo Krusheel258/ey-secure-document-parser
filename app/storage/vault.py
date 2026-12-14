@@ -2,8 +2,9 @@
 
 Envelope encryption (AES-256-GCM): each document gets its own random data key; the data key is stored only
 wrapped (encrypted) by the master key from env VAULT_MASTER_KEY. Keys and ciphertexts live in separate stores:
-deleting a document drops just its key, and any ciphertext left behind (a backup, a replica) is unreadable
-(crypto-shredding). The document id is bound in as associated data, so one document's entry can't be swapped in
+deleting a document drops just its key, and any ciphertext left behind is unreadable (crypto-shredding).
+Limit: on Postgres the keys and ciphertexts share one database, so its backups hold both; real crypto-shredding
+needs the keys in a separate store (a KMS) with its own backup policy (docs: production path). The document id is bound in as associated data, so one document's entry can't be swapped in
 for another's."""
 
 import json

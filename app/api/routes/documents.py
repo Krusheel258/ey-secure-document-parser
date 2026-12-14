@@ -1,15 +1,13 @@
 import logging
-import secrets
 
-from fastapi import APIRouter, Header, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 
+from app.api.auth import REHYDRATOR, caller
 from app.api.schemas import DocumentView, UploadResponse
 from app.services.document_service import DocumentService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(caller)])  # every route here needs a known key
 audit = logging.getLogger("audit")
-
-REHYDRATOR = "rehydrator"
 
 
 def service(request: Request) -> DocumentService:
@@ -17,25 +15,25 @@ def service(request: Request) -> DocumentService:
 
 
 @router.post("/documents", status_code=202)
-async def upload(file: UploadFile, request: Request) -> UploadResponse:
+def upload(file: UploadFile, request: Request) -> UploadResponse:
+    """Plain def, not async: hashing, encrypting and the DB insert block, so FastAPI runs it in its thread pool
+    instead of stalling every other request on the event loop."""
     svc = service(request)
-    content = await file.read(svc.max_bytes + 1)  # one byte past the limit is enough to know it's too big
+    content = file.file.read(svc.max_bytes + 1)  # one byte past the limit is enough to know it's too big
     doc = svc.upload(file.filename or "", content)
     return UploadResponse(document_id=doc.id, status=doc.status)
 
 
 @router.get("/documents/{document_id}")
-def get_document(document_id: str, request: Request, rehydrate: bool = False,
-                 x_api_key: str | None = Header(default=None)) -> DocumentView:
+def get_document(document_id: str, request: Request, rehydrate: bool = False) -> DocumentView:
     if not rehydrate:
-        # shortcut: reading the redacted result needs no key yet; require any valid key once clients get keys
         return DocumentView.of(service(request).get(document_id))
-    role = role_of(request, x_api_key)
-    if role != REHYDRATOR:
+    if request.state.role != REHYDRATOR:
         raise HTTPException(403, "This key may not see original values")
     doc = service(request).rehydrated(document_id)  # first: a 404 must not be audited as "seen"
-    audit.info("document %s rehydrated by role %s", document_id, role)  # who saw raw PII, never the values
-    request.app.state.repo.audit("rehydrate", document_id, role)
+    actor = f"{request.state.role}:{request.state.key_id}"  # which key saw raw PII, never the values
+    audit.info("document %s rehydrated by %s", document_id, actor)
+    request.app.state.repo.audit("rehydrate", document_id, actor)
     return DocumentView.of(doc)
 
 
@@ -46,10 +44,3 @@ def get_redacted_file(document_id: str, request: Request) -> Response:
     return Response(content, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{document_id}-redacted.pdf"'})
 
-
-def role_of(request: Request, api_key: str | None) -> str:
-    # compare_digest: the time taken doesn't reveal how much of a guessed key was right
-    for key, role in request.app.state.api_keys.items():
-        if api_key and secrets.compare_digest(api_key.encode(), key.encode()):
-            return role
-    raise HTTPException(401, "Missing or unknown X-API-Key")

@@ -44,11 +44,11 @@ def wait(client, doc_id):
 
 def test_everything_survives_a_restart(settings):
     bill = bescom_pdf()
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), headers={"X-API-Key": "k"}) as client:
         doc_id = client.post("/documents", files={"file": ("b.pdf", bill)}).json()["document_id"]
         assert wait(client, doc_id)["status"] == "DONE"
         assert client.post("/documents", files={"file": ("b.pdf", bill)}).json()["document_id"] == doc_id
-    with TestClient(create_app(settings)) as client:  # a new process: nothing in memory
+    with TestClient(create_app(settings), headers={"X-API-Key": "k"}) as client:  # a new process: nothing in memory
         doc = client.get(f"/documents/{doc_id}").json()
         assert doc["status"] == "DONE" and "<PERSON_1>" in str(doc["result"])
         raw = client.get(f"/documents/{doc_id}?rehydrate=true", headers={"X-API-Key": "k"}).json()

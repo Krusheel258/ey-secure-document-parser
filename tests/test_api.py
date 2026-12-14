@@ -15,7 +15,7 @@ KEYS = {"k-rehydrate": "rehydrator", "k-view": "viewer"}
 
 def make_client(tmp_path, **kwargs):
     settings = Settings(max_upload_mb=1, storage_dir=tmp_path, api_keys=KEYS)
-    return TestClient(create_app(settings, **kwargs))  # use with "with": it runs startup, which starts the worker
+    return TestClient(create_app(settings, **kwargs), headers={"X-API-Key": "k-view"})  # use with "with": it runs startup, which starts the worker
 
 
 @pytest.fixture
@@ -150,7 +150,7 @@ def test_rehydrate_needs_the_rehydrator_role_and_returns_originals(client):
     assert redacted == {"customer_name": "<PERSON_1>", "mobile": "<PHONE_NUMBER_1>", "aadhaar_no": "XXXX XXXX XXXX"}
 
     url = f"/documents/{doc_id}?rehydrate=true"
-    assert client.get(url).status_code == 401
+    assert client.get(url, headers={"X-API-Key": ""}).status_code == 401
     assert client.get(url, headers={"X-API-Key": "wrong"}).status_code == 401
     assert client.get(url, headers={"X-API-Key": "k-view"}).status_code == 403
     res = client.get(url, headers={"X-API-Key": "k-rehydrate"})
@@ -210,3 +210,14 @@ def test_a_decompression_bomb_image_is_refused_before_decoding():
     pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.IRect(0, 0, 8000, 8000), False)  # 64 MP, tiny as a PNG
     with pytest.raises(reader.TooLarge):
         reader.to_pdf(pix.tobytes("png"), ".png")
+
+
+def test_every_documents_route_needs_a_key_but_probes_dont(tmp_path):
+    with make_client(tmp_path) as client:
+        doc_id = upload(client).json()["document_id"]
+        anonymous = {"X-API-Key": ""}
+        for path in ("/documents/" + doc_id, f"/documents/{doc_id}/redacted", "/metrics"):
+            assert client.get(path, headers=anonymous).status_code == 401, path
+        assert client.post("/documents", files={"file": ("b.pdf", BILL)}, headers=anonymous).status_code == 401
+        assert client.get("/health", headers=anonymous).status_code == 200
+        assert client.get("/ready", headers=anonymous).status_code == 200

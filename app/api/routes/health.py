@@ -1,5 +1,7 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+
+from app.api.auth import caller
 
 router = APIRouter()
 
@@ -23,7 +25,7 @@ def ready(request: Request) -> JSONResponse:
     return JSONResponse({"ready": all(checks.values()), **checks}, status_code=200 if all(checks.values()) else 503)
 
 
-@router.get("/metrics")
+@router.get("/metrics", dependencies=[Depends(caller)])
 def metrics(request: Request) -> dict:
     """Counts only (no ids, no content): documents by status / type / sensitivity, LLM calls by outcome, queue depth.
     shortcut: JSON, not the Prometheus text format; add prometheus-client once something scrapes it."""

@@ -122,6 +122,9 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
     result = pii.apply_level(result, tokens, result["sensitivity_level"])        # 5b. the level's redaction rules
 
     filled = llm_assist(result, text, doc_id, gateway or LlmGateway(MockProvider()), trace)  # 6. LLM, by policy
+    if filled and result["document_type"] == "EB_BILL":  # an amount the LLM filled is checked like one we read
+        bill = electricity_bill.EbBill.model_validate(result["extracted_fields"])
+        result["validation_errors"] = electricity_bill.check(bill)[0]
     result["field_confidence"] = confidence(result.get("extracted_fields"), method, result.get("validation_errors", []))
     for name in filled:
         result["field_confidence"][name] = {"confidence": LLM_CONFIDENCE, "source": "llm"}
