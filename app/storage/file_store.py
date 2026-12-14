@@ -1,10 +1,9 @@
-"""Encrypted binary file storage for raw uploads and redacted PDFs."""
+"""Encrypted local filesystem storage for raw uploads and redacted PDFs."""
 
 import os
 from pathlib import Path
-from typing import Protocol
 
-from app.storage.vault import AESGCM, seal, unseal
+from app.storage.crypto import AESGCM, seal, unseal
 
 
 def redacted_key(doc_id: str) -> str:
@@ -12,24 +11,8 @@ def redacted_key(doc_id: str) -> str:
     return f"{doc_id}-redacted"
 
 
-class FileStore(Protocol):
-    """Binary storage contract for encrypted document artifacts."""
-
-    def put(self, key: str, content: bytes) -> None:
-        """Persist encrypted bytes under ``key``."""
-        ...
-
-    def get(self, key: str) -> bytes:
-        """Load and decrypt bytes stored under ``key``."""
-        ...
-
-    def delete(self, key: str) -> None:
-        """Remove stored bytes for ``key`` if present."""
-        ...
-
-
 class LocalFileStore:
-    """AES-256-GCM encrypted filesystem store keyed by opaque document IDs.
+    """AES-256-GCM encrypted local disk store keyed by opaque document IDs.
 
     Original filenames are never used on disk to avoid leaking PII in paths.
     Each object binds ``file:<key>`` as AEAD associated data so ciphertexts cannot

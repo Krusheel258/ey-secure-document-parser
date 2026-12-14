@@ -19,11 +19,8 @@ from app.domain.errors import (
     VaultEntryGone,
 )
 from app.processing.privacy import pii
-from app.processing.text_match import map_strings
-from app.storage.job_queue import JobQueue
-from app.storage.document_repository import DocumentRepository
-from app.storage.file_store import FileStore, redacted_key
-from app.storage.vault import Vault
+from app.storage.file_store import redacted_key
+from app.storage.protocols import DocumentRepository, FileStore, JobQueue, Vault
 
 ALLOWED_TYPES = {".pdf", ".png", ".jpg", ".jpeg", ".docx", ".csv", ".xlsx", ".json"}
 SAFE_DOC_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -177,7 +174,7 @@ class DocumentService:
             raise VaultEntryGone("Original values are no longer kept for this document")
         if actor:
             self._repo.audit("rehydrate", doc_id, actor)
-        return replace(doc, result=_restore(doc.result, originals))
+        return replace(doc, result=pii.restore_tokens(doc.result, originals))
 
     def delete_document(self, doc_id: str, actor: str | None = None) -> None:
         """Delete files, vault key material, and metadata for ``doc_id``."""
@@ -206,7 +203,3 @@ class DocumentService:
     def stats(self) -> dict:
         """Return aggregate repository and queue counters."""
         return self._repo.stats()
-
-
-def _restore(node, originals: dict[str, str]):
-    return map_strings(node, lambda s: pii.TOKEN_RE.sub(lambda m: originals.get(m[0], m[0]), s))

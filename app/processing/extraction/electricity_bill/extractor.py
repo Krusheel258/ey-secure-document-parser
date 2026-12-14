@@ -7,17 +7,49 @@ from decimal import Decimal
 from functools import cache
 
 from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer, RecognizerRegistry
-from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.core.rules import Rules, load
+from app.processing.extraction.electricity_bill.schema import (
+    FIELD_TYPES,
+    BillRules,
+    Board,
+    EbBill,
+    OtherCharge,
+    rules,
+    templates,
+)
 from app.processing.privacy import pii
 from app.processing.text_match import any_of, find_word
 
-TOTAL_TOLERANCE = Decimal("1.00")  # boards round the payable amount to the rupee
-DATE_FORMATS = ["%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%d-%b-%Y", "%d/%b/%Y", "%d %b %Y"]  # India writes day first
+__all__ = [
+    "BOUNDARY_TYPES",
+    "DATE_FORMATS",
+    "FIELD_TYPES",
+    "LINE_ABOVE",
+    "LOOK_UP_LINES",
+    "MAX_CHARGE_LABEL",
+    "PERIOD_JOIN",
+    "RATE_TAIL",
+    "SAME_LINE",
+    "TOTAL_TOLERANCE",
+    "VALUE_RECOGNIZERS",
+    "BillRules",
+    "Board",
+    "EbBill",
+    "OtherCharge",
+    "assign_fields",
+    "check",
+    "extract",
+    "extract_fields",
+    "find_values",
+    "match_template",
+    "other_charges",
+    "rules",
+    "templates",
+]
 
-# Step 1: what a value looks like, whatever its label. Base score = how sure the shape alone is;
-# Presidio raises it when a context word (the "decoration": Rs., ₹, kWh…) sits near the value.
+TOTAL_TOLERANCE = Decimal("1.00")
+DATE_FORMATS = ["%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%d-%b-%Y", "%d/%b/%Y", "%d %b %Y"]
+
 VALUE_RECOGNIZERS = [
     PatternRecognizer("AMOUNT", context=["rs", "₹", "inr", "charges", "amount", "payable", "tax", "duty"], patterns=[
         Pattern("decimal", r"(?<![\d.])-?\d{1,3}(?:,\d{2,3})*\.\d{2}(?![\d.])|(?<![\d.,])-?\d+\.\d{2}(?![\d.])", 0.5)]),
@@ -29,119 +61,25 @@ VALUE_RECOGNIZERS = [
         Pattern("grouped digits", r"\b\d{2,4}(?:-\d{2,4}){2,4}\b", 0.4), Pattern("long digits", r"\b\d{9,13}\b", 0.4)]),
     PatternRecognizer("TARIFF_CODE", context=["tariff", "category"], patterns=[
         Pattern("LT/HT code", r"\b(?:LT|HT|LA|LTIP)[- ]?[0-9IVX][\w()-]*(?: [\w()-]+)*", 0.4)]),
-    PatternRecognizer("ADDRESS_LINE", patterns=[  # text up to a 6-digit pincode, after a ':' or a column gap
-        # no ":" and no column gap (2+ spaces) inside, so it never swallows the label in front of it
+    PatternRecognizer("ADDRESS_LINE", patterns=[
         Pattern("ends in pincode",
                 r"(?:(?<=:)|(?<=\s\s))(?:(?! {2})[^:\n])*?[A-Za-z](?:(?! {2})[^:\n])*?\b[1-9]\d{5}\b", 0.5)]),
-    # spaCy misses names in padded table cells ("Consumer Name      Anil Kumar"); a name-shaped value still counts,
-    # just with a lower score than an NER hit, so the label context has to back it up
-    # Its own entity name: registered on the shared engine, a "PERSON" rule would also change CSV cell scans.
+    # Separate entity name so bill heuristics never mutate shared PERSON NER scans.
     PatternRecognizer("NAME_SHAPE", patterns=[
-        # one space: 2+ is a column gap
         Pattern("2-4 capitalised words", r"\b[A-Z][a-z]+(?: [A-Z][a-z]+){1,3}\b", 0.3)]),
 ]
 
-# Step 2: which kind of value each field takes. PERSON comes from spaCy NER (the same engine as every other stage).
-FIELD_TYPES = {
-    "consumer_number": "SERVICE_NUMBER", "consumer_name": "PERSON", "service_address": "ADDRESS_LINE",
-    "tariff_category": "TARIFF_CODE", "bill_date": "DATE_VALUE", "due_date": "DATE_VALUE",
-    "billing_period": "DATE_VALUE", "previous_reading": "COUNT", "current_reading": "COUNT", "units_consumed": "COUNT",
-    "fixed_charges": "AMOUNT", "energy_charges": "AMOUNT", "taxes": "AMOUNT", "total_amount": "AMOUNT",
-}
-LOOK_UP_LINES = 3  # how far up a column label may sit above its value
-SAME_LINE, LINE_ABOVE = 1.0, 0.5  # label right before the value beats a label above it in the same column
-BOUNDARY_TYPES = {"AMOUNT", "DATE_VALUE", "COUNT", "SERVICE_NUMBER"}  # a same-line label is searched after these
-PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–|—)?\s*$", re.IGNORECASE)  # "15-10-2026 to 14-11-2026"; OCR may drop the dash
+LOOK_UP_LINES = 3
+SAME_LINE, LINE_ABOVE = 1.0, 0.5
+BOUNDARY_TYPES = {"AMOUNT", "DATE_VALUE", "COUNT", "SERVICE_NUMBER"}
+PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–|—)?\s*$", re.IGNORECASE)
 RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.IGNORECASE)
 MAX_CHARGE_LABEL = 40
-
-
-def _known_fields(labels: dict[str, list[str]]) -> dict[str, list[str]]:
-    if unknown := set(labels) - set(FIELD_TYPES):
-        raise ValueError(f"unknown bill fields {sorted(unknown)}, expected some of {sorted(FIELD_TYPES)}")
-    return labels
-
-
-class Board(Rules):
-    """Board identification keywords and field label aliases."""
-
-    board: str
-    state: str
-    match_any: list[str] = Field(min_length=1)
-    labels: dict[str, list[str]]
-
-    _check = field_validator("labels")(_known_fields)
-
-
-class BillRules(Rules):
-    """Configuration schema for ``electricity_bill/rules.yaml``."""
-
-    charge_words: list[str]
-    subtotal_words: list[str]
-    credit_words: list[str]
-    pii_fields: dict[str, str]
-    common_labels: dict[str, list[str]]
-    boards: list[Board]
-
-    _check = field_validator("common_labels")(_known_fields)
-
-    @model_validator(mode="after")
-    def _unique_boards(self):
-        names = [b.board for b in self.boards]
-        if len(set(names)) != len(names):
-            raise ValueError(f"duplicate board names in rules.yaml: {sorted(names)}")
-        return self
-
-
-def rules() -> BillRules:
-    """Load electricity bill extraction rules."""
-    return load("extraction/electricity_bill/rules.yaml", BillRules)
 
 
 @cache
 def _words(*words: str) -> re.Pattern:
     return re.compile(any_of(words, regex=True), re.IGNORECASE)
-
-
-class OtherCharge(BaseModel):
-    """Unclassified charge line preserved so total validation remains balanced."""
-
-    label: str
-    amount: Decimal
-
-
-class EbBill(BaseModel):
-    """Validated structured output extracted from an Indian electricity bill."""
-
-    board_name: str
-    state: str
-    consumer_number: str | None = None
-    consumer_name: str | None = None
-    service_address: str | None = None
-    billing_period_start: date | None = None
-    billing_period_end: date | None = None
-    bill_date: date | None = None
-    due_date: date | None = None
-    units_consumed: Decimal | None = None
-    previous_reading: Decimal | None = None
-    current_reading: Decimal | None = None
-    tariff_category: str | None = None
-    fixed_charges: Decimal | None = None
-    energy_charges: Decimal | None = None
-    taxes: Decimal | None = None
-    total_amount: Decimal | None = None
-    other_charges: list[OtherCharge] = []
-
-
-@cache
-def templates() -> list[Board]:
-    """Build per-board rule views combining board-specific and shared field labels."""
-    cfg = rules()
-    common = cfg.common_labels
-    return [board.model_copy(update={"labels": {
-        field: list(dict.fromkeys([*board.labels.get(field, []), *common.get(field, [])]))
-        for field in board.labels.keys() | common.keys()}})
-        for board in cfg.boards]
 
 
 _BILL_ENGINE_LOCK = threading.Lock()

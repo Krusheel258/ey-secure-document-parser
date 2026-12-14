@@ -1,14 +1,13 @@
 """Background worker pool executing document processing jobs."""
 
 import logging
+import random
 import threading
 from collections.abc import Callable
 
 from app.domain.document import Document, Status
-from app.storage.document_repository import DocumentRepository
-from app.storage.file_store import FileStore, redacted_key
-from app.storage.job_queue import JobQueue
-from app.storage.vault import Vault
+from app.storage.file_store import redacted_key
+from app.storage.protocols import DocumentRepository, FileStore, JobQueue, Vault
 
 log = logging.getLogger(__name__)
 
@@ -19,8 +18,9 @@ Pipeline = Callable[[Document, bytes], tuple[dict, dict[str, str], bytes | None]
 class ProcessingWorker:
     """Thread pool claiming document IDs from ``JobQueue`` and persisting results."""
 
-    MAX_ATTEMPTS = 3  # Fail permanently after repeated worker crashes to prevent poison loops.
+    MAX_ATTEMPTS = 3  # Fail permanently after repeated crashes to avoid poison loops.
     BACKOFF_S = 2.0
+    MAX_BACKOFF_S = 30.0
 
     def __init__(self, repo: DocumentRepository, files: FileStore, jobs: JobQueue, vault: Vault,
                  pipeline: Pipeline, concurrency: int = 1) -> None:
@@ -54,40 +54,52 @@ class ProcessingWorker:
         for t in self._threads:
             t.join(timeout=5)
 
+    def backoff_delay(self, attempt: int) -> float:
+        """Compute bounded jittered exponential backoff delay for retry ``attempt``."""
+        if self.BACKOFF_S <= 0:
+            return 0.0
+        base = min(self.MAX_BACKOFF_S, self.BACKOFF_S * (2 ** max(0, attempt - 1)))
+        return round(base * random.uniform(0.8, 1.2), 3)
+
     def _run(self) -> None:
         while not self._stopping.is_set():
+            job = None
             try:
                 job = self._jobs.dequeue()
                 if job is None:
-                    return  # queue closed: shutting down
+                    return
                 if job.attempt > self.MAX_ATTEMPTS:
                     self._finish(job.doc_id, error="TooManyAttempts")
                 else:
                     self._process(job.doc_id)
-                self._jobs.done(job.doc_id)  # after the outcome is saved: a crash before this re-runs the document
-            except Exception as e:  # noqa: BLE001 infrastructure, not the document: see below
-                # the database or file store failed, not the document: keep the thread alive, don't ack
-                # (the Postgres queue hands the job out again after its visibility timeout)
+                self._jobs.done(job.doc_id)
+            except Exception as e:  # noqa: BLE001 Infrastructure failure: release lease with backoff.
                 log.error("worker loop error, retrying: %s", type(e).__name__)
-                self._stopping.wait(self.BACKOFF_S)
+                delay = self.backoff_delay(job.attempt if job else 1)
+                if job is not None:
+                    try:
+                        self._jobs.nack(job.doc_id, delay_s=delay)
+                    except Exception:  # noqa: BLE001 Queue may also be recovering; lease timeout handles fallback.
+                        pass
+                self._stopping.wait(delay)
 
     def _process(self, doc_id: str) -> None:
         doc = self._repo.get(doc_id)
         if doc is None or doc.status == Status.DONE:
-            return  # deleted or already completed before ack (idempotent re-delivery)
+            return
         doc.status = Status.PROCESSING
         self._repo.update(doc)
         try:
             doc.result, originals, redacted = self._pipeline(doc, self._files.get(doc_id))
-        except Exception as e:  # noqa: BLE001 the document itself is bad (corrupt, too big, unreadable): a final outcome
-            # only the error type: messages and tracebacks can carry document text (PII)
+        except Exception as e:  # noqa: BLE001 Document-level error is terminal for this upload.
+            # Store only exception class names so document PII never reaches error fields or logs.
             log.error("document %s failed: %s", doc_id, type(e).__name__)
             doc.status, doc.error = Status.FAILED, type(e).__name__
             self._repo.update(doc)
             return
         if self._repo.get(doc_id) is None:
-            return  # deleted during processing: do not re-create orphaned vault/file artifacts
-        self._vault.put(doc_id, originals)  # before DONE: a DONE document can always be rehydrated
+            return
+        self._vault.put(doc_id, originals)
         if redacted is not None:
             self._files.put(redacted_key(doc_id), redacted)
         llm_calls = [s for s in doc.result.get("processing_trace", []) if s.get("stage") == "llm"]

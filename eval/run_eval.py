@@ -14,7 +14,6 @@ from app.processing import pipeline
 from app.processing.classification.classifier import classify_text
 from app.processing.privacy import document_redaction, pii
 from app.processing.reading import reader
-from app.services.document_service import _restore
 from synthetic.eb_bills import (
     BESCOM_BILL,
     MSEDCL_BILL,
@@ -38,7 +37,7 @@ def _eval_eb_bill(name: str, board: str, content: bytes, file_type: str, bill: d
     t0 = time.perf_counter()
     res, originals, _ = pipeline.run_pipeline(Document("eval", file_type, "", 0), content)
     elapsed = time.perf_counter() - t0
-    restored = _restore(res, originals)["extracted_fields"] or {}
+    restored = pii.restore_tokens(res, originals)["extracted_fields"] or {}
     expected = {
         "board_name": board,
         "consumer_number": bill[number_key],
@@ -83,7 +82,7 @@ def _eval_sale_deed(name: str, content: bytes, file_type: str, deed: dict) -> di
     t0 = time.perf_counter()
     res, originals, redacted = pipeline.run_pipeline(Document("eval", file_type, "", 0), content)
     elapsed = time.perf_counter() - t0
-    restored = _restore(res, originals)["extracted_fields"] or {}
+    restored = pii.restore_tokens(res, originals)["extracted_fields"] or {}
     checks = [
         restored.get("document_number") == deed["doc_no"],
         bool(restored.get("registration_date")),

@@ -58,15 +58,19 @@ EXTRACTORS: dict[DocumentType, Callable[[str, pii.Tokens], tuple[dict, list[dict
 }
 
 
-def run_pipeline(doc: Document, content: bytes, gateway: LlmGateway | None = None,
-                 ) -> tuple[dict, dict[str, str], bytes | None]:
+def run_pipeline(
+    doc: Document,
+    content: bytes,
+    gateway: LlmGateway | None = None,
+    max_inline_rows: int = tables.MAX_INLINE_ROWS,
+) -> tuple[dict, dict[str, str], bytes | None]:
     """Process raw document bytes through reading, extraction, redaction, and optional LLM assist.
 
     Returns:
         Tuple of ``(serialized_result, token_originals, redacted_pdf_or_none)``.
     """
     if doc.file_type in tables.STRUCTURED_TYPES:
-        return *tables.process(doc.file_type, content), None
+        return *tables.process(doc.file_type, content, max_inline_rows=max_inline_rows), None
     if doc.file_type in (".pdf", ".docx") or doc.file_type in reader.IMAGE_TYPES:
         pdf = reader.to_pdf(content, doc.file_type)
         pages, method = reader.read(pdf)                                         # 1. read text

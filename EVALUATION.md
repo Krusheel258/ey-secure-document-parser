@@ -61,7 +61,7 @@ Measured directly against the synthetic dataset and evaluation harnesses (`eval/
 ## 4. Privacy & End-to-End Redaction Proofs
 - **No-PII-to-LLM Spy Test (`tests/test_no_pii_reaches_the_llm.py`):** Uploads synthetic BESCOM bill, TN/KA sale deeds, Gazette notification, and Title verification notice end-to-end through FastAPI + worker + `LlmGateway` spy. Asserts **0 raw PII strings** appear in any outgoing system/user prompt (including retries) or in any stored JSON result.
 - **PDF Redaction Verification (`tests/test_document_redaction.py`):** Confirms deleted text objects on digital PDFs, scrubbed embedded images/QR blocks, removed metadata/links/annotations, and zero recoverable PII when re-OCR'ing flattened scan PDFs.
-- **AST Import Boundary Test (`tests/test_production_hardening.py`):** Verifies no file outside `app/processing/llm/` imports LLM SDKs or HTTP client modules, and `app/domain/` imports stdlib only.
+- **AST Import Boundary Test (`tests/test_architecture.py`):** Verifies no file outside `app/processing/llm/` imports LLM SDKs or HTTP client modules, and `app/domain/` imports stdlib only.
 
 ---
 
