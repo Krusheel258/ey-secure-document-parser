@@ -15,7 +15,7 @@ Short answers to the six walkthrough topics in the brief, each pointing to the c
 | LLM | **Nothing leaves.** RESTRICTED gets no external call, so deeds are extracted by local rules | `llm/policy.py` |
 | Redacted file | A PDF with the text removed (not covered), scrubbed, and re-read before it is kept | `privacy/document_redaction.py` |
 | Store | `documents.result` holds tokens only; the original file stays encrypted; the vault stays encrypted | `storage/postgres/` |
-| Read API | Tokens by default. `?rehydrate=true` needs the rehydrator role and writes an audit event; Aadhaar stays masked | `api/routes/documents.py` |
+| Read API | Tokens by default; full text only with `?include=text`. `?rehydrate=true` needs the rehydrator role and writes an audit event; Aadhaar stays masked | `api/routes/documents.py` |
 | Retention | After `RETENTION_DAYS`: the file, vault key and record are deleted; deleting the key leaves the ciphertext unreadable | `DocumentService.delete_expired` |
 
 ## 2. The PII detector misses an unusual ID format
