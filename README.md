@@ -8,6 +8,20 @@ Privacy-aware document ingestion, classification, extraction, PII redaction/pseu
 
 **Documentation:** [design](DESIGN.md) · [evaluation](EVALUATION.md) · [submission](SUBMISSION.md) · [all docs](docs/README.md) (architecture diagrams, decisions, assumptions, research, walkthrough, build log).
 
+### Where each deliverable is
+
+| Brief (§7, §9, §11) | Where |
+|---|---|
+| Setup, sample requests/responses, assumptions + limitations | This file: [§1](#1-quick-start-one-command), [§2](#2-sample-api-requests--responses), [§5](#5-assumptions--known-limitations) |
+| DESIGN.md: architecture, PII data flow, threat model, trade-offs, scaling to ~1M docs/month | [DESIGN.md](DESIGN.md) (more diagrams in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)) |
+| Synthetic dataset: 3+ EB bills from 2+ states with 1+ scanned, 2 deeds, 1 structured file, 1 public document | [`synthetic/samples/`](synthetic/samples/): BESCOM (KA), TANGEDCO (TN), MSEDCL (MH) bills + `bescom_scanned.pdf`, `tangedco_noisy_scan.pdf`; `ka_sale_deed.pdf/.docx`; `customers.csv`, `tariff.json`; `gazette_notification.pdf`. Plus 12 realistic layouts in [`samples/`](samples/) (TN/TS deeds, 5 boards, notices) |
+| Unit tests for PII detectors, incl. Aadhaar checksum and false positives | [`tests/test_pii.py`](tests/test_pii.py) (e.g. `test_aadhaar_needs_the_checksum_or_its_label`, `test_words_dates_and_serial_numbers_are_not_pii`) |
+| Integration test: no sensitive value reaches the LLM (spy provider) | [`tests/test_no_pii_reaches_the_llm.py`](tests/test_no_pii_reaches_the_llm.py) |
+| Extraction tests on the dataset | [`tests/test_electricity_bill.py`](tests/test_electricity_bill.py), [`tests/test_sale_deed.py`](tests/test_sale_deed.py) |
+| Evaluation: field accuracy, PII precision/recall | [EVALUATION.md](EVALUATION.md) |
+| Hours, done / not done, AI use | [SUBMISSION.md](SUBMISSION.md) |
+| Bonus: image redaction with before/after, simple UI | [EVALUATION.md §4](EVALUATION.md#4-privacy--end-to-end-redaction-proofs), [Try it in the browser](#try-it-in-the-browser) |
+
 ---
 
 ## 1. Quick Start (One Command)
@@ -160,6 +174,7 @@ curl -s http://localhost:8000/documents/2c8d3f6a-1b42-4c8d-9b3e-52f8c7a90123 \
   "created_at": "2026-12-14T09:30:00Z"
 }
 ```
+Trimmed for length: the real response has a `field_confidence` entry for every field and a few more trace steps.
 
 ### Rehydrate Originals (Authorized Role Only, Audited)
 ```bash

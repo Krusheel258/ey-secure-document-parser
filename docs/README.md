@@ -26,7 +26,7 @@
 
 ## Try it
 
-- **UI:** `http://localhost:8000/`: enter an API key from `API_KEYS`, drop a file, watch it process, rehydrate (rehydrator
+- **UI:** `http://localhost:8000/`: enter an API key (`demo-viewer` or `demo-rehydrator` from `.env.example`), drop a file, watch it process, rehydrate (rehydrator
   key only, audited), download the redacted PDF.
 - **Swagger:** `http://localhost:8000/docs`: press **Authorize**, paste the `X-API-Key`, call any route.
 - **Evaluate:** `uv run python -m eval.run_eval` (generator set) · `uv run python -m eval.local_real_eval samples` (realistic set).
