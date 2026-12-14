@@ -24,6 +24,10 @@ dev = [
     "httpx2>=2.18.1",
     "pytest>=9.2.0",
 ]
+eval = [
+    "en-core-web-trf",
+    "gliner>=0.2.30",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
@@ -31,3 +35,4 @@ filterwarnings = ["ignore:.*swig.*:DeprecationWarning"]  # PyMuPDF's C bindings,
 
 [tool.uv.sources]
 en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+en-core-web-trf = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_trf-3.8.0/en_core_web_trf-3.8.0-py3-none-any.whl" }
