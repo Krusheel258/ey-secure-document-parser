@@ -4,8 +4,10 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 
 from app.api.errors import register_error_handling
 from app.api.routes import documents, health
@@ -20,6 +22,8 @@ from app.core.config import Settings
 from app.processing.privacy import pii
 from app.processing.worker import Pipeline, ProcessingWorker
 from app.services.document_service import DocumentService
+
+UI_PAGE = Path(__file__).parent / "api/static/index.html"  # one static page calling the same API
 
 
 @asynccontextmanager
@@ -90,4 +94,5 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline | None = Non
     register_error_handling(app, max_bytes)
     app.include_router(health.router)
     app.include_router(documents.router)
+    app.add_api_route("/", lambda: FileResponse(UI_PAGE), include_in_schema=False)
     return app

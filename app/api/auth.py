@@ -3,12 +3,14 @@
 import hashlib
 import secrets
 
-from fastapi import Header, HTTPException, Request
+from fastapi import HTTPException, Request, Security
+from fastapi.security import APIKeyHeader
 
 REHYDRATOR = "rehydrator"  # may see original values; any other role sees redacted results only
+API_KEY = APIKeyHeader(name="X-API-Key", auto_error=False)  # also gives Swagger its Authorize button
 
 
-def caller(request: Request, x_api_key: str | None = Header(default=None)) -> None:
+def caller(request: Request, x_api_key: str | None = Security(API_KEY)) -> None:
     """Validate ``X-API-Key`` in constant time and bind role/key ID to ``request.state``."""
     for key, role in request.app.state.api_keys.items():
         # compare_digest: the time taken doesn't reveal how much of a guessed key was right

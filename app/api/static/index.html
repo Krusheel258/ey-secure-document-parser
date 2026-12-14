@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure Document Parser</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2430; --muted:#667085; --line:#e4e7ec; --accent:#2f5bea; --ok:#12805c; --bad:#c0362c; --warn:#b26b00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:14px 24px; display:flex; gap:16px; align-items:center; }
+  header h1 { font-size:16px; margin:0; flex:1; }
+  header a { color:var(--accent); text-decoration:none; }
+  main { display:grid; grid-template-columns: 380px 1fr; gap:16px; padding:16px 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+  input[type=password], input[type=text] { width:100%; padding:8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:8px 14px; font:inherit; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  .drop { border:2px dashed var(--line); border-radius:10px; padding:22px; text-align:center; color:var(--muted); cursor:pointer; margin-top:12px; }
+  .drop.over { border-color:var(--accent); color:var(--accent); }
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); font-size:13px; }
+  tr.doc { cursor:pointer; } tr.doc:hover, tr.sel { background:#eef2ff; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:11px; font-weight:600; }
+  .DONE { background:#e3f5ec; color:var(--ok); } .FAILED { background:#fdeceb; color:var(--bad); }
+  .QUEUED, .PROCESSING { background:#fff4e0; color:var(--warn); }
+  .lvl-PUBLIC { background:#e3f5ec; color:var(--ok); } .lvl-INTERNAL { background:#eef2ff; color:var(--accent); }
+  .lvl-CONFIDENTIAL { background:#fff4e0; color:var(--warn); } .lvl-RESTRICTED { background:#fdeceb; color:var(--bad); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .muted { color:var(--muted); font-size:12px; }
+  pre { background:#0f1420; color:#d6e2ff; padding:12px; border-radius:8px; overflow:auto; max-height:60vh; font-size:12px; }
+  dl { display:grid; grid-template-columns: 180px 1fr; gap:4px 12px; margin:10px 0; }
+  dt { color:var(--muted); } dd { margin:0; word-break:break-word; }
+  #msg { margin-top:10px; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔒 Secure Document Parser</h1>
+  <a href="/docs" target="_blank">API docs (Swagger)</a>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>1. API key</h2>
+      <label for="key">X-API-Key (kept in this tab only)</label>
+      <input id="key" type="password" placeholder="e.g. k-reader or k-rehydrate">
+      <h2 style="margin-top:18px">2. Upload</h2>
+      <div class="drop" id="drop">Drop a file here or click to choose<br>
+        <span class="muted">PDF, PNG, JPG, DOCX, CSV, XLSX, JSON</span></div>
+      <input id="file" type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.docx,.csv,.xlsx,.json">
+      <div id="msg" class="muted"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="row"><h2 style="flex:1;margin:0">Documents</h2><button class="ghost" onclick="loadList()">Refresh</button></div>
+      <table><thead><tr><th>File</th><th>Status</th><th>Uploaded</th></tr></thead><tbody id="list"></tbody></table>
+    </div>
+  </section>
+  <section class="card" id="detail">
+    <h2>Result</h2>
+    <p class="muted">Upload a document or pick one from the list.</p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+$("key").value = sessionStorage.getItem("key") || "";
+$("key").onchange = () => { sessionStorage.setItem("key", $("key").value); loadList(); };
+let selected = null, timer = null;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { "X-API-Key": $("key").value, ...(opts.headers || {}) } });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+  return res;
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+async function upload(file) {
+  const form = new FormData(); form.append("file", file);
+  $("msg").textContent = "Uploading " + file.name + "…";
+  try {
+    const doc = await (await api("/documents", { method: "POST", body: form })).json();
+    $("msg").textContent = "Queued: " + doc.document_id;
+    selected = doc.document_id; loadList(); show(selected);
+  } catch (e) { $("msg").textContent = "Upload failed: " + e.message; }
+}
+$("drop").onclick = () => $("file").click();
+$("file").onchange = () => $("file").files[0] && upload($("file").files[0]);
+$("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over"); e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]); };
+
+async function loadList() {
+  try {
+    const docs = await (await api("/documents?limit=50")).json();
+    $("list").innerHTML = docs.map((d) => `<tr class="doc ${d.document_id === selected ? "sel" : ""}" onclick="show('${d.document_id}')">
+      <td>${esc(d.document_id.slice(0, 8))}<span class="muted">${esc(d.file_type)}</span></td>
+      <td><span class="pill ${d.status}">${d.status}</span></td>
+      <td class="muted">${new Date(d.created_at).toLocaleTimeString()}</td></tr>`).join("") ||
+      `<tr><td colspan="3" class="muted">No documents yet.</td></tr>`;
+  } catch (e) { $("list").innerHTML = `<tr><td colspan="3" class="muted">${esc(e.message)}</td></tr>`; }
+}
+
+async function show(id, rehydrate = false) {
+  selected = id; clearTimeout(timer); loadList();
+  try {
+    const d = await (await api(`/documents/${id}${rehydrate ? "?rehydrate=true" : ""}`)).json();
+    const r = d.result || {};
+    const busy = d.status === "QUEUED" || d.status === "PROCESSING";
+    $("detail").innerHTML = `<div class="row"><h2 style="flex:1;margin:0">Result</h2>
+        <button class="ghost" onclick="show('${id}', ${!rehydrate})" ${d.status !== "DONE" ? "disabled" : ""}>
+          ${rehydrate ? "Show redacted" : "Rehydrate (originals)"}</button>
+        <button class="ghost" onclick="download('${id}')" ${d.status !== "DONE" ? "disabled" : ""}>Redacted file</button></div>
+      <dl><dt>Document</dt><dd>${esc(id)}</dd>
+        <dt>Status</dt><dd><span class="pill ${d.status}">${d.status}</span> ${esc(d.error || "")}</dd>
+        <dt>Type</dt><dd>${esc(r.document_type || "—")}</dd>
+        <dt>Sensitivity</dt><dd>${r.sensitivity_level ? `<span class="pill lvl-${r.sensitivity_level}">${r.sensitivity_level}</span>` : "—"}</dd>
+        <dt>Redactions</dt><dd>${esc(Object.entries(r.redaction_counts || {}).map(([k, v]) => k + " ×" + v).join(", ") || "—")}</dd>
+        <dt>Validation</dt><dd>${esc((r.validation_errors || []).join("; ") || "none")}</dd>
+        <dt>View</dt><dd>${rehydrate ? "<b>original values</b> (audited)" : "redacted (tokens)"}</dd></dl>
+      <h2>Extracted fields</h2><pre>${esc(JSON.stringify(r.extracted_fields ?? r.tables ?? null, null, 2))}</pre>
+      <details><summary class="muted">Full result JSON</summary><pre>${esc(JSON.stringify(d, null, 2))}</pre></details>`;
+    if (busy) timer = setTimeout(() => show(id, rehydrate), 1500);
+  } catch (e) { $("detail").innerHTML = `<h2>Result</h2><p class="muted">${esc(e.message)}</p>`; }
+}
+
+async function download(id) {
+  try {
+    const blob = await (await api(`/documents/${id}/redacted`)).blob();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = id + "-redacted.pdf"; a.click();
+  } catch (e) { alert(e.message); }
+}
+loadList();
+</script>
+</body>
+</html>

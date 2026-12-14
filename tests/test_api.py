@@ -225,3 +225,10 @@ def test_every_documents_route_needs_a_key_but_probes_dont(tmp_path):
         assert client.post("/documents", files={"file": ("b.pdf", BILL)}, headers=anonymous).status_code == 401
         assert client.get("/health", headers=anonymous).status_code == 200
         assert client.get("/ready", headers=anonymous).status_code == 200
+
+
+def test_ui_page_and_swagger_with_api_key_auth(client):
+    assert "Secure Document Parser" in client.get("/").text
+    spec = client.get("/openapi.json").json()
+    assert "X-API-Key" in str(spec["components"]["securitySchemes"])
+    assert "delete" not in spec["paths"]["/documents/{document_id}"]
