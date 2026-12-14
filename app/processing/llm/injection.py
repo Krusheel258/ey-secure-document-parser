@@ -1,7 +1,5 @@
-"""Prompt-injection guard for document text (brief §4.5). Two parts:
-- flags: phrases that try to give the model orders. Flagged, not blocked: the call still runs, boxed in by the
-  system prompt + the reply schema, and the trace shows the warning (a reviewer can see it was noticed).
-- defuse: a document can't close its own <document> data block and write outside it."""
+"""Prompt-injection detection flags and XML delimiter sanitization."""
+
 import re
 
 FLAGS = {
@@ -15,8 +13,10 @@ FLAGS = {
 
 
 def flags(text: str) -> list[str]:
+    """Return rule names for prompt-injection patterns detected in ``text``."""
     return [name for name, pattern in FLAGS.items() if re.search(pattern, text, re.IGNORECASE)]
 
 
 def defuse(text: str) -> str:
+    """Neutralize embedded ``<document>`` closing/opening tags inside untrusted text."""
     return re.sub(FLAGS["tag_breakout"], "[document-tag removed]", text, flags=re.IGNORECASE)

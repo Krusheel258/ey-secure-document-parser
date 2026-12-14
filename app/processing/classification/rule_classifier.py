@@ -1,9 +1,5 @@
-"""Phase 1 stage: deterministic, local, explainable. Each type's profile becomes a list of signals; the type's
-score is their sum. Decision:
-    1. eligible = reached its own min_score AND min_evidence (a title alone never makes a type)
-    2. none eligible → unclassified (needs_fallback)
-    3. top two eligible closer than ambiguity_margin → unclassified (needs_fallback): never guess between two
-    4. else the top type."""
+"""Deterministic, explainable rule-based classification stage."""
+
 from dataclasses import dataclass
 
 from app.domain.document import DocumentType
@@ -22,11 +18,14 @@ EVIDENCE_SIGNALS = ("strong_anchors", "supporting_terms")
 
 @dataclass(frozen=True)
 class TypeRules:
+    """Compiled signal set and thresholds for scoring one ``DocumentType``."""
+
     profile: TypeProfile
     signals: tuple[Signal, ...]
 
     @staticmethod
     def of(profile: TypeProfile) -> TypeRules:
+        """Build weighted signals for ``profile`` from rule configuration."""
         s = profile.signals
         anchors = tuple(s.strong_anchors.terms)
         if profile.include_board_names:
@@ -41,6 +40,7 @@ class TypeRules:
             layout.max_avg_words_per_page, layout.density_penalty)))
 
     def score(self, ctx: DocumentContext) -> TypeScore:
+        """Score ``ctx`` across all signals and evaluate score/evidence eligibility."""
         scores = tuple(signal.score(ctx) for signal in self.signals)
         evidence = len({hit for s in scores if s.signal in EVIDENCE_SIGNALS for hit in s.hits})
         total = sum(s.points for s in scores)
@@ -49,18 +49,23 @@ class TypeRules:
 
 
 class RuleClassifier:
+    """Local classifier selecting the top eligible type outside the ambiguity margin."""
+
     name = "rules"
     runs_locally = True
 
     def __init__(self, types: list[TypeRules], ambiguity_margin: float) -> None:
+        """Initialize with compiled per-type rules and minimum winning margin."""
         self._types, self._margin = types, ambiguity_margin
 
     @staticmethod
     def from_rule_files() -> RuleClassifier:
+        """Construct a ``RuleClassifier`` from YAML profiles and settings."""
         return RuleClassifier([TypeRules.of(p) for p in profiles()], settings().ambiguity_margin)
 
     def classify(self, ctx: DocumentContext) -> ClassificationResult:
-        if not ctx.text.strip():  # nothing any later stage could read either
+        """Score all configured types and return the winning label or fallback signal."""
+        if not ctx.text.strip():
             return self._result(DocumentType.UNKNOWN, "no text found, even with OCR", False, ())
         scores = tuple(sorted((t.score(ctx) for t in self._types), key=lambda s: -s.total))
         ranked = [s for s in scores if s.eligible]

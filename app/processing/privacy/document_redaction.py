@@ -1,14 +1,8 @@
-"""The document itself, redacted: a PDF a person can open and share, with every hidden value gone.
+"""Fail-closed PDF redaction and post-redaction verification.
 
-Uses what the PII stage already decided (`Tokens.hidden`: value as found → what replaced it) and where the
-text stage found each word, so nothing is detected twice and the file matches the JSON result.
-- Digital page: PyMuPDF redaction. It DELETES the text (and image pixels) under each box and writes the token
-  there. A black rectangle drawn on top would leave the text selectable underneath: the classic redaction leak.
-- Scanned page or photo: the straightened page (the one OCR read, so word boxes line up exactly) is rendered to
-  pixels, the boxes are painted black, and only that flat image goes in the output: no hidden layer at all.
-Fail closed, twice: no file if a hidden value can't be found on the page, and no file if, after saving, the value
-can still be read from the output (text layer, or OCR again for scans). A file that looks redacted but isn't is
-worse than none. `scrub()` strips what else can carry text: metadata, links, annotations, forms, attachments, JS.
+Removes hidden text spans and embedded images on digital pages via PyMuPDF
+redactions, flattens scanned pages to rasterized images with blacked-out regions,
+scrubs metadata/annotations, and verifies no hidden value remains readable.
 """
 
 import re
@@ -19,13 +13,13 @@ from app.processing.reading.layout import A4_WIDTH_PT, SAME_LINE_PT, lines
 from app.processing.reading.ocr import MAX_OCR_PX, ocr_words, upright_page
 from app.processing.reading.reader import PageWords
 
-REDACT_DPI = 150  # output scans: readable, ~5x smaller than the 300 dpi OCR render
-PAD_PT = 2.0  # boxes grow slightly: OCR word boxes hug ink, and anti-aliased edges must not survive
-MIN_FALLBACK_CHARS = 3  # shorter words match only whole words, and never alone outside their phrase ("Rd", "Se")
+REDACT_DPI = 150
+PAD_PT = 2.0  # Expand boxes slightly so OCR anti-aliased edge glyphs do not survive.
+MIN_FALLBACK_CHARS = 3
 
 
 def redact(pdf: bytes, pages: list[PageWords], hidden: dict[str, str]) -> tuple[bytes | None, dict]:
-    """Returns (redacted PDF or None, trace step)."""
+    """Produce a verified redacted PDF, failing closed to ``None`` on locate or leak errors."""
     boxes: list[list[tuple[pymupdf.Rect, str]]] = [[] for _ in pages]  # per page: (box, label written on it)
     missing = [v for v in hidden if not _locate(v, hidden[v], pages, boxes)]
     if missing:
@@ -54,23 +48,16 @@ def _not_made(reason: str) -> dict:
 
 
 def _still_readable(data: bytes, pages: list[PageWords], hidden: dict[str, str]) -> int:
-    """Check the saved bytes the way someone with the file would: the text layer of every page, and OCR again for
-    scanned pages (a box that missed a glyph, or a word the first OCR misread and this one reads, shows up here).
-    Returns how many hidden values can still be read."""
     with pymupdf.open(stream=data, filetype="pdf") as doc:
-        # built upright: no skew search
+        # Output scanned pages are built upright, so no deskew search is needed.
         found = [doc[i].get_text("words") if p.ocr_angle is None else ocr_words(doc[i], angle=0)[0]
                  for i, p in enumerate(pages)]
-    # shortcut: values under 3 characters ("Ro", a shard of a masked email) are redacted but not verified: OCR reads
-    # 2-letter shards in every smudge, so a check would only ever cry wolf; a stronger NER model stops making them
+    # Sub-3-character tokens match spurious OCR noise; redact them but verify >=3-char values.
     checkable = [v for v in hidden if len("".join(_wanted(v))) >= MIN_FALLBACK_CHARS]
     return sum(any(_runs(words, value, page.rect.width) for words, page in zip(found, pages)) for value in checkable)
 
 
 def _locate(value: str, label: str, pages: list[PageWords], boxes: list[list]) -> bool:
-    """Find the value as a run of consecutive words in reading order; if the run isn't there (an address that
-    wraps across two lines, a column gap OCR split), black out each of its longer words wherever they appear:
-    over-redacting a street name is the safe side."""
     if not _wanted(value):
         return True
     found = False
@@ -89,8 +76,6 @@ def _locate(value: str, label: str, pages: list[PageWords], boxes: list[list]) -
 
 
 def _runs(words: list[tuple], value: str, page_width: float) -> list[list[tuple]]:
-    """Every place the value's words appear consecutively, in reading order (each word may sit inside a longer
-    one: "Sharma," or "Name:Priya")."""
     wanted = _wanted(value)
     flat = [w for line in lines(words, _same_line(page_width)) for w in line]
     normed = [_norm(w[4]) for w in flat]
@@ -142,7 +127,6 @@ def _redact_scanned(out: pymupdf.Document, src_page: pymupdf.Page, page: PageWor
 
 
 def _joined(run: list[tuple], label: str, same_line: float) -> list[tuple[pymupdf.Rect, str]]:
-    """One box per line of the run (not per word), so the token fits and reads as one value."""
     out: list[tuple[pymupdf.Rect, str]] = []
     for word in run:
         if out and abs(out[-1][0].y1 - _box(word).y1) < same_line:

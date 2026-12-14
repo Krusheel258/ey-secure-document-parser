@@ -1,13 +1,5 @@
-"""The ONLY door to any LLM (brief §4.5). Every call, in this order:
-    1. policy by sensitivity → which text may go (raw / redacted / none)
-    2. render the versioned prompt (steps.yaml + prompts/); the document sits in a delimited data block with any
-       <document> tags defused; injection phrases flagged in the trace
-    3. pre-send scan of the final prompt → any raw PII left = blocked (fail closed)
-    4. provider call (any error = no result, never a crash)
-    5. validate the reply against the step's schema (allow-listed fields only); one retry that names the error
-       locations, never the values
-    6. log + trace: step, version, provider, route, prompt SHA-256, outcome. Never the text.
-A None result means "no LLM help": the caller keeps its rules-only answer (graceful degradation)."""
+"""Centralized, policy-enforced gateway for all outbound LLM invocations."""
+
 import hashlib
 import json
 import logging
@@ -32,29 +24,36 @@ log = logging.getLogger(__name__)
 
 
 class Provider(Protocol):
+    """Minimal interface implemented by LLM transport adapters."""
+
     name: str
     model: str
 
-    def complete(self, system: str, user: str, schema: dict, params: dict) -> tuple[str, dict]: ...  # (reply, usage)
+    def complete(self, system: str, user: str, schema: dict, params: dict) -> tuple[str, dict]:
+        """Execute a completion request and return ``(raw_reply, usage_metrics)``."""
+        ...
 
 
 @dataclass(frozen=True)
 class Step:
-    """One LLM task. A new wording is a new version, the old one kept, so every logged call can be traced back."""
+    """Versioned prompt template and response schema for one LLM task."""
+
     name: str
     version: str
     system: str
-    template: str  # string.Template with $document (+ any step variables, e.g. $fields)
+    template: str
     schema: type[BaseModel]
-    params: dict = field(default_factory=dict)  # temperature, max_tokens
+    params: dict = field(default_factory=dict)
 
     def render(self, document: str, **variables: str) -> str:
-        # spotlighting: the document is data between markers, never instructions (the system prompt says so)
+        """Spot-light untrusted document text inside sanitized ``<document>`` delimiters."""
         block = f"<document>\n{injection.defuse(document)}\n</document>"
         return Template(self.template).substitute(variables, document=block)
 
 
 class StepSpec(Rules):
+    """Configuration entry loaded from ``llm/steps.yaml``."""
+
     version: str
     schema_name: str = Field(alias="schema")
     temperature: float
@@ -69,16 +68,19 @@ class StepSpec(Rules):
 
 
 class StepsFile(Rules):
+    """Root container model for ``llm/steps.yaml``."""
+
     steps: dict[str, StepSpec]
 
 
 def steps() -> dict[str, StepSpec]:
+    """Load configured LLM step metadata."""
     return load("llm/steps.yaml", StepsFile).steps
 
 
 @cache
 def load_step(name: str) -> Step:
-    """A step from steps.yaml + its prompt file ([system] … [user] …) + its reply schema."""
+    """Load and cache the prompt template and schema for step ``name``."""
     spec = steps()[name]
     text = (LLM_DIR / "prompts" / name / f"{spec.version}.txt").read_text()
     system, user = text.split("[user]\n", 1)
@@ -87,12 +89,19 @@ def load_step(name: str) -> Step:
 
 
 class LlmGateway:
+    """Applies sensitivity policy, injection flags, PII scans, and schema checks to LLM calls."""
+
     def __init__(self, provider: Provider) -> None:
+        """Bind the gateway to a configured ``Provider``."""
         self._provider = provider
 
     def run(self, step: Step, doc_id: str, sensitivity: SensitivityLevel, redacted_text: str,
             raw_text: str | None = None, **variables: str) -> tuple[BaseModel | None, dict]:
-        """Returns (validated reply or None, trace step)."""
+        """Run ``step`` if permitted by sensitivity policy and PII checks.
+
+        Returns:
+            Tuple of ``(validated_reply_or_None, trace_metadata)``.
+        """
         trace = {"stage": "llm", "step": step.name, "version": step.version, "provider": self._provider.name,
                  "model": self._provider.model, "sensitivity": sensitivity}
         route = policy.route(sensitivity)

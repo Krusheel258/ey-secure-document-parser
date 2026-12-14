@@ -1,5 +1,5 @@
-"""Indian money amounts: "₹12,34,567.00" ↔ 1234567.00 and "Twelve Lakh Thirty-Four Thousand …" ↔ 1234000.
-Words → number has only stale libraries, so ~30 lines of our own, tested."""
+"""Indian currency amount parsing and Indian number-word conversion."""
+
 import re
 from decimal import Decimal, InvalidOperation
 
@@ -13,7 +13,7 @@ FILLER = {"rupees", "rupee", "only", "and", "rs", "inr"}
 
 
 def figures(text: str) -> Decimal | None:
-    """'Rs. 12,34,567.00/-' → 1234567.00. Indian or Western comma grouping both read the same."""
+    """Parse a formatted numeric currency amount into a ``Decimal``."""
     m = re.search(r"\d[\d,]*(?:\.\d+)?", text)
     try:
         return Decimal(m[0].replace(",", "")) if m else None
@@ -22,8 +22,7 @@ def figures(text: str) -> Decimal | None:
 
 
 def words_to_number(text: str) -> int | None:
-    """'Rupees Twelve Lakh Thirty-Four Thousand Five Hundred and Sixty-Seven only' → 1234567. None if a word
-    isn't a number word (then the caller reports it rather than guessing)."""
+    """Convert Indian number words (thousand/lakh/crore) to an integer, or ``None``."""
     total = current = 0
     seen = False
     for w in re.findall(r"[a-z]+", text.lower().replace("-", " ")):
@@ -43,7 +42,7 @@ def words_to_number(text: str) -> int | None:
 
 
 def number_to_words(n: int) -> str:
-    """1234567 → 'Twelve Lakh Thirty Four Thousand Five Hundred Sixty Seven' (used by the synthetic generator)."""
+    """Format an integer into English Indian-numbering words."""
     def below_hundred(x: int) -> list[str]:
         return [ONES[x]] if x < 20 else [TENS[x // 10]] + ([ONES[x % 10]] if x % 10 else [])
 

@@ -1,4 +1,4 @@
-# How each detected PII type is hidden (brief §2.5: "configurable per field type and sensitivity level").
+# Redaction strategies configurable per entity type and sensitivity tier.
 #   token  = <TYPE_n>, same value → same token in a document; original sealed in the vault (reversible: pseudonymisation)
 #   mask   = every letter/digit → X, shape kept ("XXXX XXXX XXXX"); nothing vaulted (irreversible)
 #   remove = replaced by [REMOVED]; nothing vaulted (irreversible, not even the shape)

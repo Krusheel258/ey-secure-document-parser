@@ -1,6 +1,5 @@
-"""Sale deed fields by rules (brief §4.3). A deed is RESTRICTED, so no external LLM: labels and sentence shapes
-that Indian deeds share ("Sri X, S/o Y, aged about Z years, residing at …, hereinafter called the VENDOR").
-PII values are tokenized here; Aadhaar is masked and never vaulted; the age and the extent stay readable."""
+"""Deterministic rule-based extractor and PII tokenizer for Indian property sale deeds."""
+
 import re
 from functools import cache
 
@@ -17,6 +16,8 @@ REL_MAP = {"son of": "S/o", "daughter of": "D/o", "wife of": "W/o", "care of": "
 
 
 class DeedRules(Rules):
+    """Sale-deed terminology lists loaded from ``sale_deed/rules.yaml``."""
+
     english_titles: list[str]
     seller_roles: list[str]
     buyer_roles: list[str]
@@ -24,6 +25,7 @@ class DeedRules(Rules):
 
 
 def rules() -> DeedRules:
+    """Load sale-deed extraction vocabulary."""
     return load("extraction/sale_deed/rules.yaml", DeedRules)
 
 
@@ -34,7 +36,6 @@ def _honorific() -> str:
 
 @cache
 def _party() -> re.Pattern:
-    """Match party clauses: '[Sri] X, S/o | son of [Sri] Y[, aged [about] Z years]'."""
     hon = _honorific()
     return re.compile(
         rf"(?:(?i:{hon})[ \t]+)?(?P<name>{NAME}),?[ \t]+(?P<rel>(?i:{RELATION}))[ \t]+(?:(?i:{hon})[ \t]+)?(?P<rel_name>{NAME})"
@@ -43,8 +44,10 @@ def _party() -> re.Pattern:
 
 
 class Party(BaseModel):
+    """Redacted seller or buyer entity extracted from a sale deed."""
+
     name: str | None
-    relationship: str | None  # "S/o <PERSON_2>"
+    relationship: str | None
     age: int | None
     address: str | None
     pan: str | None
@@ -52,6 +55,8 @@ class Party(BaseModel):
 
 
 class SaleDeed(BaseModel):
+    """Structured sale deed payload with PII fields tokenized or masked."""
+
     document_number: str | None
     registration_date: str | None
     sub_registrar_office: str | None
@@ -59,7 +64,7 @@ class SaleDeed(BaseModel):
     buyers: list[Party]
     property_description: dict[str, str | None]
     boundaries: dict[str, str | None]
-    sale_consideration: str | None  # figures, as a decimal string
+    sale_consideration: str | None
     sale_consideration_in_words: str | None
     stamp_duty: str | None
     registration_fee: str | None
@@ -78,7 +83,6 @@ def _norm_rel(raw: str) -> str:
 
 
 def _role_side(role_text: str) -> str | None:
-    """Return 'seller' or 'buyer' from the closest matching role marker."""
     upper = role_text.upper()
     seller_pos = max((upper.rfind(r) for r in rules().seller_roles), default=-1)
     buyer_pos = max((upper.rfind(r) for r in rules().buyer_roles), default=-1)
@@ -88,8 +92,6 @@ def _role_side(role_text: str) -> str | None:
 
 
 def _parties(text: str, tokens: pii.Tokens) -> tuple[list[Party], list[Party]]:
-    """Each party's own PAN/Aadhaar sit between its name and the next party; an address may be shared
-    ("both residing at …"), so it is the first one after the party, up to its "hereinafter … called the ROLE"."""
     sellers, buyers = [], []
     matches = list(_party().finditer(text))
     role_headers = any_of([*rules().seller_roles, *rules().buyer_roles])
@@ -142,8 +144,6 @@ def _property(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
 
 
 def _boundaries(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
-    """Not a protected field, but a boundary often names a neighbour ("Land of Thiru Murugan"):
-    names inside are tokenized."""
     out = {}
     for side in ("North", "South", "East", "West"):
         value = first_match(rf"{side}\s*(?:by)?\s*[:\-]\s*([^\n]+)", text)
@@ -154,10 +154,11 @@ def _boundaries(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
 def _witnesses(text: str, tokens: pii.Tokens) -> list[str]:
     block = text[text.upper().find("WITNESSES"):] if "WITNESSES" in text.upper() else ""
     names = re.findall(rf"^\s*\d+[.)]\s*(?:{_honorific()}\s+)?({NAME})", block, re.MULTILINE)
-    return [tokens("PERSON", n) for n in names]  # names only (brief §4.3)
+    return [tokens("PERSON", n) for n in names]
 
 
 def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
+    """Extract parties, property details, amounts, and witnesses with PII tokenized."""
     sellers, buyers = _parties(text, tokens)
     figures = first_match(
         r"(?:sum of|consideration of|sale\s+consideration|sale\s+price|total\s+consideration)"

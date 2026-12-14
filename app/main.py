@@ -1,3 +1,5 @@
+"""FastAPI application factory, lifecycle wiring, and startup config validation."""
+
 import base64
 import binascii
 import logging
@@ -21,7 +23,7 @@ from app.processing.llm.providers import from_settings
 from app.processing.pipeline import run_pipeline
 from app.processing.privacy import pii, sensitivity
 from app.processing.worker import Pipeline, ProcessingWorker
-from app.queueing.job_queue import InMemoryJobQueue
+from app.storage.job_queue import InMemoryJobQueue
 from app.services.document_service import DocumentService
 from app.storage import postgres
 from app.storage.document_repository import InMemoryDocumentRepository
@@ -44,6 +46,7 @@ def _configure_logging() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Manage NLP warmup, worker/sweeper threads, and database pool shutdown."""
     pii.warmup()
     app.state.models_ready = True
     stop = threading.Event()
@@ -61,20 +64,22 @@ async def lifespan(app: FastAPI):
 
 
 def _sweep(app: FastAPI, stop: threading.Event) -> None:
-    """Retention: once at startup, then every RETENTION_SWEEP_MINUTES until shutdown."""
     settings = app.state.settings
     while True:
         try:
             app.state.document_service.delete_expired(timedelta(days=settings.retention_days))
-        except Exception as e:  # noqa: BLE001 a failed sweep must not kill the thread: the next one retries
+        except Exception as e:  # noqa: BLE001 Keep the sweeper loop alive across transient errors.
             logging.getLogger(__name__).error("retention sweep failed: %s", type(e).__name__)
         if stop.wait(settings.retention_sweep_minutes * 60):
             return
 
 
 def create_app(settings: Settings | None = None, pipeline: Pipeline | None = None) -> FastAPI:
-    """Wiring only: build each piece once and hand it to whoever needs it.
-    Bad config (rule files, LLM provider, missing/invalid master key) fails here at startup."""
+    """Wire dependencies and return a configured FastAPI application.
+
+    Fails fast on invalid rule files, missing master keys with Postgres, or
+    invalid LLM configuration.
+    """
     _configure_logging()
     settings = settings or Settings()
     _check_rule_files()
@@ -122,12 +127,12 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline | None = Non
 
 
 def _check_rule_files() -> None:
-    """Read and validate every rule file once: a typo stops startup naming the file, not the first document."""
+    # Validate all rule and prompt files eagerly at startup before accepting traffic.
     for load in (classifier.default_pipeline, electricity_bill.rules, electricity_bill.templates, public_notice.rules,
                  sale_deed.rules, pii.rules, pii.redaction, sensitivity.rules, gateway.steps):
         load()
     for name in gateway.steps():
-        gateway.load_step(name)  # the prompt file exists and splits into [system] / [user]
+        gateway.load_step(name)
 
 
 def _master_key(settings: Settings) -> bytes:

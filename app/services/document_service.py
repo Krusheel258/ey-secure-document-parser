@@ -1,3 +1,5 @@
+"""Document lifecycle use cases: ingestion, lookup, retry, rehydration, and erasure."""
+
 import hashlib
 import logging
 import re
@@ -18,7 +20,7 @@ from app.domain.errors import (
 )
 from app.processing.privacy import pii
 from app.processing.text_match import map_strings
-from app.queueing.job_queue import JobQueue
+from app.storage.job_queue import JobQueue
 from app.storage.document_repository import DocumentRepository
 from app.storage.file_store import FileStore, redacted_key
 from app.storage.vault import Vault
@@ -29,7 +31,7 @@ log = logging.getLogger(__name__)
 
 
 def _validate_content(file_type: str, content: bytes) -> None:
-    """Verify file bytes match the declared extension (never trust filenames alone)."""
+    # Verify payload signatures rather than trusting file extensions alone.
     if file_type == ".pdf":
         if not content.lstrip().startswith(b"%PDF-"):
             raise UnsupportedFileType("File content does not match PDF signature")
@@ -61,7 +63,7 @@ def _validate_content(file_type: str, content: bytes) -> None:
 
 
 class DocumentService:
-    """The upload, lookup, retry, and erasure use cases. Knows domain rules, knows nothing about HTTP."""
+    """Orchestrates upload deduplication, queue dispatch, rehydration, and erasure."""
 
     def __init__(self, repo: DocumentRepository, files: FileStore, jobs: JobQueue, vault: Vault,
                  max_bytes: int) -> None:
@@ -73,7 +75,18 @@ class DocumentService:
         self._retry_lock = Lock()
 
     def upload(self, filename: str, content: bytes) -> Document:
-        """validate → magic-byte check → hash → store file → save record (dedupe) → queue for processing."""
+        """Validate, store, deduplicate by SHA-256, and queue a document.
+
+        Re-uploading an identical payload whose prior document failed re-queues
+        the existing record rather than duplicating storage.
+
+        Args:
+            filename: Original uploaded filename (used only for extension check).
+            content: Raw uploaded bytes.
+
+        Returns:
+            Newly queued or deduplicated ``Document``.
+        """
         file_type = Path(filename).suffix.lower()
         if file_type not in ALLOWED_TYPES:
             raise UnsupportedFileType(
@@ -112,6 +125,7 @@ class DocumentService:
         return doc
 
     def get(self, doc_id: str) -> Document:
+        """Fetch document metadata by ID, rejecting malformed identifiers."""
         if not SAFE_DOC_ID.fullmatch(doc_id):
             raise DocumentNotFound("Document not found")
         doc = self._repo.get(doc_id)
@@ -120,9 +134,11 @@ class DocumentService:
         return doc
 
     def list_documents(self, limit: int = 50, offset: int = 0, status: Status | None = None) -> list[Document]:
+        """List stored documents in reverse chronological order."""
         return self._repo.list(limit=limit, offset=offset, status=status)
 
     def retry(self, doc_id: str, actor: str | None = None) -> Document:
+        """Re-queue a ``FAILED`` document and record an audit event."""
         with self._retry_lock:
             doc = self.get(doc_id)
             if doc.status != Status.FAILED:
@@ -135,8 +151,11 @@ class DocumentService:
             return doc
 
     def redacted_file(self, doc_id: str) -> bytes:
-        """The document itself with every hidden value removed (PDF). Not there until DONE, nor for structured
-        files (their result is the redacted copy) or when redaction failed closed (see processing_trace)."""
+        """Load the redacted PDF artifact for a completed document.
+
+        Raises:
+            DocumentNotFound: If the document is not ``DONE`` or produced no PDF.
+        """
         if self.get(doc_id).status != Status.DONE:
             raise DocumentNotFound("No redacted file for this document yet")
         try:
@@ -145,10 +164,14 @@ class DocumentService:
             raise DocumentNotFound("No redacted file for this document") from None
 
     def rehydrated(self, doc_id: str, actor: str | None = None) -> Document:
-        """A copy of the document with every token swapped back for its original. The stored result is untouched."""
+        """Return a copy of ``doc_id`` with vault tokens restored to originals.
+
+        The stored redacted record remains unchanged. Audits only when a completed
+        document is actually rehydrated.
+        """
         doc = self.get(doc_id)
         if doc.status != Status.DONE:
-            return doc  # nothing to put back yet; do not audit as rehydrated
+            return doc
         originals = self._vault.get(doc_id)
         if originals is None:
             raise VaultEntryGone("Original values are no longer kept for this document")
@@ -157,7 +180,7 @@ class DocumentService:
         return replace(doc, result=_restore(doc.result, originals))
 
     def delete_document(self, doc_id: str, actor: str | None = None) -> None:
-        """Explicit erasure: remove original file, redacted file, vault entry, and document record."""
+        """Delete files, vault key material, and metadata for ``doc_id``."""
         self.get(doc_id)
         self._files.delete(doc_id)
         self._files.delete(redacted_key(doc_id))
@@ -166,8 +189,7 @@ class DocumentService:
         self._repo.audit("delete", doc_id, actor or "system")
 
     def delete_expired(self, retention: timedelta, now: datetime | None = None) -> int:
-        """Retention: every document older than `retention` loses its original file, redacted file, vault entry
-        and record. Files and vault first: a record left behind by a crash is found and deleted on the next sweep."""
+        """Delete documents older than ``retention`` and purge expired vault keys."""
         ref_now = now or datetime.now(UTC)
         expired = self._repo.created_before(ref_now - retention)
         for doc_id in expired:
@@ -182,9 +204,9 @@ class DocumentService:
         return len(expired)
 
     def stats(self) -> dict:
+        """Return aggregate repository and queue counters."""
         return self._repo.stats()
 
 
 def _restore(node, originals: dict[str, str]):
-    """Walk any result shape and replace tokens inside strings."""
     return map_strings(node, lambda s: pii.TOKEN_RE.sub(lambda m: originals.get(m[0], m[0]), s))

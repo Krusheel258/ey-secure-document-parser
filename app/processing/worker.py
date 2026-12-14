@@ -1,27 +1,30 @@
+"""Background worker pool executing document processing jobs."""
+
 import logging
 import threading
 from collections.abc import Callable
 
 from app.domain.document import Document, Status
-from app.queueing.job_queue import JobQueue
 from app.storage.document_repository import DocumentRepository
 from app.storage.file_store import FileStore, redacted_key
+from app.storage.job_queue import JobQueue
 from app.storage.vault import Vault
 
 log = logging.getLogger(__name__)
 
-# (result, token → original, redacted file)
+# Returns (result payload, token -> original value mapping, optional redacted PDF bytes).
 Pipeline = Callable[[Document, bytes], tuple[dict, dict[str, str], bytes | None]]
 
 
 class ProcessingWorker:
-    """Background consumer pool: claims document ids off the JobQueue, loads the file, runs the pipeline,
-    and records the outcome. Supports configurable thread concurrency; scale across processes via `python -m app.worker`."""
-    MAX_ATTEMPTS = 3  # a job claimed this often crashed the worker every time (OOM, kill): fail it, don't loop
-    BACKOFF_S = 2.0   # after an infrastructure error (DB down), before trying again
+    """Thread pool claiming document IDs from ``JobQueue`` and persisting results."""
+
+    MAX_ATTEMPTS = 3  # Fail permanently after repeated worker crashes to prevent poison loops.
+    BACKOFF_S = 2.0
 
     def __init__(self, repo: DocumentRepository, files: FileStore, jobs: JobQueue, vault: Vault,
                  pipeline: Pipeline, concurrency: int = 1) -> None:
+        """Initialize the worker pool with storage, queue, and processing callable."""
         self._repo = repo
         self._vault = vault
         self._files = files
@@ -36,13 +39,16 @@ class ProcessingWorker:
 
     @property
     def alive(self) -> bool:
+        """Whether all worker threads are currently alive."""
         return all(t.is_alive() for t in self._threads)
 
     def start(self) -> None:
+        """Start background worker threads."""
         for t in self._threads:
             t.start()
 
     def stop(self) -> None:
+        """Close the queue and wait briefly for worker threads to drain."""
         self._stopping.set()
         self._jobs.close()
         for t in self._threads:

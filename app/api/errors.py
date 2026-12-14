@@ -1,3 +1,5 @@
+"""HTTP error handlers, request correlation logging, and security/size middleware."""
+
 import contextvars
 import logging
 from uuid import uuid4
@@ -24,14 +26,15 @@ HTTP_STATUS = {
     InvalidStateError: 409,
 }
 
-MULTIPART_OVERHEAD = 1024 * 1024  # room for the form's own headers around the file
+MULTIPART_OVERHEAD = 1024 * 1024
 request_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
 
 
 class RequestIdFilter(logging.Filter):
-    """Attach the active HTTP request id (or '-' for background threads) to every log record."""
+    """Inject the current HTTP request ID (or ``'-'`` outside requests) into log records."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        """Populate ``record.request_id`` from contextvars."""
         record.request_id = request_id_ctx.get()
         return True
 
@@ -41,7 +44,7 @@ class _BodyTooLarge(Exception):
 
 
 def register_error_handling(app: FastAPI, max_upload_bytes: int) -> None:
-    """Centralized domain-error mapping, sanitized 500s, request-id correlation, and upload-size caps."""
+    """Attach domain error mapping, sanitized 500 handling, request IDs, and body caps."""
 
     @app.exception_handler(DomainError)
     async def domain_error(request: Request, e: DomainError) -> JSONResponse:
@@ -49,7 +52,7 @@ def register_error_handling(app: FastAPI, max_upload_bytes: int) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled_error(request: Request, e: Exception) -> JSONResponse:
-        # Never leak stack traces, paths, or document text to clients or logs.
+        # Log only exception class names so paths or document fragments never hit logs.
         logging.getLogger(__name__).error("unhandled api error: %s", type(e).__name__)
         return JSONResponse({"detail": "Internal server error"}, status_code=500)
 

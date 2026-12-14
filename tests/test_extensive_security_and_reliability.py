@@ -17,7 +17,7 @@ from app.processing.extraction import tables
 from app.processing.llm.providers import chat_completions
 from app.processing.reading import docx
 from app.processing.worker import ProcessingWorker
-from app.queueing.job_queue import InMemoryJobQueue
+from app.storage.job_queue import InMemoryJobQueue
 from app.services.document_service import DocumentService
 from app.storage.document_repository import InMemoryDocumentRepository
 from app.storage.file_store import LocalFileStore

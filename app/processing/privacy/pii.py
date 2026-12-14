@@ -1,8 +1,4 @@
-"""PII detection + masking, shared by every document type.
-Detection = Presidio recognizers (regex + checksum + context) and spaCy NER for names/places.
-Masking = one policy (mask_value), from redaction.yaml: per entity type token / mask / remove / keep,
-then stricter per sensitivity level (apply_level).
-Context rules (LabelledValue) add Aadhaar-by-label, ADDRESS, honorific names and survey numbers."""
+"""Shared PII detection, tokenization, and redaction policy enforcement."""
 
 import re
 import threading
@@ -43,13 +39,17 @@ def token_type(token: str) -> str:
 
 
 class LabelledRule(Rules):
+    """Schema entry defining a context-labelled regex recognizer."""
+
     entity: str
-    label: str  # regex, case ignored
-    value: str  # regex
+    label: str
+    value: str
     score: float
 
 
 class PiiRules(Rules):
+    """PII vocabulary and labelled recognizer patterns from ``privacy/rules.yaml``."""
+
     honorifics: list[str]
     header_hints: dict[str, str]
     person_header_words: list[str]
@@ -58,47 +58,49 @@ class PiiRules(Rules):
 
 
 def rules() -> PiiRules:
+    """Load PII detection vocabulary from ``privacy/rules.yaml``."""
     return load("privacy/rules.yaml", PiiRules)
 
 
 class RedactionPolicy(Rules):
+    """Per-entity and per-sensitivity redaction actions from ``privacy/redaction.yaml``."""
+
     default: Strategy
     by_entity: dict[str, Strategy]
     by_level: dict[SensitivityLevel, dict[str, Strategy]] = Field(default_factory=dict)
 
 
 def redaction() -> RedactionPolicy:
+    """Load redaction strategies from ``privacy/redaction.yaml``."""
     return load("privacy/redaction.yaml", RedactionPolicy)
 
 
 def strategy(entity: str, level: SensitivityLevel | None = None) -> Strategy:
+    """Resolve the configured redaction strategy for ``entity`` and optional ``level``."""
     policy = redaction()
     return policy.by_level.get(level, {}).get(entity) or policy.by_entity.get(entity) or policy.default
 
 
 def _mask(value: str) -> str:
-    # every letter and digit hidden (Aadhaar: not even the last 4); the shape stays so a reader sees "an ID was here"
     return re.sub(r"[A-Za-z0-9]", "X", value)
 
 
 class Tokens:
-    """One per document. Replaces a value with <TYPE_n>: the same value gets the same token, so rows still join.
-    `originals` (token → value) is what goes to the vault for rehydration.
-    `hidden` (value as found → what replaced it) also covers Aadhaar masks, which are never vaulted:
-    it tells the document-redaction stage what to black out on the page."""
+    """Per-document deterministic pseudonymizer tracking originals and visual redactions."""
 
     def __init__(self) -> None:
+        """Initialize token tables and detected entity sets for a single document."""
         self.originals: dict[str, str] = {}
         self.hidden: dict[str, str] = {}
         self._by_value: dict[tuple[str, str], str] = {}
         self._next = Counter()
-        self.found: set[str] = set()  # entity types seen in this document (drives its sensitivity)
-        self.keep: set[str] = set()   # known non-personal names in this document (the matched board's own names)
+        self.found: set[str] = set()
+        self.keep: set[str] = set()
 
     def tokenize(self, entity: str, value: str) -> str:
-        """Assign or reuse a deterministic per-document token like '<PERSON_1>'."""
+        """Assign or reuse a deterministic per-document token like ``<PERSON_1>``."""
         if (typed := self.hidden.get(value.strip(), "")).startswith("<"):
-            return typed  # first typing wins: a label already said what this is; NER's later guess doesn't re-type it
+            return typed
         key = (entity, value.strip())
         self.found.add(entity)
         if key not in self._by_value:
@@ -109,6 +111,7 @@ class Tokens:
         return self._by_value[key]
 
     def __call__(self, entity: str, value: str) -> str:
+        """Alias for :meth:`tokenize`."""
         return self.tokenize(entity, value)
 
     def hide(self, entity: str, value: str, shown: str) -> None:
@@ -134,25 +137,26 @@ VOTE_SHARE = 0.5  # share of sampled values that must agree for the whole column
 
 
 class LabelledValue(EntityRecognizer):
-    """Context rule: a value right after its label ("Aadhaar No. 2345 …", "residing at …", "Thiru Ramesh").
-    Only the value is reported, so the label word stays readable. Catches what patterns and NER miss:
-    invalid-checksum Aadhaars (the brief's own fake data), street addresses, names after Indian honorifics."""
+    """Context recognizer matching values immediately following label keywords."""
 
     def __init__(self, entity: str, label: str, value: str, score: float):
+        """Compile ``label`` + separator + captured ``value`` recognizer pattern."""
         super().__init__(supported_entities=[entity], name=f"labelled_{entity.lower()}")
         self.rx = re.compile(rf"(?:{label})\s*[:.\-]?\s*(?:no\.?|number)?\s*[:.\-]?\s*({value})", re.IGNORECASE)
         self.score = score
 
-    def load(self) -> None:  # nothing to load
+    def load(self) -> None:
+        """No-op hook required by Presidio's ``EntityRecognizer`` base class."""
         pass
 
     def analyze(self, text: str, entities: list[str], nlp_artifacts: object = None) -> list[RecognizerResult]:
+        """Return spans covering the value portion while keeping labels intact."""
         out = []
         for m in self.rx.finditer(text):
             raw = m.group(1)
-            value = raw.lstrip(" :.-,").rstrip(" ,-")  # separators around the value stay readable
+            value = raw.lstrip(" :.-,").rstrip(" ,-")  # Keep surrounding delimiters unredacted.
             start = m.start(1) + len(raw) - len(raw.lstrip(" :.-,"))
-            if value and not value.startswith("<"):  # "<LOCATION_1>" is our own token, already hidden
+            if value and not value.startswith("<"):  # Skip already-inserted tokens.
                 out.append(RecognizerResult(self.supported_entities[0], start, start + len(value), self.score))
         return out
 
@@ -217,6 +221,7 @@ def _anonymizer() -> AnonymizerEngine:
 
 
 def entity_from_header(header: str) -> str | None:
+    """Infer an entity type from a spreadsheet/JSON column or key name."""
     r = rules()
     words = set(re.split(r"[^a-z]+", header.lower()))
     if words & set(r.person_header_words):
@@ -229,25 +234,23 @@ def _sample(values: list[str]) -> list[str]:
 
 
 def entity_from_numbers(values: list[str]) -> str | None:
-    """Cheap check, no model: most values are long digit strings → an ID column (phone, Aadhaar, account no.)."""
+    """Detect numeric ID columns using digit length without invoking NLP."""
     sample = _sample(values)
     ids = sum(1 for v in sample if (d := re.sub(r"[\s+-]", "", v)).isdigit() and len(d) >= ID_DIGITS)
     return "ID_NUMBER" if sample and ids >= VOTE_SHARE * len(sample) else None
 
 
 def entity_from_values(values: list[str]) -> str | None:
-    """Column vote with the model: the top entity of each sampled value; the column is that entity if enough agree."""
+    """Infer a column's PII entity type by majority vote over sampled cell values."""
     sample = _sample(values)
     votes = Counter()
     for v in sample:
-        # a value votes only if the match is (almost) all of it: "call Ramesh on …" is free text, not a name column
         hits = [h for h in analyzer().analyze(v, language="en", entities=ENTITIES) if _covers(h, v) and has_shape(h, v)]
         if hits:
             votes[max(hits, key=lambda h: h.score).entity_type] += 1
     if not votes:
         return None
     entity, count = votes.most_common(1)[0]
-    # LOCATION never wins a vote: a "city" or "state" column alone is not personal data; addresses come via the header
     return entity if entity != "LOCATION" and count >= VOTE_SHARE * len(sample) else None
 
 
@@ -256,14 +259,11 @@ def _covers(hit: RecognizerResult, text: str) -> bool:
 
 
 def _maybe_aadhaar(value: str) -> bool:
-    """An unlabelled 12-digit ID may be an Aadhaar: mask it rather than vault it (a 12-digit bank account loses
-    rehydrate, the safe side). "+91 ..." is a phone with its country code."""
     return len(re.sub(r"\D", "", value)) == AADHAAR_DIGITS and not value.strip().startswith("+")
 
 
 def mask_value(entity: str, value: str, tokens: Tokens) -> str:
-    """The one masking policy, per entity type from redaction.yaml. An unlabelled 12-digit ID may be an
-    Aadhaar, so it gets Aadhaar's strategy."""
+    """Apply the configured strategy (token, mask, remove, keep) to ``value``."""
     if entity == "ID_NUMBER" and _maybe_aadhaar(value):
         entity = "IN_AADHAAR"
     how = strategy(entity)
@@ -277,8 +277,7 @@ def mask_value(entity: str, value: str, tokens: Tokens) -> str:
 
 
 def apply_level(result: dict, tokens: Tokens, level: SensitivityLevel) -> dict:
-    """The level's stricter rules, once the level is known: a token whose type the level masks, removes or keeps
-    is swapped everywhere in the result, and its original leaves the vault list (nothing left to rehydrate)."""
+    """Apply sensitivity-tier overrides and drop overwritten entries from ``tokens.originals``."""
     swaps = {}
     for token, value in list(tokens.originals.items()):
         how = strategy(token_type(token), level)
@@ -310,11 +309,11 @@ SHAPE = {
 
 
 def has_shape(hit: RecognizerResult, text: str) -> bool:
+    """Verify a Presidio match satisfies structural shape constraints for its entity type."""
     return hit.entity_type not in SHAPE or bool(SHAPE[hit.entity_type].fullmatch(text[hit.start:hit.end].strip()))
 
 
 def _one_line(hit: RecognizerResult, text: str) -> RecognizerResult:
-    """NER sometimes runs a name on into the next line's label ("Priya Sharma\nAddress"): stop at the line break."""
     if (cut := text.find("\n", hit.start, hit.end)) != -1:
         hit.end = cut
     return hit
@@ -349,14 +348,14 @@ def _anonymize_hits(text: str, hits: list[RecognizerResult], tokens: Tokens) -> 
 
 
 def redact_text(text: str, tokens: Tokens, entities: list[str] = ENTITIES) -> tuple[str, Counter]:
-    """Free text: find each PII span and mask it in place. Returns the text and a count per entity."""
+    """Detect and mask PII spans in free text, returning redacted text and entity counts."""
     raw_hits = analyzer().analyze(text, language="en", entities=entities, score_threshold=MIN_SCORE)
     return _anonymize_hits(text, _filter_hits(raw_hits, text, tokens), tokens)
 
 
 def redact_texts(texts: list[str], tokens: Tokens, entities: list[str] = ENTITIES,
                  batch_size: int = 64) -> tuple[list[str], Counter]:
-    """Batch free-text redaction using Presidio BatchAnalyzerEngine (avoids per-cell spaCy overhead)."""
+    """Batch-redact multiple text strings via ``BatchAnalyzerEngine``."""
     non_empty_idx = [i for i, t in enumerate(texts) if t.strip()]
     if not non_empty_idx:
         return list(texts), Counter()
@@ -374,26 +373,21 @@ def redact_texts(texts: list[str], tokens: Tokens, entities: list[str] = ENTITIE
 
 
 def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
-    """Every page's full text, not only the extracted fields: this is the text an LLM may later see.
-    Values hidden earlier (e.g. a consumer number found by a bill label, which NER can't know) are
-    replaced first, then NER and the pattern rules catch the rest."""
+    """Redact full page texts in two passes so tokens found on later pages are applied everywhere."""
     counts = Counter()
     out = []
     for page in pages:
-        # known values first, so they keep their field's token (NER would call an account number a phone)
+        # Replace known tokens first so field-level entities retain their assigned tokens.
         text, c = redact_text(replace_known(page, tokens), tokens)
         out.append(text)
         counts += c
-    # again: a name NER found only on page 2 must not stay readable on page 1
     return [replace_known(page, tokens) for page in out], counts
 
 
 def redact_strings[T](value: T, tokens: Tokens, counts: Counter, entities: list[str] = FIELD_ENTITIES) -> T:
-    """Every string inside fields/headers cut from the raw text: values already hidden, then NER + rules.
-    Extractors pick fields by layout, not by PII, so a notice's authority line can hold a name and a phone."""
+    """Recursively redact extracted string values while preserving standalone location labels."""
     def _redact_one(text: str) -> str:
         if tokens.hidden.get(text.strip(), "").startswith("<LOCATION_"):
-            # bare location stays readable as a whole field (e.g., "Tambaram" office)
             return text
         cleaned, c = redact_text(replace_known(text, tokens, skip="<LOCATION_"), tokens, entities)
         counts.update(c)
@@ -403,6 +397,7 @@ def redact_strings[T](value: T, tokens: Tokens, counts: Counter, entities: list[
 
 
 def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:
+    """Replace already-seen PII substrings in ``text`` longest-first across line breaks."""
     # longest first: "Ramesh Kumar" before "Ramesh"
     for value, shown in sorted(tokens.hidden.items(), key=lambda kv: -len(kv[0])):
         if skip and shown.startswith(skip):

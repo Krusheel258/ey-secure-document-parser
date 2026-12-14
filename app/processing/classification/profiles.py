@@ -1,5 +1,5 @@
-"""The rule files: one profile per document type (types/<type>.yaml) + shared settings (rules.yaml).
-Checked at startup (app.main): an unknown key, a positive negative-weight or a duplicate type id stops the app."""
+"""Pydantic schemas and loaders for YAML classification profiles and thresholds."""
+
 from typing import Literal, Self
 
 from pydantic import Field, model_validator
@@ -9,19 +9,22 @@ from app.domain.document import DocumentType
 
 
 class TermGroup(Rules):
+    """Weighted group of vocabulary terms matched by the rule classifier."""
+
     weight: float
-    # shortcut: exact whole-word matching only; add "fuzzy" (OCR-tolerant) here once a matcher exists
     match: Literal["exact"] = "exact"
     terms: list[str] = Field(min_length=1)
 
 
 class HeadingRule(Rules):
+    """Score bonus awarded when an anchor appears in a document heading line."""
+
     bonus: float = Field(gt=0)
 
 
 class LayoutRule(Rules):
-    """Weak priors only: on our samples every type is portrait with 60-120 words a page, so these penalise the
-    clearly wrong shape and never decide between two types."""
+    """Weak geometry priors that penalize grossly mismatched page shapes."""
+
     orientation: Literal["portrait", "landscape"] | None = None
     orientation_penalty: float = Field(0.0, le=0)
     min_avg_words_per_page: float | None = None
@@ -30,9 +33,11 @@ class LayoutRule(Rules):
 
 
 class Signals(Rules):
-    strong_anchors: TermGroup  # title-like phrases: alone almost enough
-    supporting_terms: TermGroup  # the type's own vocabulary
-    negative_terms: TermGroup | None = None  # words that say "not this type"
+    """Signal term groups for one document type profile."""
+
+    strong_anchors: TermGroup
+    supporting_terms: TermGroup
+    negative_terms: TermGroup | None = None
 
     @model_validator(mode="after")
     def _signs(self) -> Self:
@@ -44,25 +49,31 @@ class Signals(Rules):
 
 
 class TypeProfile(Rules):
+    """Complete classification profile for a single ``DocumentType``."""
+
     id: DocumentType
     description: str
     min_score: float = Field(gt=0)
-    min_evidence: int = Field(ge=1)  # distinct anchor + supporting terms: content must confirm, whatever the title
-    include_board_names: bool = False  # electricity boards' names (extraction/electricity_bill/rules.yaml) are anchors
+    min_evidence: int = Field(ge=1)
+    include_board_names: bool = False
     signals: Signals
     heading: HeadingRule
     layout: LayoutRule = LayoutRule()
 
 
 class ClassifierSettings(Rules):
-    ambiguity_margin: float = Field(gt=0)  # top two types closer than this → unclassified, needs_fallback
+    """Global settings shared across rule classification profiles."""
+
+    ambiguity_margin: float = Field(gt=0)
 
 
 def settings() -> ClassifierSettings:
+    """Load global classifier thresholds from ``classification/rules.yaml``."""
     return load("classification/rules.yaml", ClassifierSettings)
 
 
 def profiles() -> list[TypeProfile]:
+    """Load and verify one unique profile per file under ``classification/types``."""
     found = load_dir("classification/types", TypeProfile)
     ids = [p.id for p in found]
     if len(set(ids)) != len(ids):

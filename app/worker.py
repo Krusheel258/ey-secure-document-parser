@@ -1,4 +1,5 @@
-"""Standalone worker process entrypoint (`python -m app.worker`) for horizontal scaling alongside API replicas."""
+"""Standalone worker process entrypoint (`python -m app.worker`) for horizontal scaling."""
+
 import logging
 import signal
 import threading
@@ -21,6 +22,7 @@ log = logging.getLogger(__name__)
 
 
 def main() -> None:
+    """Start a durable worker process and retention sweeper until SIGTERM/SIGINT."""
     _configure_logging()
     settings = Settings()
     if not settings.database_url:

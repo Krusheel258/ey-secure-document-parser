@@ -1,5 +1,5 @@
-"""Postgres behind the same interfaces as the in-memory stores (DocumentRepository, Vault, JobQueue):
-main.py picks this when DATABASE_URL is set. One connection pool, shared by the API threads and the worker."""
+"""PostgreSQL implementations of ``DocumentRepository``, ``Vault``, and ``JobQueue``."""
+
 import json
 import threading
 from datetime import UTC, datetime, timedelta
@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from app.domain.document import Document, Status
-from app.queueing.job_queue import Job
+from app.storage.job_queue import Job
 from app.storage.vault import AESGCM, seal, unseal
 
 SCHEMA = Path(__file__).with_name("schema.sql")
@@ -19,19 +19,22 @@ LLM_COLUMNS = ["step", "version", "provider", "model", "sensitivity", "route", "
 
 
 def connect(url: str) -> ConnectionPool:
+    """Open a pooled Postgres connection and apply idempotent DDL initialization."""
     pool = ConnectionPool(url, min_size=1, max_size=8, kwargs={"row_factory": dict_row}, open=True)
     with pool.connection() as conn:
-        # shortcut: idempotent CREATE IF NOT EXISTS, no migration tool; Alembic once a column changes
         conn.execute(SCHEMA.read_text())
     return pool
 
 
 class PostgresDocumentRepository:
+    """Postgres-backed ``DocumentRepository`` storing records, LLM logs, and audit events."""
+
     def __init__(self, pool: ConnectionPool) -> None:
+        """Bind the repository to a shared ``psycopg_pool.ConnectionPool``."""
         self._pool = pool
 
     def add(self, doc: Document) -> Document:
-        """Idempotent upload: the UNIQUE sha256 decides, so two identical uploads at once can't both be saved."""
+        """Insert ``doc`` idempotently; conflicts on SHA-256 return the existing row."""
         with self._pool.connection() as conn:
             row = conn.execute(
                 "INSERT INTO documents (id, file_type, sha256, size_bytes, status, created_at)"
@@ -42,11 +45,13 @@ class PostgresDocumentRepository:
             return _document(conn.execute("SELECT * FROM documents WHERE sha256 = %s", (doc.sha256,)).fetchone())
 
     def get(self, doc_id: str) -> Document | None:
+        """Fetch a single document row by ID."""
         with self._pool.connection() as conn:
             row = conn.execute("SELECT * FROM documents WHERE id = %s", (doc_id,)).fetchone()
         return _document(row) if row else None
 
     def list(self, limit: int = 50, offset: int = 0, status: Status | None = None) -> list[Document]:
+        """List documents newest-first, optionally filtered by status."""
         with self._pool.connection() as conn:
             if status is not None:
                 rows = conn.execute(
@@ -61,13 +66,16 @@ class PostgresDocumentRepository:
         return [_document(r) for r in rows]
 
     def update(self, doc: Document) -> None:
+        """Persist updated document status, result JSONB, and error string."""
         with self._pool.connection() as conn:
             conn.execute("UPDATE documents SET status = %s, result = %s, error = %s WHERE id = %s",
                          (doc.status, Jsonb(doc.result) if doc.result is not None else None, doc.error, doc.id))
 
     def record_llm_calls(self, doc_id: str, calls: list[dict]) -> None:
+        """Atomically replace LLM telemetry rows for ``doc_id``."""
         with self._pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
-            cur.execute("DELETE FROM llm_calls WHERE doc_id = %s", (doc_id,))  # a re-run job replaces, not adds
+            # Replace telemetry on retry so stale failed-run rows do not accumulate.
+            cur.execute("DELETE FROM llm_calls WHERE doc_id = %s", (doc_id,))
             if calls:
                 cols = ", ".join(LLM_COLUMNS)
                 placeholders = ", ".join(["%s"] * len(LLM_COLUMNS))
@@ -78,19 +86,23 @@ class PostgresDocumentRepository:
                 )
 
     def audit(self, event: str, doc_id: str | None, actor: str | None) -> None:
+        """Insert a persistent audit trail row."""
         with self._pool.connection() as conn:
             conn.execute("INSERT INTO audit_events (event, doc_id, actor) VALUES (%s, %s, %s)", (event, doc_id, actor))
 
     def created_before(self, cutoff: datetime) -> list[str]:
+        """Return IDs of documents created prior to ``cutoff``."""
         with self._pool.connection() as conn:
             return [r["id"] for r in conn.execute("SELECT id FROM documents WHERE created_at < %s", (cutoff,))]
 
     def delete(self, doc_id: str) -> None:
+        """Delete a document record and any pending job entry in one transaction."""
         with self._pool.connection() as conn, conn.transaction():
             conn.execute("DELETE FROM documents WHERE id = %s", (doc_id,))
             conn.execute("DELETE FROM jobs WHERE doc_id = %s", (doc_id,))
 
     def stats(self) -> dict:
+        """Return aggregated document, redaction, LLM, and queue metrics."""
         with self._pool.connection() as conn:
             def q(sql: str) -> dict:
                 return {r["k"]: r["n"] for r in conn.execute(sql)}
@@ -125,12 +137,14 @@ def _document(row: dict) -> Document:
 
 
 class PostgresVault:
-    """Same envelope encryption as InMemoryVault (see vault.py); keys and ciphertexts in two tables."""
+    """Postgres-backed envelope-encrypted ``Vault`` separating keys and ciphertexts."""
 
     def __init__(self, pool: ConnectionPool, master_key: bytes, retention: timedelta) -> None:
+        """Bind the vault to ``pool`` with a derived AES-256 key and retention TTL."""
         self._pool, self._master, self._retention = pool, AESGCM(master_key), retention
 
     def put(self, doc_id: str, originals: dict[str, str]) -> None:
+        """Encrypt token mappings with a fresh DEK and store wrapped key + ciphertext."""
         data_key = AESGCM.generate_key(bit_length=256)
         blob = seal(AESGCM(data_key), json.dumps(originals).encode(), doc_id)
         wrapped = seal(self._master, data_key, doc_id)
@@ -142,6 +156,7 @@ class PostgresVault:
                          (doc_id, wrapped, datetime.now(UTC) + self._retention))
 
     def get(self, doc_id: str) -> dict[str, str] | None:
+        """Fetch and decrypt token mappings, deleting and returning ``None`` if expired."""
         with self._pool.connection() as conn:
             row = conn.execute("SELECT k.wrapped_key, k.expires_at, c.ciphertext FROM vault_keys k"
                                " JOIN vault_ciphertexts c USING (doc_id) WHERE doc_id = %s", (doc_id,)).fetchone()
@@ -152,11 +167,13 @@ class PostgresVault:
         return json.loads(unseal(AESGCM(data_key), row["ciphertext"], doc_id))
 
     def delete(self, doc_id: str) -> None:
+        """Delete wrapped key and ciphertext rows for ``doc_id``."""
         with self._pool.connection() as conn, conn.transaction():
-            conn.execute("DELETE FROM vault_keys WHERE doc_id = %s", (doc_id,))  # the key is what matters
+            conn.execute("DELETE FROM vault_keys WHERE doc_id = %s", (doc_id,))
             conn.execute("DELETE FROM vault_ciphertexts WHERE doc_id = %s", (doc_id,))
 
     def purge_expired(self, now: datetime | None = None) -> int:
+        """Delete expired vault keys and their associated ciphertexts."""
         cutoff = now or datetime.now(UTC)
         with self._pool.connection() as conn, conn.transaction():
             rows = conn.execute("DELETE FROM vault_keys WHERE expires_at <= %s RETURNING doc_id", (cutoff,)).fetchall()
@@ -167,20 +184,23 @@ class PostgresVault:
 
 
 class PostgresJobQueue:
-    """Durable queue: jobs survive a restart. Any number of workers (threads or processes) can claim at once:
-    SKIP LOCKED hands each its own row without waiting. Polls (no LISTEN/NOTIFY): fine at this volume."""
+    """Durable multi-worker ``JobQueue`` using ``FOR UPDATE SKIP LOCKED`` leasing."""
+
     POLL_S = 0.5
-    VISIBILITY = timedelta(minutes=10)  # longer than any document takes (OCR of 50 pages < 2 min)
+    VISIBILITY = timedelta(minutes=10)
 
     def __init__(self, pool: ConnectionPool) -> None:
+        """Bind the queue to ``pool``."""
         self._pool, self._closed = pool, threading.Event()
 
     def enqueue(self, doc_id: str) -> None:
+        """Insert or reset a queued job for ``doc_id``."""
         with self._pool.connection() as conn:
             conn.execute("INSERT INTO jobs (doc_id) VALUES (%s) ON CONFLICT (doc_id) DO UPDATE"
                          " SET claimed_at = NULL, attempts = 0", (doc_id,))
 
     def dequeue(self) -> Job | None:
+        """Poll until claiming an available or visibility-expired job, or closed."""
         while not self._closed.is_set():
             with self._pool.connection() as conn:
                 row = conn.execute(
@@ -194,8 +214,10 @@ class PostgresJobQueue:
         return None
 
     def done(self, doc_id: str) -> None:
+        """Remove the completed job row for ``doc_id``."""
         with self._pool.connection() as conn:
             conn.execute("DELETE FROM jobs WHERE doc_id = %s", (doc_id,))
 
     def close(self) -> None:
+        """Signal dequeue loops to exit."""
         self._closed.set()

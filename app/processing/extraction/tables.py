@@ -1,4 +1,4 @@
-"""Structured files (CSV / XLSX / JSON) → tables → PII columns masked. Deterministic, no LLM (brief §4.3)."""
+"""Deterministic tabular ingestion and PII masking for CSV, XLSX, and JSON."""
 
 import io
 import json
@@ -12,12 +12,12 @@ from app.processing.models import FieldConfidence, ProcessingResult
 from app.processing.privacy import pii, sensitivity
 
 STRUCTURED_TYPES = {".csv", ".xlsx", ".json"}
-MAX_INLINE_ROWS = 5000  # cap rows returned in JSONB result so massive exports cannot OOM Postgres or workers
-MAX_XLSX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # defend against xlsx zip bombs before openpyxl inflates XML
+MAX_INLINE_ROWS = 5000
+MAX_XLSX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 
 
 class BadStructuredFile(ValueError):
-    pass
+    """Raised when a CSV, XLSX, or JSON payload is malformed or unsafe."""
 
 
 def _check_xlsx_budget(content: bytes) -> None:
@@ -35,8 +35,7 @@ def _check_xlsx_budget(content: bytes) -> None:
 
 
 def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
-    """Every format becomes {table name: DataFrame of strings}.
-    str keeps leading zeros and stops 9876543210 → 9.87e9."""
+    """Parse structured bytes into a mapping of table name to stringified DataFrame."""
     try:
         if file_type == ".csv":
             return {"csv": pd.read_csv(io.BytesIO(content), dtype=str, keep_default_na=False)}
@@ -48,24 +47,23 @@ def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
         return {"json": pd.json_normalize(rows).fillna("").astype(str)}
     except BadStructuredFile:
         raise
-    except Exception as e:  # noqa: BLE001 wrap parser exceptions so raw file fragments never leak in errors
+    except Exception as e:  # noqa: BLE001 Never leak raw file fragments in parser errors.
         raise BadStructuredFile(type(e).__name__) from None
 
 
 def mask_table(df: pd.DataFrame, counts: Counter, tokens: pii.Tokens) -> list[dict]:
-    """The data decides, cheapest check first: long numbers → value vote (model) → header as a last resort.
-    Any of those masks the whole column (catching cells the model missed); otherwise cells are batch-scanned."""
+    """Detect and redact PII across columns and cells of ``df`` in place."""
     schema = []
     for col in df.columns:
         values = df[col].tolist()
-        hint = pii.entity_from_header(str(col))  # only names or backs up what the data says: a header can lie
+        hint = pii.entity_from_header(str(col))
         entity, detected_by = pii.entity_from_numbers(values), "numbers"
         if entity and hint in pii.NUMBER_ENTITIES:
-            entity = hint  # data says "ID column", header says which kind: Aadhaar gets every digit masked, not a token
+            entity = hint
         if entity is None:
             entity, detected_by = pii.entity_from_values(values), "values"
         if entity is None and hint:
-            entity, detected_by = hint, "header"  # data found nothing: addresses, pincodes, an empty column
+            entity, detected_by = hint, "header"
         if entity:
             df[col] = [pii.mask_value(entity, v, tokens) for v in values]
             counts[entity] += sum(1 for v in values if v.strip())
@@ -76,13 +74,11 @@ def mask_table(df: pd.DataFrame, counts: Counter, tokens: pii.Tokens) -> list[di
             detected_by = "cells" if found else None
         schema.append({"column": _header(str(col), entity, counts, tokens), "pii_entity": entity,
                        "detected_by": detected_by})
-    df.columns = [c["column"] for c in schema]  # record keys = the redacted headers
+    df.columns = [c["column"] for c in schema]
     return schema
 
 
 def _header(name: str, entity: str | None, counts: Counter, tokens: pii.Tokens) -> str:
-    """A CSV without a header row makes its first data row the column names: a header can be PII too.
-    One that looks like its own column's values is masked like them; any other is scanned like free text."""
     if entity and (pii.entity_from_numbers([name]) or pii.entity_from_values([name]) == entity):
         counts[entity] += 1
         return pii.mask_value(entity, name, tokens)
@@ -90,7 +86,7 @@ def _header(name: str, entity: str | None, counts: Counter, tokens: pii.Tokens) 
 
 
 def process(file_type: str, content: bytes, max_inline_rows: int = MAX_INLINE_ROWS) -> tuple[dict, dict[str, str]]:
-    """Returns (result with tokens, token → original for the vault)."""
+    """Parse, mask PII, score sensitivity, and serialize a structured dataset."""
     counts, tokens = Counter(), pii.Tokens()
     tables = []
     warnings: list[str] = []

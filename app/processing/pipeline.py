@@ -1,11 +1,5 @@
-"""THE document flow, top to bottom. The worker calls `run_pipeline` for each queued document.
+"""End-to-end document processing flow orchestrated by background workers."""
 
-    PDF / image:  read text → classify → extract fields (per type) → redact full text → sensitivity → redact the file
-    CSV/XLSX/JSON: tables → mask PII columns and cells
-    then, only where rules can't (a notice's summary, bill fields the rules missed): the LLM gateway, which
-    decides by sensitivity_level what text may go (raw / redacted / nothing) and scans it before it leaves
-
-Each step is a plain function in its own package: reading/, classification/, extraction/, privacy/."""
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -66,7 +60,11 @@ EXTRACTORS: dict[DocumentType, Callable[[str, pii.Tokens], tuple[dict, list[dict
 
 def run_pipeline(doc: Document, content: bytes, gateway: LlmGateway | None = None,
                  ) -> tuple[dict, dict[str, str], bytes | None]:
-    """Returns (result shown to clients, token → original value for the vault, redacted file or None)."""
+    """Process raw document bytes through reading, extraction, redaction, and optional LLM assist.
+
+    Returns:
+        Tuple of ``(serialized_result, token_originals, redacted_pdf_or_none)``.
+    """
     if doc.file_type in tables.STRUCTURED_TYPES:
         return *tables.process(doc.file_type, content), None
     if doc.file_type in (".pdf", ".docx") or doc.file_type in reader.IMAGE_TYPES:
@@ -87,7 +85,7 @@ FAILED_CHECK = 0.5  # a field named in a validation error is doubtful
 
 
 def confidence(fields: dict | None, method: str, errors: list[str]) -> dict[str, FieldConfidence]:
-    """Per-field confidence + source (brief §4.6). Missing fields get 0."""
+    """Assign per-field confidence scores and provenance based on read method and validation errors."""
     source = SOURCES.get(method, "ocr_rule")
     out: dict[str, FieldConfidence] = {}
     for name, value in (fields or {}).items():
@@ -104,7 +102,7 @@ LLM_CONFIDENCE = 0.7
 def llm_assist(spec: TypeSpec | None, fields: dict | None, redacted_text: list[str], raw_text: str,
                sensitivity_level: SensitivityLevel, doc_id: str, gateway: LlmGateway,
                trace: list[dict]) -> set[str]:
-    """Asks the LLM only for what rules left empty. Returns the fields it filled."""
+    """Invoke the configured LLM step to populate missing fields without overwriting rule outputs."""
     if spec is None or not spec.llm_step or not fields:
         return set()
     variables: dict[str, str] = {}
@@ -129,7 +127,7 @@ def llm_assist(spec: TypeSpec | None, fields: dict | None, redacted_text: list[s
 def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.Tokens | None = None,
                  doc_id: str = "-", gateway: LlmGateway | None = None,
                  layout: Layout | None = None) -> tuple[dict, dict[str, str]]:
-    """Steps 2–5 on the page texts. Pass `tokens` to read `tokens.hidden` afterwards (what to black out in the file)."""
+    """Run classification, field extraction, PII redaction, sensitivity scoring, and LLM assist on text pages."""
     tokens = tokens if tokens is not None else pii.Tokens()
     text = "\n".join(pages)
     trace: list[dict] = [{"stage": "extract_text", "method": method, "pages": len(pages), "chars": len(text.strip())}]

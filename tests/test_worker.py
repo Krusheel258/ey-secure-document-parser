@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from app.domain.document import Document, Status
 from app.processing.worker import ProcessingWorker
-from app.queueing.job_queue import Job
+from app.storage.job_queue import Job
 from app.storage.document_repository import InMemoryDocumentRepository
 from app.storage.file_store import LocalFileStore
 from app.storage.vault import AESGCM, InMemoryVault

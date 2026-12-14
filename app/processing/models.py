@@ -1,4 +1,5 @@
-"""Canonical typed contracts for pipeline stages and the §4.6 API result."""
+"""Typed output contracts shared across pipeline stages and API responses."""
+
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,6 +10,8 @@ ConfidenceSource = Literal["deterministic", "ocr_rule", "llm", "local_model"]
 
 
 class FieldConfidence(BaseModel):
+    """Confidence score and provenance for an extracted field."""
+
     model_config = ConfigDict(extra="forbid")
 
     confidence: float = Field(ge=0.0, le=1.0)
@@ -16,7 +19,8 @@ class FieldConfidence(BaseModel):
 
 
 class ProcessingResult(BaseModel):
-    """Uniform output contract shared across all document types (PDF, image, DOCX, CSV/XLSX/JSON, UNKNOWN)."""
+    """Canonical structured result emitted for every processed document."""
+
     model_config = ConfigDict(extra="forbid")
 
     document_type: DocumentType

@@ -1,5 +1,5 @@
-"""Public notice fields (brief §4.3): title, issuing authority, date, reference number by rules; the short summary is
-the one thing rules can't write, so it comes from the LLM step (pipeline), which may also fill a field rules missed."""
+"""Rule-based metadata extractor for public notices and gazette notifications."""
+
 import re
 from functools import cache
 
@@ -20,6 +20,8 @@ HEADER_LINES = 20
 
 
 class NoticeRules(Rules):
+    """Heading and authority vocabulary loaded from ``public_notice/rules.yaml``."""
+
     titles: list[str]
     authority_starts: list[str]
     authority_contains: list[str]
@@ -27,6 +29,7 @@ class NoticeRules(Rules):
 
 
 def rules() -> NoticeRules:
+    """Load public notice extraction rules."""
     return load("extraction/public_notice/rules.yaml", NoticeRules)
 
 
@@ -45,6 +48,7 @@ def _first_line(pattern: str, text: str) -> str | None:
 
 
 def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
+    """Extract title, authority, date, and reference number; leave summary for LLM assist."""
     titles, authority = _patterns()
     header = "\n".join([line for line in text.splitlines() if line.strip()][:HEADER_LINES])
     date = (

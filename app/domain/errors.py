@@ -1,26 +1,29 @@
+"""Domain-level exceptions mapped to HTTP status codes by the API layer."""
+
+
 class DomainError(Exception):
-    """A rule of our service was broken. The API layer decides which HTTP status each one becomes."""
+    """Base exception for business-rule and invariant violations."""
 
 
 class UnsupportedFileType(DomainError):
-    pass
+    """Raised when an upload extension or content signature is not permitted."""
 
 
 class FileTooLarge(DomainError):
-    pass
+    """Raised when an uploaded payload exceeds the configured byte limit."""
 
 
 class EmptyFile(DomainError):
-    pass
+    """Raised when an uploaded payload contains zero bytes."""
 
 
 class DocumentNotFound(DomainError):
-    pass
+    """Raised when a document or derived artifact cannot be located."""
 
 
 class VaultEntryGone(DomainError):
-    """Retention ran out or the document was deleted: the originals are shredded."""
+    """Raised when vault keys have expired or been explicitly shredded."""
 
 
 class InvalidStateError(DomainError):
-    """Operation not allowed in the document's current lifecycle state."""
+    """Raised when an operation is disallowed in the document's current state."""
