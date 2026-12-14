@@ -1,6 +1,21 @@
-"""Small text-matching helpers shared by classification, extraction and privacy, so each job is written once."""
+"""Small text-matching and tree-walking helpers shared across processing and service layers."""
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from typing import Any
+
+
+def map_strings(node: Any, fn: Callable[[str], str], *, keys: bool = False) -> Any:
+    """Apply `fn` to every string in nested dicts/lists; optionally transform dict keys too."""
+    if isinstance(node, str):
+        return fn(node)
+    if isinstance(node, list):
+        return [map_strings(item, fn, keys=keys) for item in node]
+    if isinstance(node, dict):
+        return {
+            (fn(k) if keys and isinstance(k, str) else k): map_strings(v, fn, keys=keys)
+            for k, v in node.items()
+        }
+    return node
 
 
 def any_of(words: Iterable[str], *, regex: bool = False) -> str:

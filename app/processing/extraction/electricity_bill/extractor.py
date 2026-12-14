@@ -3,11 +3,12 @@ field each value is, using the label words near it as context → typed + checke
 No LLM: rules are exact, free and keep PII local (brief §4.3). The label context is the brief's §4.4 context rule."""
 
 import re
+import threading
 from datetime import date, datetime
 from decimal import Decimal
 from functools import cache
 
-from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
+from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer, RecognizerRegistry
 from pydantic import BaseModel, field_validator
 
 from app.core.rules import Rules, load, load_dir
@@ -130,14 +131,24 @@ def templates() -> list[Board]:
         for board in load_dir("extraction/electricity_bill/boards", Board)]
 
 
-@cache
+_BILL_ENGINE_LOCK = threading.Lock()
+_BILL_ENGINE: AnalyzerEngine | None = None
+
+
 def _engine() -> AnalyzerEngine:
-    """The shared PII engine (spaCy loaded once) plus the value recognizers. Other stages ask only for their own
-    entities, so these extra recognizers never change what they find."""
-    engine = pii.analyzer()
-    for recognizer in VALUE_RECOGNIZERS:
-        engine.registry.add_recognizer(recognizer)
-    return engine
+    """Dedicated AnalyzerEngine sharing only the loaded spaCy nlp_engine: adding value recognizers never mutates pii.analyzer()."""
+    global _BILL_ENGINE
+    if _BILL_ENGINE is not None:
+        return _BILL_ENGINE
+    with _BILL_ENGINE_LOCK:
+        if _BILL_ENGINE is None:
+            shared_nlp = pii.analyzer().nlp_engine
+            registry = RecognizerRegistry()
+            registry.load_predefined_recognizers(nlp_engine=shared_nlp)
+            for recognizer in VALUE_RECOGNIZERS:
+                registry.add_recognizer(recognizer)
+            _BILL_ENGINE = AnalyzerEngine(nlp_engine=shared_nlp, registry=registry)
+    return _BILL_ENGINE
 
 
 def match_template(text: str) -> Board | None:
@@ -299,9 +310,10 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
                 "redaction_counts": {}}, [{"stage": "extract_fields", "found": 0, "reason": "no board template"}]
     tokens.keep.update(template.match_any)  # the board's own name ("BESCOM") is an organisation, never a person
     values, warnings = extract_fields(text, template)
+    extracted_count = len([f for f in EbBill.model_fields if f not in ("board_name", "state", "other_charges")])
     trace = [{"stage": "extract_fields", "method": "value first (Presidio recognizers) + label context",
               "llm_used": False, "found": sum(v is not None for k, v in values.items() if k != "other_charges"),
-              "of": len(EbBill.model_fields) - 3,  # minus board_name, state (template) and other_charges
+              "of": extracted_count,
               "other_charges": len(values["other_charges"])}]
 
     counts = {}

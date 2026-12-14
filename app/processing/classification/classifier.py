@@ -1,6 +1,7 @@
 """Which kind of document is this? Decides which fields to extract, never how sensitive the document is (that
 comes from the data: privacy/sensitivity.py). The entry point is ClassificationPipeline: an ordered list of local
 stages; the first confident answer wins. Today one stage (rules); see ARCHITECTURE.md for Phase 2."""
+import json
 import logging
 import time
 from functools import cache
@@ -45,11 +46,11 @@ class ClassificationPipeline:
     def _log(result: ClassificationResult, ctx: DocumentContext, seconds: float) -> None:
         """One structured line per document, for measuring Phase 1 accuracy: labels, scores, rule hit counts,
         latency. Never text: the hits are rule words, but even those stay out of the log."""
-        log.info("classification %s", {
+        log.info("classification %s", json.dumps({
             "label": result.label, "decision_source": result.decision_source,
             "needs_fallback": result.needs_fallback, "read_method": ctx.read_method, "pages": ctx.pages,
             "latency_ms": round(seconds * 1000, 1),
-            "scores": {s.document_type: {"total": s.total, "evidence": s.evidence} for s in result.scores}})
+            "scores": {s.document_type: {"total": s.total, "evidence": s.evidence} for s in result.scores}}))
 
 
 @cache

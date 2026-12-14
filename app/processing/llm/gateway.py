@@ -105,7 +105,9 @@ class LlmGateway:
             trace["injection_flags"] = found
         user = step.render(document, **variables)
         trace["prompt_sha256"] = hashlib.sha256(f"{step.system}\n{user}".encode()).hexdigest()
-        if route != "raw" and (found := presend_scan.findings(f"{step.system}\n{user}")):
+        # Run the pre-send scan on EVERY outgoing call (on PUBLIC/raw, allow non-personal places like city names).
+        scan_entities = presend_scan.raw_checked_entities() if route == "raw" else None
+        if found := presend_scan.findings(f"{step.system}\n{user}", entities=scan_entities):
             trace["presend_findings"] = found  # entity types only, never values
             return self._done(None, trace, doc_id, "blocked_presend_scan")
 

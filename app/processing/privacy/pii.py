@@ -4,14 +4,14 @@ Masking = one policy (mask_value), from redaction.yaml: per entity type token / 
 then stricter per sensitivity level (apply_level).
 Context rules (LabelledValue) add Aadhaar-by-label, ADDRESS, honorific names and survey numbers."""
 
-import json
 import re
+import threading
 from collections import Counter
-from functools import cache
 from typing import Literal
 
 from presidio_analyzer import (
     AnalyzerEngine,
+    BatchAnalyzerEngine,
     EntityRecognizer,
     Pattern,
     PatternRecognizer,
@@ -27,10 +27,19 @@ from pydantic import Field
 
 from app.core.rules import Rules, load
 from app.domain.document import SensitivityLevel
-from app.processing.text_match import any_of
+from app.processing.text_match import any_of, map_strings
 
 REMOVED = "[REMOVED]"
 Strategy = Literal["token", "mask", "remove", "keep"]
+TOKEN_RE = re.compile(r"<([A-Z_]+)_\d+>")
+
+
+def token_type(token: str) -> str:
+    """Extract entity name from a token such as '<PERSON_1>'."""
+    m = TOKEN_RE.fullmatch(token)
+    if not m:
+        raise ValueError(f"invalid token: {token!r}")
+    return m.group(1)
 
 
 class LabelledRule(Rules):
@@ -86,7 +95,8 @@ class Tokens:
         self.found: set[str] = set()  # entity types seen in this document (drives its sensitivity)
         self.keep: set[str] = set()   # known non-personal names in this document (the matched board's own names)
 
-    def __call__(self, entity: str, value: str) -> str:
+    def tokenize(self, entity: str, value: str) -> str:
+        """Assign or reuse a deterministic per-document token like '<PERSON_1>'."""
         if (typed := self.hidden.get(value.strip(), "")).startswith("<"):
             return typed  # first typing wins: a label already said what this is; NER's later guess doesn't re-type it
         key = (entity, value.strip())
@@ -97,6 +107,14 @@ class Tokens:
             self._by_value[key], self.originals[token] = token, value
         self.hidden[value.strip()] = self._by_value[key]
         return self._by_value[key]
+
+    def __call__(self, entity: str, value: str) -> str:
+        return self.tokenize(entity, value)
+
+    def hide(self, entity: str, value: str, shown: str) -> None:
+        """Record an irreversible redaction (masked or removed) without placing it in the vault."""
+        self.hidden[value.strip()] = shown.strip()
+        self.found.add(entity)
 
 
 AADHAAR_DIGITS = 12
@@ -144,25 +162,58 @@ class LabelledValue(EntityRecognizer):
 NER_MODEL = "en_core_web_trf"
 
 
-@cache
+_ENGINE_LOCK = threading.RLock()
+_ANALYZER: AnalyzerEngine | None = None
+_BATCH_ANALYZER: BatchAnalyzerEngine | None = None
+_ANONYMIZER: AnonymizerEngine | None = None
+
+
 def analyzer() -> AnalyzerEngine:
-    """Built once per process: loading the spaCy model takes seconds and a few hundred MB."""
-    nlp = NlpEngineProvider(nlp_configuration={
-        "nlp_engine_name": "spacy", "models": [{"lang_code": "en", "model_name": NER_MODEL}]}).create_engine()
-    engine = AnalyzerEngine(nlp_engine=nlp)
-    engine.registry.add_recognizer(InAadhaarRecognizer())  # regex + Verhoeff checksum; off by default
-    engine.registry.add_recognizer(InPanRecognizer())  # off by default
-    engine.registry.add_recognizer(PatternRecognizer(
-        supported_entity="IFSC", patterns=[Pattern("ifsc", r"\b[A-Z]{4}0[A-Z0-9]{6}\b", 0.6)]))
-    for rule in rules().labelled:
-        label = rule.label.replace("{honorifics}", any_of(rules().honorifics))
-        engine.registry.add_recognizer(LabelledValue(rule.entity, label, rule.value, rule.score))
-    return engine
+    """Built once per process under a lock: loading spaCy takes seconds and a few hundred MB."""
+    global _ANALYZER
+    if _ANALYZER is not None:
+        return _ANALYZER
+    with _ENGINE_LOCK:
+        if _ANALYZER is None:
+            nlp = NlpEngineProvider(nlp_configuration={
+                "nlp_engine_name": "spacy", "models": [{"lang_code": "en", "model_name": NER_MODEL}]}).create_engine()
+            engine = AnalyzerEngine(nlp_engine=nlp)
+            engine.registry.add_recognizer(InAadhaarRecognizer())  # regex + Verhoeff checksum; off by default
+            engine.registry.add_recognizer(InPanRecognizer())  # off by default
+            engine.registry.add_recognizer(PatternRecognizer(
+                supported_entity="IFSC", patterns=[Pattern("ifsc", r"\b[A-Z]{4}0[A-Z0-9]{6}\b", 0.6)]))
+            for rule in rules().labelled:
+                label = rule.label.replace("{honorifics}", any_of(rules().honorifics))
+                engine.registry.add_recognizer(LabelledValue(rule.entity, label, rule.value, rule.score))
+            _ANALYZER = engine
+    return _ANALYZER
 
 
-@cache
+def _batch_analyzer() -> BatchAnalyzerEngine:
+    global _BATCH_ANALYZER
+    if _BATCH_ANALYZER is not None:
+        return _BATCH_ANALYZER
+    with _ENGINE_LOCK:
+        if _BATCH_ANALYZER is None:
+            _BATCH_ANALYZER = BatchAnalyzerEngine(analyzer_engine=analyzer())
+    return _BATCH_ANALYZER
+
+
+def warmup() -> None:
+    """Preload the NLP engine and anonymizer at startup so /ready reflects real readiness."""
+    analyzer()
+    _batch_analyzer()
+    _anonymizer()
+
+
 def _anonymizer() -> AnonymizerEngine:
-    return AnonymizerEngine()
+    global _ANONYMIZER
+    if _ANONYMIZER is not None:
+        return _ANONYMIZER
+    with _ENGINE_LOCK:
+        if _ANONYMIZER is None:
+            _ANONYMIZER = AnonymizerEngine()
+    return _ANONYMIZER
 
 
 def entity_from_header(header: str) -> str | None:
@@ -221,8 +272,7 @@ def mask_value(entity: str, value: str, tokens: Tokens) -> str:
     if how == "token":
         return tokens(entity, value)
     shown = _mask(value) if how == "mask" else REMOVED
-    tokens.hidden[value.strip()] = shown.strip()
-    tokens.found.add(entity)
+    tokens.hide(entity, value, shown)
     return shown
 
 
@@ -231,7 +281,7 @@ def apply_level(result: dict, tokens: Tokens, level: SensitivityLevel) -> dict:
     is swapped everywhere in the result, and its original leaves the vault list (nothing left to rehydrate)."""
     swaps = {}
     for token, value in list(tokens.originals.items()):
-        how = strategy(token[1:].rsplit("_", 1)[0], level)
+        how = strategy(token_type(token), level)
         if how != "token":
             swaps[token] = {"mask": _mask(value), "remove": REMOVED, "keep": value}[how]
             del tokens.originals[token]
@@ -243,10 +293,7 @@ def apply_level(result: dict, tokens: Tokens, level: SensitivityLevel) -> dict:
                 del tokens.hidden[value]  # kept: nothing to black out in the file
             else:
                 tokens.hidden[value] = swaps[shown]
-    text = json.dumps(result)
-    for token, shown in swaps.items():
-        text = text.replace(token, json.dumps(shown)[1:-1])  # tokens end in ">": <X_1> can't match inside <X_10>
-    return json.loads(text)
+    return map_strings(result, lambda s: TOKEN_RE.sub(lambda m: swaps.get(m[0], m[0]), s), keys=True)
 
 
 MIN_SCORE = 0.4  # Presidio's weakest patterns (a PAN-shaped "16-11-2026" scores 0.05) are guesses, not findings
@@ -273,18 +320,45 @@ def _one_line(hit: RecognizerResult, text: str) -> RecognizerResult:
     return hit
 
 
-def redact_text(text: str, tokens: Tokens, entities: list[str] = ENTITIES) -> tuple[str, Counter]:
-    """Free text: find each PII span and mask it in place. Returns the text and a count per entity."""
-    hits = [_one_line(h, text) for h in analyzer().analyze(text, language="en", entities=entities,
-                                                         score_threshold=MIN_SCORE)
-            # a bare place ("Chennai" in a city column) is not personal data; a place inside longer text is
-            if not (h.entity_type == "LOCATION" and _covers(h, text))
-            and has_shape(h, text) and text[h.start:h.end].strip() not in tokens.keep]
+def _filter_hits(hits: list[RecognizerResult], text: str, tokens: Tokens) -> list[RecognizerResult]:
+    return [
+        _one_line(h, text) for h in hits
+        if not (h.entity_type == "LOCATION" and _covers(h, text))
+        and has_shape(h, text) and text[h.start:h.end].strip() not in tokens.keep
+    ]
+
+
+def _anonymize_hits(text: str, hits: list[RecognizerResult], tokens: Tokens) -> tuple[str, Counter]:
     if not hits:
         return text, Counter()
     operators = {e: OperatorConfig("custom", {"lambda": lambda v, e=e: mask_value(e, v, tokens)}) for e in ENTITIES}
     result = _anonymizer().anonymize(text=text, analyzer_results=hits, operators=operators)
     return result.text, Counter(item.entity_type for item in result.items)
+
+
+def redact_text(text: str, tokens: Tokens, entities: list[str] = ENTITIES) -> tuple[str, Counter]:
+    """Free text: find each PII span and mask it in place. Returns the text and a count per entity."""
+    raw_hits = analyzer().analyze(text, language="en", entities=entities, score_threshold=MIN_SCORE)
+    return _anonymize_hits(text, _filter_hits(raw_hits, text, tokens), tokens)
+
+
+def redact_texts(texts: list[str], tokens: Tokens, entities: list[str] = ENTITIES,
+                 batch_size: int = 64) -> tuple[list[str], Counter]:
+    """Batch free-text redaction using Presidio BatchAnalyzerEngine (avoids per-cell spaCy overhead)."""
+    non_empty_idx = [i for i, t in enumerate(texts) if t.strip()]
+    if not non_empty_idx:
+        return list(texts), Counter()
+    inputs = [texts[i] for i in non_empty_idx]
+    batch_hits = list(_batch_analyzer().analyze_iterator(
+        inputs, language="en", batch_size=batch_size, entities=entities, score_threshold=MIN_SCORE,
+    ))
+    out = list(texts)
+    total: Counter = Counter()
+    for idx, text, raw_hits in zip(non_empty_idx, inputs, batch_hits):
+        cleaned, counts = _anonymize_hits(text, _filter_hits(raw_hits, text, tokens), tokens)
+        out[idx] = cleaned
+        total += counts
+    return out, total
 
 
 def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
@@ -305,21 +379,15 @@ def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
 def redact_strings[T](value: T, tokens: Tokens, counts: Counter, entities: list[str] = FIELD_ENTITIES) -> T:
     """Every string inside fields/headers cut from the raw text: values already hidden, then NER + rules.
     Extractors pick fields by layout, not by PII, so a notice's authority line can hold a name and a phone."""
-    if isinstance(value, str):
-        if tokens.hidden.get(value.strip(), "").startswith("<LOCATION_"):
-            # shortcut: a name NER mistyped as a place elsewhere would stay readable as a whole field; NER on one
-            # bare word can't settle it ("Tambaram" reads as a person); record who typed a value if this shows up
-            return value  # a bare place ("Tambaram" office) stays, as in a city column
-        # places stay readable in fields (sensitivity.yaml: not personal; a home address is ADDRESS): the
-        # "Tambaram" registrar office, and NER's false places like "Guntas" (a land unit) don't spread into fields
-        text, c = redact_text(replace_known(value, tokens, skip="<LOCATION_"), tokens, entities)
+    def _redact_one(text: str) -> str:
+        if tokens.hidden.get(text.strip(), "").startswith("<LOCATION_"):
+            # bare location stays readable as a whole field (e.g., "Tambaram" office)
+            return text
+        cleaned, c = redact_text(replace_known(text, tokens, skip="<LOCATION_"), tokens, entities)
         counts.update(c)
-        return text
-    if isinstance(value, dict):
-        return {k: redact_strings(v, tokens, counts, entities) for k, v in value.items()}
-    if isinstance(value, list):
-        return [redact_strings(v, tokens, counts, entities) for v in value]
-    return value
+        return cleaned
+
+    return map_strings(value, _redact_one)
 
 
 def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:

@@ -10,7 +10,9 @@ from app.processing.text_match import any_of, first_match
 DATE = (r"\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b"
         r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+\d{4}\b"
         r"|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}\b")
+LABELED_DATE = rf"(?:Dated|Date)\s*[:\-]?\s*({DATE})"
 REFERENCE = r"((?:S\.O\.|G\.S\.R\.)\s*\d+\s*\(E\)|(?:F\.\s*No\.|Ref\.?\s*No\.?|No\.)\s*[:\-]?\s*[\w/().-]*\d[\w/().-]*)"
+HEADER_LINES = 20
 
 
 class NoticeRules(Rules):
@@ -40,11 +42,19 @@ def _first_line(pattern: str, text: str) -> str | None:
 
 def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     titles, authority = _patterns()
+    header = "\n".join([line for line in text.splitlines() if line.strip()][:HEADER_LINES])
+    date = (
+        _first_line(LABELED_DATE, header)
+        or _first_line(DATE, header)
+        or _first_line(LABELED_DATE, text)
+        or _first_line(DATE, text)
+    )
+    reference = _first_line(REFERENCE, header) or _first_line(REFERENCE, text)
     fields = {
         "title": _first_line(titles, text) or next((line.strip() for line in text.splitlines() if line.strip()), None),
-        "issuing_authority": _first_line(authority, text),
-        "date": _first_line(DATE, text),
-        "reference_number": _first_line(REFERENCE, text),
+        "issuing_authority": _first_line(authority, header) or _first_line(authority, text),
+        "date": date,
+        "reference_number": reference,
         "summary": None,  # LLM step
     }
     found = sum(v is not None for v in fields.values())

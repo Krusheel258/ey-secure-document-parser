@@ -117,6 +117,11 @@ def _redact_digital(out: pymupdf.Document, src: pymupdf.Document, number: int, p
     page = out[-1]
     for box, label in page_boxes:
         page.add_redact_annot(box, text=label, fontsize=6, fill=(0, 0, 0), text_color=(1, 1, 1))
+    # Embedded images on digital pages (QR codes, barcodes, signatures, passport photos) are not OCR'd
+    # when < 50% of the page, so blank them when redacting PII to prevent image-channel leaks.
+    if page_boxes:
+        for img in src[number].get_image_info():
+            page.add_redact_annot(pymupdf.Rect(img["bbox"]), fill=(0, 0, 0))
     page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS)
 
 
