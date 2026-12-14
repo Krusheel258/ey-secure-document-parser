@@ -77,7 +77,10 @@ def test_same_file_twice_gives_same_id_and_one_stored_file(client, tmp_path):
 
 
 def test_different_files_give_different_ids(client):
-    assert upload(client, content=b"a").json()["document_id"] != upload(client, content=b"b").json()["document_id"]
+    assert (
+        upload(client, content=b"%PDF-1.4\na").json()["document_id"]
+        != upload(client, content=b"%PDF-1.4\nb").json()["document_id"]
+    )
 
 
 @pytest.mark.parametrize("name", ["virus.exe", "notes.txt", "noextension"])
