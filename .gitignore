@@ -10,3 +10,6 @@ __pycache__/
 *.log
 .DS_Store
 data/
+
+# internal working notes and the assignment PDF stay local
+docs/internal/

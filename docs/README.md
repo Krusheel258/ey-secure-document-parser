@@ -1,31 +1,33 @@
 # Documentation
 
+![Architecture](architecture.svg)
+
+## The brief's deliverables (repository root)
+
 | Document | What it answers |
 |---|---|
-| [`../README.md`](../README.md) | How to run it (`docker compose up --build`), configuration, API, example output |
-| [`../DESIGN.md`](../DESIGN.md) | Architecture, PII data flow (trusted vs untrusted zone), threat model, trade-offs, scaling to ~1M docs/month |
-| [`architecture.drawio`](architecture.drawio) | Diagrams (open in [diagrams.net](https://app.diagrams.net) or the VS Code Draw.io extension): page 1 system architecture, page 2 request flow |
-| [`../EVALUATION.md`](../EVALUATION.md) | Measured accuracy: classification, exact field match (generator set + realistic samples), PII precision/recall, NER bake-off, latency |
-| [`BUILD-LOG.md`](BUILD-LOG.md) | How it was built, step by step: every decision, user correction, mistake and fix, in order |
-| [`../SUBMISSION.md`](../SUBMISSION.md) | What was built, time spent, what was skipped, use of AI assistants |
-| [`../samples/README.md`](../samples/README.md) | The 12 realistic synthetic samples, which real layout each one copies |
+| [`README.md`](../README.md) | Setup and run (`docker compose up --build`), sample requests and responses, DPDP alignment, performance and cost, assumptions and limitations |
+| [`DESIGN.md`](../DESIGN.md) | Architecture, PII data flow (trusted vs untrusted zone), threat model, trade-offs, scaling to ~1M documents/month |
+| [`EVALUATION.md`](../EVALUATION.md) | Measured field accuracy and PII precision/recall, the classifier, the name-model bake-off, latency |
+| [`SUBMISSION.md`](../SUBMISSION.md) | What was built, what was not, use of AI assistants |
+
+## Supporting documents (this folder)
+
+| Document | What it answers |
+|---|---|
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Diagrams: system, request sequence, where PII lives, sensitivity routing, classification, job states, data model, code map |
+| [`DECISIONS.md`](DECISIONS.md) | 34 design decisions: what we chose, why, what we rejected |
+| [`ASSUMPTIONS.md`](ASSUMPTIONS.md) | How we read the ambiguous parts of the brief; known limitations, measured |
+| [`RESEARCH.md`](RESEARCH.md) | Prior art and real-document study behind each choice (bill layouts, deeds, masking rules, OCR, gateway, NER bake-off) |
+| [`WALKTHROUGH.md`](WALKTHROUGH.md) | Answers to the brief's six walkthrough topics, each pointing to the code |
+| [`BUILD-LOG.md`](BUILD-LOG.md) | How it was built, step by step: decisions, corrections, mistakes and fixes, in order |
+| [`architecture.drawio`](architecture.drawio) | Editable diagrams (diagrams.net or the VS Code Draw.io extension): system architecture, request flow |
+| [`../samples/README.md`](../samples/README.md) | The 12 realistic synthetic samples and which public layout each one copies |
 
 ## Try it
 
-- **UI:** `http://localhost:8000/`: enter an API key from `API_KEYS`, drop a file, watch it process, rehydrate (rehydrator key
-  only, audited), download the redacted PDF.
+- **UI:** `http://localhost:8000/`: enter an API key from `API_KEYS`, drop a file, watch it process, rehydrate (rehydrator
+  key only, audited), download the redacted PDF.
 - **Swagger:** `http://localhost:8000/docs`: press **Authorize**, paste the `X-API-Key`, call any route.
 - **Evaluate:** `uv run python -m eval.run_eval` (generator set) · `uv run python -m eval.local_real_eval samples` (realistic set).
-
-## Architecture in one picture
-
-```mermaid
-flowchart LR
-  C["UI / Swagger<br/>X-API-Key"] --> A["FastAPI<br/>auth · BodyLimit · magic bytes"]
-  A --> S["DocumentService<br/>dedupe · encrypt · enqueue"]
-  S --> P[("Postgres<br/>records · vault · queue · audit")]
-  P --> W["Worker"]
-  W --> R["read → classify → extract → detect PII<br/>→ tokens/vault → sensitivity → redact file"]
-  R --> G["LLM Gateway<br/>policy → pre-send scan → call → validate → response scan"]
-  G -. "tokens only (raw only if PUBLIC)" .-> L["External LLM<br/>(untrusted)"]
-```
+- **Test:** `uv run pytest -q`.

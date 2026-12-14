@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="540" viewBox="0 0 1260 540" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b91c1c"/>
+    </marker>
+  </defs>
+  <rect width="1260" height="540" fill="#ffffff"/>
+  <text x="630" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#0f172a">Secure Document Parser: ingestion → classification → extraction → redaction → LLM gateway → validation → storage</text>
+
+  <!-- zones -->
+  <rect x="20" y="50" width="1000" height="440" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="2" stroke-dasharray="8 5"/>
+  <text x="34" y="72" font-size="13" font-weight="bold" fill="#15803d">TRUSTED ZONE: raw data only in worker memory or encrypted at rest</text>
+  <rect x="1040" y="50" width="200" height="440" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="2" stroke-dasharray="8 5"/>
+  <text x="1140" y="72" text-anchor="middle" font-size="13" font-weight="bold" fill="#b91c1c">UNTRUSTED ZONE</text>
+
+  <!-- pipeline row -->
+  <g font-size="11" fill="#1e293b" text-anchor="middle">
+    <rect x="40" y="100" width="120" height="110" rx="8" fill="#e0f2fe" stroke="#0284c7"/>
+    <text x="100" y="122" font-size="14" font-weight="bold">1 Ingestion</text>
+    <text x="100" y="146">FastAPI · API key</text><text x="100" y="164">magic bytes · size cap</text><text x="100" y="182">SHA-256 dedupe</text><text x="100" y="200">encrypt · enqueue</text>
+
+    <rect x="180" y="100" width="120" height="110" rx="8" fill="#e0f2fe" stroke="#0284c7"/>
+    <text x="240" y="122" font-size="14" font-weight="bold">2 Classification</text>
+    <text x="240" y="146">local rules only</text><text x="240" y="164">scored signals</text><text x="240" y="182">ambiguity margin</text><text x="240" y="200">UNKNOWN fails closed</text>
+
+    <rect x="320" y="100" width="120" height="110" rx="8" fill="#e0f2fe" stroke="#0284c7"/>
+    <text x="380" y="122" font-size="14" font-weight="bold">3 Extraction</text>
+    <text x="380" y="146">PyMuPDF · Tesseract</text><text x="380" y="164">EB bill (YAML boards)</text><text x="380" y="182">sale deed · notice</text><text x="380" y="200">CSV · XLSX · JSON</text>
+
+    <rect x="460" y="100" width="120" height="110" rx="8" fill="#fef9c3" stroke="#ca8a04"/>
+    <text x="520" y="122" font-size="14" font-weight="bold">4 Redaction</text>
+    <text x="520" y="146">Presidio + trf NER</text><text x="520" y="164">Verhoeff · context</text><text x="520" y="182">tokens · masks</text><text x="520" y="200">sensitivity level</text>
+
+    <rect x="600" y="100" width="120" height="110" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+    <text x="660" y="122" font-size="14" font-weight="bold">5 LLM Gateway</text>
+    <text x="660" y="146">policy by level</text><text x="660" y="164">spotlight · defuse</text><text x="660" y="182">pre-send PII scan</text><text x="660" y="200">fail closed</text>
+
+    <rect x="740" y="100" width="120" height="110" rx="8" fill="#e0f2fe" stroke="#0284c7"/>
+    <text x="800" y="122" font-size="14" font-weight="bold">6 Validation</text>
+    <text x="800" y="146">Pydantic, no extras</text><text x="800" y="164">response PII scan</text><text x="800" y="182">re-check fields</text><text x="800" y="200">confidence · source</text>
+
+    <rect x="880" y="100" width="120" height="110" rx="8" fill="#e0f2fe" stroke="#0284c7"/>
+    <text x="940" y="122" font-size="14" font-weight="bold">7 Storage</text>
+    <text x="940" y="146">redacted JSON</text><text x="940" y="164">redacted PDF</text><text x="940" y="182">re-OCR verified</text><text x="940" y="200">audit · llm_calls</text>
+
+    <rect x="1060" y="100" width="160" height="110" rx="8" fill="#ffffff" stroke="#dc2626" stroke-width="2"/>
+    <text x="1140" y="126" font-size="14" font-weight="bold">External LLM</text>
+    <text x="1140" y="150">OpenAI-compatible</text><text x="1140" y="168">any vendor by LLM_*</text><text x="1140" y="186">or MockProvider</text>
+  </g>
+
+  <g stroke="#334155" stroke-width="1.6" fill="none" marker-end="url(#a)">
+    <line x1="160" y1="155" x2="178" y2="155"/><line x1="300" y1="155" x2="318" y2="155"/>
+    <line x1="440" y1="155" x2="458" y2="155"/><line x1="580" y1="155" x2="598" y2="155"/>
+    <line x1="720" y1="155" x2="738" y2="155"/><line x1="860" y1="155" x2="878" y2="155"/>
+  </g>
+  <!-- gateway <-> LLM -->
+  <path d="M660,100 L660,86 L1140,86 L1140,98" stroke="#b91c1c" stroke-width="2" fill="none" marker-end="url(#r)"/>
+  <text x="850" y="81" text-anchor="middle" font-size="11" fill="#b91c1c" font-weight="bold">tokens only · raw only if PUBLIC · RESTRICTED: no call</text>
+  <path d="M1140,210 L1140,232 L800,232 L800,212" stroke="#b91c1c" stroke-width="2" fill="none" marker-end="url(#r)"/>
+  <text x="880" y="248" text-anchor="middle" font-size="11" fill="#b91c1c">reply → schema + PII scan</text>
+
+  <!-- stores -->
+  <g font-size="11" fill="#1e293b" text-anchor="middle">
+    <rect x="40" y="300" width="260" height="90" rx="8" fill="#f1f5f9" stroke="#475569"/>
+    <text x="170" y="324" font-size="14" font-weight="bold">Encrypted FileStore</text>
+    <text x="170" y="346">originals + redacted PDFs, no filenames</text><text x="170" y="364">AES-256-GCM · HKDF subkey · AAD file:&lt;id&gt;</text>
+
+    <rect x="340" y="300" width="280" height="90" rx="8" fill="#f1f5f9" stroke="#475569"/>
+    <text x="480" y="324" font-size="14" font-weight="bold">Token Vault</text>
+    <text x="480" y="346">token → original value (Aadhaar never stored)</text><text x="480" y="364">per-document key, wrapped; keys apart from data</text>
+
+    <rect x="660" y="300" width="340" height="90" rx="8" fill="#f1f5f9" stroke="#475569"/>
+    <text x="830" y="324" font-size="14" font-weight="bold">PostgreSQL</text>
+    <text x="830" y="346">documents (redacted result) · jobs (FOR UPDATE SKIP LOCKED)</text><text x="830" y="364">audit_events · llm_calls (prompt SHA-256, never text)</text>
+  </g>
+  <g stroke="#475569" stroke-width="1.4" fill="none" marker-end="url(#a)" stroke-dasharray="4 3">
+    <line x1="100" y1="210" x2="100" y2="298"/>
+    <line x1="520" y1="210" x2="520" y2="298"/>
+    <line x1="985" y1="210" x2="985" y2="298"/>
+  </g>
+
+  <!-- notes -->
+  <g font-size="12" fill="#334155">
+    <text x="40" y="420">• Steps 2–7 run in one worker process (python -m app.worker): decrypted text never leaves its memory and is never logged.</text>
+    <text x="40" y="442">• Read API returns tokens by default; ?rehydrate=true needs the rehydrator role, reads the vault, and writes an audit event.</text>
+    <text x="40" y="464">• Retention sweep deletes files, vault keys and records after RETENTION_DAYS. Logs carry ids, counts and hashes only.</text>
+  </g>
+  <g font-size="12" fill="#7f1d1d">
+    <text x="1060" y="300">Sees only:</text>
+    <text x="1060" y="320">• &lt;PERSON_1&gt;-style tokens</text>
+    <text x="1060" y="340">• masked Aadhaar</text>
+    <text x="1060" y="360">• raw text of PUBLIC docs</text>
+    <text x="1060" y="380">  with no PII found</text>
+    <text x="1060" y="410">Never sees:</text>
+    <text x="1060" y="430">• originals, vault, files</text>
+    <text x="1060" y="450">• RESTRICTED documents</text>
+  </g>
+</svg>
