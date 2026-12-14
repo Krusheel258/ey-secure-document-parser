@@ -1,7 +1,7 @@
 # Sensitivity derives from detected PII content and document-type minimums:
 # PUBLIC -> raw; INTERNAL / CONFIDENTIAL -> redacted tokens; RESTRICTED -> no external LLM.
 
-restricted_entities: [IN_AADHAAR, IN_PAN]  # Government ID numbers escalate any document to RESTRICTED.
+restricted_entities: [IN_AADHAAR, IN_PAN, IN_PASSPORT, IN_VOTER]  # Government ID numbers escalate any document to RESTRICTED.
 internal_entities: [PERSON]                 # Standalone names (e.g. signatory officer) require redaction before LLM.
 not_personal: [LOCATION, IFSC, IN_PINCODE]  # Non-identifying geographic/branch codes.
 # any other detected entity (phone, email, account/consumer number…) → CONFIDENTIAL

@@ -217,9 +217,9 @@ def test_a_bill_whose_name_was_missed_never_reaches_the_llm():
 
 
 def test_labelled_bank_account_and_uan_are_hidden():
-    from app.processing import pipeline
-    result, _ = pipeline.process_text(["PAYSLIP\nBank A/c No: 50100277341892   UAN: 101722349981\nNet Pay: 36,920.00"])
-    text = " ".join(result["redacted_text"])
+    pages, _ = pii.redact_pages(["PAYSLIP\nBank A/c No: 50100277341892   UAN: 101722349981\nNet Pay: 36,920.00"],
+                                Tokens())
+    text = " ".join(pages)
     assert "50100277341892" not in text and "101722349981" not in text and "36,920.00" in text
 
 
@@ -240,3 +240,17 @@ def test_people_nested_in_a_json_list_are_hidden():
     result, _ = tables.process(".json", json.dumps(doc).encode())
     shown = json.dumps(result)
     assert not [v for v in ("Sameer Joshi", "Ritu Agarwal", "9922334455", "9890011223") if v in shown]
+
+
+def test_an_unknown_document_releases_no_text():
+    from app.processing import pipeline
+    result, _ = pipeline.process_text(["EMPNAME                 Asha Verghese           STD DAYS        30.00\nNET PAY 41,000"])
+    assert result["document_type"] == "UNKNOWN" and result["redacted_text"] is None
+    assert "Asha" not in str(result)
+
+
+def test_more_indian_ids_are_found():
+    from app.processing.privacy.engine import ENTITIES
+    text = "Passport No: K8823451, Voter ID: ABC1234567, Vehicle No: KA05MN1234, GSTIN: 29ABCDE1234F1Z5"
+    found = {h.entity_type for h in pii.analyzer().analyze(text, language="en", entities=ENTITIES)}
+    assert {"IN_PASSPORT", "IN_VOTER", "IN_VEHICLE_REGISTRATION", "IN_GSTIN"} <= found

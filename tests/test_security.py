@@ -80,7 +80,8 @@ def test_eb_extractor_does_not_mutate_shared_pii_analyzer():
 def test_digital_pdf_embedded_images_are_redacted_across_pages():
     doc = pymupdf.open()
     p1 = doc.new_page()
-    p1.insert_text((72, 72), "BESCOM\nConsumer Name: Priya Sharma\nConsumer No.: 1234567890")
+    p1.insert_text((72, 72), "BESCOM ELECTRICITY BILL\nConsumer Name: Priya Sharma\nConsumer No.: 1234567890\n"
+                             "Address: No. 4, MG Road, Bengaluru - 560001\nUnits Consumed: 120\nNet Amount Payable: Rs. 940.00")
     pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 80, 80), False)
     pix.set_rect(pix.irect, (200, 30, 30))
     p1.insert_image(pymupdf.Rect(400, 50, 480, 130), pixmap=pix)
