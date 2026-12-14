@@ -42,7 +42,7 @@ def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
         if file_type == ".xlsx":
             _check_xlsx_budget(content)
             return pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=str, keep_default_na=False)
-        data = json.loads(content, parse_int=str, parse_float=str)
+        data = json.loads(content.decode("utf-8-sig"), parse_int=str, parse_float=str)
         rows = data if isinstance(data, list) else [data]
         return {"json": pd.json_normalize(rows).fillna("").astype(str)}
     except BadStructuredFile:

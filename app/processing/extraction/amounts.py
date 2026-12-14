@@ -60,12 +60,3 @@ def number_to_words(n: int) -> str:
             n %= size
     words += below_thousand(n) if n else []
     return " ".join(w.capitalize() for w in words)
-
-
-if __name__ == "__main__":  # self-check: python -m app.processing.extraction.amounts
-    for n in (0, 7, 45, 100, 1_234_567, 45_00_000, 1_02_03_004, 99_99_99_999):
-        assert words_to_number(number_to_words(n)) == n, n
-    assert words_to_number("Rupees Twelve Lakh Thirty-Four Thousand Five Hundred and Sixty-Seven only") == 1234567
-    assert figures("Rs. 12,34,567.00/-") == Decimal("1234567.00")
-    assert words_to_number("Rupees Forty Five Lakhs Fiftee only") is None
-    print("ok")

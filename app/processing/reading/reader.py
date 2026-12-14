@@ -37,15 +37,21 @@ class TooLarge(ValueError):
 
 def to_pdf(content: bytes, file_type: str) -> bytes:
     """Normalize DOCX, image, or rotated PDF uploads into upright PDF bytes."""
+    if not content:
+        raise ValueError("empty document")
     if file_type == ".docx":
         return docx.to_pdf(content)
     if file_type in IMAGE_TYPES:
         with pymupdf.open(stream=content, filetype=file_type.lstrip(".")) as img:
+            if img.page_count < 1:
+                raise ValueError("empty image")
             info = img[0].get_image_info()
             if info and info[0]["width"] * info[0]["height"] > MAX_IMAGE_PIXELS:
                 raise TooLarge("image pixels")
             return img.convert_to_pdf()
     with pymupdf.open(stream=content, filetype="pdf") as doc:
+        if doc.page_count < 1:
+            raise ValueError("empty pdf")
         if not any(page.rotation for page in doc):
             return content
         # Strip /Rotate metadata upfront so word boxes and rendered pixels share coordinates.
@@ -76,5 +82,5 @@ def _is_scan(page: pymupdf.Page) -> bool:
 
 def text_of(page: PageWords) -> str:
     """Scale page words to A4 width and format layout-preserved text."""
-    scale = A4_WIDTH_PT / page.rect.width
+    scale = A4_WIDTH_PT / page.rect.width if page.rect.width > 0 else 1.0
     return layout([(x0 * scale, y0 * scale, x1 * scale, y1 * scale, *rest) for x0, y0, x1, y1, *rest in page.words])

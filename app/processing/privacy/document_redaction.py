@@ -57,7 +57,7 @@ def _still_readable(data: bytes, pages: list[PageWords], hidden: dict[str, str])
     return sum(any(_runs(words, value, page.rect.width) for words, page in zip(found, pages)) for value in checkable)
 
 
-def _locate(value: str, label: str, pages: list[PageWords], boxes: list[list]) -> bool:
+def _locate(value: str, label: str, pages: list[PageWords], boxes: list[list[tuple[pymupdf.Rect, str]]]) -> bool:
     if not _wanted(value):
         return True
     found = False
@@ -112,7 +112,12 @@ def _redact_digital(out: pymupdf.Document, src: pymupdf.Document, number: int, p
     page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS)
 
 
-def _redact_scanned(out: pymupdf.Document, src_page: pymupdf.Page, page: PageWords, page_boxes: list) -> None:
+def _redact_scanned(
+    out: pymupdf.Document,
+    src_page: pymupdf.Page,
+    page: PageWords,
+    page_boxes: list[tuple[pymupdf.Rect, str]],
+) -> None:
     dpi = min(REDACT_DPI, int(MAX_OCR_PX * 72 / max(page.rect.width, page.rect.height)))
     with pymupdf.open() as tmp:
         pix = upright_page(tmp, src_page, page.ocr_angle).get_pixmap(dpi=dpi)

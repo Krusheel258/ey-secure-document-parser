@@ -18,7 +18,7 @@ def entities_in(text):
 def test_aadhaar_needs_the_checksum_or_its_label():
     assert "IN_AADHAAR" in entities_in(f"ID {VALID_AADHAAR}")
     assert "IN_AADHAAR" not in entities_in(f"ID {FAILING_AADHAAR}")  # a bare 12-digit number: checksum decides
-    assert "IN_AADHAAR" in entities_in(f"Aadhaar {FAILING_AADHAAR}")  # labelled: the brief's own fake data still counts
+    assert "IN_AADHAAR" in entities_in(f"Aadhaar {FAILING_AADHAAR}")  # Labelled fake Aadhaar still matches.
 
 
 def test_indian_mobile_is_a_phone_not_a_uk_nhs_number():

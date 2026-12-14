@@ -51,11 +51,18 @@ class ChatCompletionsProvider:
             "max_tokens": params.get("max_tokens", 800),
         } | self._extra
         data = self._post(json.dumps(body).encode())
-        if data["choices"][0].get("finish_reason") == "length":
+        try:
+            choice = data["choices"][0]
+            content = choice["message"]["content"] or ""
+        except (KeyError, IndexError, TypeError):
+            raise ProviderError("invalid response shape") from None
+        if choice.get("finish_reason") == "length":
             raise ProviderError("reply cut off at max_tokens")
         usage = data.get("usage") or {}
-        return data["choices"][0]["message"]["content"] or "", {"input_tokens": usage.get("prompt_tokens", 0),
-                                                                "output_tokens": usage.get("completion_tokens", 0)}
+        return content, {
+            "input_tokens": usage.get("prompt_tokens", 0),
+            "output_tokens": usage.get("completion_tokens", 0),
+        }
 
     def _post(self, payload: bytes) -> dict:
         request = urllib.request.Request(self._url, data=payload, method="POST", headers=self._headers)
@@ -65,7 +72,10 @@ class ChatCompletionsProvider:
                     raw = response.read(MAX_REPLY_BYTES + 1)
                     if len(raw) > MAX_REPLY_BYTES:
                         raise ProviderError("reply too large")
-                    return json.loads(raw)
+                    try:
+                        return json.loads(raw)
+                    except json.JSONDecodeError:
+                        raise ProviderError("invalid JSON response") from None
             except ProviderError:
                 raise
             except urllib.error.HTTPError as e:

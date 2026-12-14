@@ -1,32 +1,22 @@
-"""Deterministic rule-based extractor and PII tokenizer for Indian property sale deeds."""
+"""Deterministic rule-based extractor and validator for Indian property sale deeds."""
 
 import re
 from functools import cache
 
-from pydantic import BaseModel
-
-from app.core.rules import Rules, load
 from app.processing.extraction import amounts
+from app.processing.extraction.sale_deed.schema import DeedRules, Party, SaleDeed, rules
 from app.processing.privacy import pii
 from app.processing.text_match import any_of, first_match
+
+__all__ = ["DeedRules", "Party", "SaleDeed", "check", "extract", "rules"]
 
 NAME = r"[A-Z][a-zA-Z.]*(?:[ \t]+[A-Z][a-zA-Z.]*){0,3}"
 RELATION = r"(?:[SDWC]/[o0]|son\s+of|daughter\s+of|wife\s+of|care\s+of)"
 REL_MAP = {"son of": "S/o", "daughter of": "D/o", "wife of": "W/o", "care of": "C/o"}
-
-
-class DeedRules(Rules):
-    """Sale-deed terminology lists loaded from ``sale_deed/rules.yaml``."""
-
-    english_titles: list[str]
-    seller_roles: list[str]
-    buyer_roles: list[str]
-    land_units: list[str]
-
-
-def rules() -> DeedRules:
-    """Load sale-deed extraction vocabulary."""
-    return load("extraction/sale_deed/rules.yaml", DeedRules)
+DATE = (
+    r"\d{1,2}[-/.]\d{1,2}[-/.]\d{4}"
+    r"|\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+\d{4}"
+)
 
 
 @cache
@@ -38,37 +28,10 @@ def _honorific() -> str:
 def _party() -> re.Pattern:
     hon = _honorific()
     return re.compile(
-        rf"(?:(?i:{hon})[ \t]+)?(?P<name>{NAME}),?[ \t]+(?P<rel>(?i:{RELATION}))[ \t]+(?:(?i:{hon})[ \t]+)?(?P<rel_name>{NAME})"
+        rf"(?:(?i:{hon})[ \t]+)?(?P<name>{NAME}),?[ \t]+(?P<rel>(?i:{RELATION}))[ \t]+"
+        rf"(?:(?i:{hon})[ \t]+)?(?P<rel_name>{NAME})"
         rf"(?:,?\s*(?i:aged(?:\s+about)?|age\s*[:\-]?)\s*(?P<age>\d{{1,3}})[\s.,]*(?i:years?|yrs\.?)?)?",
     )
-
-
-class Party(BaseModel):
-    """Redacted seller or buyer entity extracted from a sale deed."""
-
-    name: str | None
-    relationship: str | None
-    age: int | None
-    address: str | None
-    pan: str | None
-    aadhaar: str | None
-
-
-class SaleDeed(BaseModel):
-    """Structured sale deed payload with PII fields tokenized or masked."""
-
-    document_number: str | None
-    registration_date: str | None
-    sub_registrar_office: str | None
-    sellers: list[Party]
-    buyers: list[Party]
-    property_description: dict[str, str | None]
-    boundaries: dict[str, str | None]
-    sale_consideration: str | None
-    sale_consideration_in_words: str | None
-    stamp_duty: str | None
-    registration_fee: str | None
-    witnesses: list[str]
 
 
 def _money(pattern: str, text: str) -> str | None:
@@ -102,7 +65,11 @@ def _parties(text: str, tokens: pii.Tokens) -> tuple[list[Party], list[Party]]:
         own = text[m.end():min(nxt, end_role) if end_role != -1 else nxt]
         shared = text[m.end():end_role if end_role != -1 else nxt]
         role = text[end_role:end_role + 80] if end_role != -1 else text[max(prev_end, m.start() - 120):m.start()]
-        stop_at = r",?\s*(?:hereinafter|PAN\b|Aadhaa?r\b)" if end_role != -1 else rf"(?:,?\s*(?:PAN\b|Aadhaa?r\b|{role_headers}\s*[:\-])|\n|$)"
+        stop_at = (
+            r",?\s*(?:hereinafter|PAN\b|Aadhaa?r\b)"
+            if end_role != -1
+            else rf"(?:,?\s*(?:PAN\b|Aadhaa?r\b|{role_headers}\s*[:\-])|\n|$)"
+        )
         address = first_match(
             rf"(?:residing at|resident of|r/o|address\s*[:\-])\s*(.+?)(?={stop_at})",
             shared, re.IGNORECASE | re.DOTALL,
@@ -138,8 +105,13 @@ def _property(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
         "taluk": first_match(r"Taluk\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
         "district": first_match(r"District\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
     }
-    entity = {"survey_number": "SURVEY_NUMBER", "plot_number": "SURVEY_NUMBER", "village": "LOCATION",
-              "taluk": "LOCATION", "district": "LOCATION"}
+    entity = {
+        "survey_number": "SURVEY_NUMBER",
+        "plot_number": "SURVEY_NUMBER",
+        "village": "LOCATION",
+        "taluk": "LOCATION",
+        "district": "LOCATION",
+    }
     return {k: tokens(entity[k], v) if v and k in entity else v for k, v in raw.items()}
 
 
@@ -157,6 +129,21 @@ def _witnesses(text: str, tokens: pii.Tokens) -> list[str]:
     return [tokens("PERSON", n) for n in names]
 
 
+def check(deed: SaleDeed) -> tuple[list[str], list[str]]:
+    """Validate consideration consistency and completeness of deed parties."""
+    errors, warnings = [], []
+    if deed.sale_consideration_in_words and deed.sale_consideration is not None:
+        in_words = amounts.words_to_number(deed.sale_consideration_in_words)
+        amount = amounts.figures(deed.sale_consideration)
+        if in_words is None:
+            warnings.append("sale_consideration_in_words could not be read as a number")
+        elif amount is not None and in_words != int(amount):
+            errors.append(f"sale_consideration {amount} ≠ amount in words ({in_words})")
+    if not deed.sellers or not deed.buyers:
+        warnings.append(f"found {len(deed.sellers)} seller(s) and {len(deed.buyers)} buyer(s)")
+    return errors, warnings
+
+
 def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     """Extract parties, property details, amounts, and witnesses with PII tokenized."""
     sellers, buyers = _parties(text, tokens)
@@ -170,8 +157,8 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
         words = first_match(r"\bRupees\s+([A-Za-z\s-]+?)\s+only\b", text, re.IGNORECASE)
     amount = amounts.figures(figures) if figures else None
     reg_date = (
-        first_match(r"Sub-Registrar,?\s*[\w ]*?\s+on\s+(\d{1,2}[-/.]\d{1,2}[-/.]\d{4})", text)
-        or first_match(r"(?:Date\s+of\s+Registration|Registered\s+on)\s*[:\-]?\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{4})", text)
+        first_match(rf"Sub-Registrar,?\s*[\w ]*?\s+on\s+({DATE})", text)
+        or first_match(rf"(?:Date\s+of\s+Registration|Registered\s+on|executed\s+on)\s*[:\-]?\s*({DATE})", text)
     )
     sro = (
         first_match(r"Office of the Sub-Registrar,?\s*([A-Z][\w ]+?)(?=\s+on\b|,|\n)", text)
@@ -181,7 +168,8 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
         document_number=first_match(r"Document\s*No\.?\s*[:\-]?\s*([\w/-]+)", text),
         registration_date=reg_date,
         sub_registrar_office=sro,
-        sellers=sellers, buyers=buyers,
+        sellers=sellers,
+        buyers=buyers,
         property_description=_property(text, tokens),
         boundaries=_boundaries(text, tokens),
         sale_consideration=str(amount) if amount is not None else None,
@@ -190,17 +178,10 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
         registration_fee=_money(r"Registration\s*Fees?(?:\s*Paid)?", text),
         witnesses=_witnesses(text, tokens),
     )
-    errors, warnings = [], []
-    if words and amount is not None:
-        in_words = amounts.words_to_number(words)
-        if in_words is None:
-            warnings.append("sale_consideration_in_words could not be read as a number")
-        elif in_words != int(amount):
-            errors.append(f"sale_consideration {amount} ≠ amount in words ({in_words})")
-    if not sellers or not buyers:
-        warnings.append(f"found {len(sellers)} seller(s) and {len(buyers)} buyer(s)")
-    trace = [{"stage": "extract_fields", "method": "rules (deed sentence shapes + labels)", "llm_used": False,
-              "sellers": len(sellers), "buyers": len(buyers), "witnesses": len(deed.witnesses)},
-             {"stage": "validate", "errors": len(errors)}]
-    return {"extracted_fields": deed.model_dump(mode="json"), "validation_errors": errors,
-            "warnings": warnings}, trace
+    errors, warnings = check(deed)
+    trace = [
+        {"stage": "extract_fields", "method": "rules (deed sentence shapes + labels)", "llm_used": False,
+         "sellers": len(sellers), "buyers": len(buyers), "witnesses": len(deed.witnesses)},
+        {"stage": "validate", "errors": len(errors)},
+    ]
+    return {"extracted_fields": deed.model_dump(mode="json"), "validation_errors": errors, "warnings": warnings}, trace

@@ -18,7 +18,7 @@ from app.processing.extraction.public_notice import extractor as notice_extracto
 from app.processing.extraction.sale_deed import extractor as deed_extractor
 from app.processing.llm.providers import chat_completions
 from app.processing.privacy import pii
-from app.processing.reading import ocr
+from app.processing.reading import ocr, reader
 from app.processing.worker import ProcessingWorker
 from app.services.document_service import DocumentService
 from app.storage.crypto import generate_key
@@ -273,3 +273,50 @@ def test_postgres_queue_issues_notify_and_nack_backoff():
     executed.clear()
     q.nack("d1", delay_s=0.0)
     assert any("pg_notify" in sql and params == (q.CHANNEL, "d1") for sql, params in executed)
+
+
+def test_phase_refinements_across_reading_tables_deed_notice_and_llm(monkeypatch):
+    # Reading rejects empty PDFs before coordinate scaling.
+    with pytest.raises(ValueError):
+        reader.to_pdf(b"", ".pdf")
+
+    # Structured JSON parser supports UTF-8 BOM matching _validate_content.
+    bom_json = b"\xef\xbb\xbf" + b'[{"city": "Bengaluru", "amount": "100"}]'
+    parsed = tables.parse(".json", bom_json)
+    assert parsed["json"].iloc[0]["city"] == "Bengaluru"
+
+    # Sale deed schema parses month-name registration dates cleanly.
+    deed_out, deed_trace = deed_extractor.extract(
+        "SALE DEED\nDate of Registration: 12th March, 2024\nSale Consideration: Rs. 10,00,000/-",
+        pii.Tokens(),
+    )
+    assert deed_out["extracted_fields"]["registration_date"] == "12th March, 2024"
+    assert deed_trace[-1] == {"stage": "validate", "errors": 0}
+
+    # Public notice returns schema-validated fields and reports missing header warnings.
+    notice_out, notice_trace = notice_extractor.extract("PUBLIC NOTICE\nRevised tariff schedule.", pii.Tokens())
+    assert notice_out["extracted_fields"]["title"] == "PUBLIC NOTICE"
+    assert "issuing_authority: not found" in notice_out["warnings"]
+    assert notice_trace[-1] == {"stage": "validate", "errors": 0}
+
+    # Malformed vendor 200 OK JSON or missing choices raises sanitized ProviderError.
+    class _RawResp:
+        def __init__(self, body: bytes):
+            self._body = body
+
+        def read(self, n=-1):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    p = chat_completions.ChatCompletionsProvider("test", "https://example.test/v1", "k", "m")
+    monkeypatch.setattr(chat_completions._OPENER, "open", lambda req, timeout=60: _RawResp(b"not json"))
+    with pytest.raises(chat_completions.ProviderError, match="invalid JSON response"):
+        p.complete("sys", "usr", {"type": "object"}, {})
+    monkeypatch.setattr(chat_completions._OPENER, "open", lambda req, timeout=60: _RawResp(b'{"error": "oops"}'))
+    with pytest.raises(chat_completions.ProviderError, match="invalid response shape"):
+        p.complete("sys", "usr", {"type": "object"}, {})
