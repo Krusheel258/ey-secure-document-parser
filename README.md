@@ -4,6 +4,10 @@ Privacy-aware document ingestion, classification, extraction, PII redaction/pseu
 
 > **LLM Provider Notice:** By default (`LLM_PROVIDER=""`), the service runs against the offline `MockProvider`. Any OpenAI-compatible external or self-hosted endpoint (`gemini`, `openai`, `groq`, `openrouter`, `mistral`, `ollama`, or custom `LLM_BASE_URL`) can be enabled strictly via environment variables — no code changes required.
 
+![Architecture](docs/architecture.svg)
+
+**Documentation:** [design](DESIGN.md) · [evaluation](EVALUATION.md) · [submission](SUBMISSION.md) · [all docs](docs/README.md) (architecture diagrams, decisions, assumptions, research, walkthrough, build log).
+
 ---
 
 ## 1. Quick Start (One Command)
@@ -157,7 +161,7 @@ Returns the exact `DocumentView` with `<PERSON_1>`, `<ACCOUNT_NUMBER_1>`, and `<
 
 - **Purpose Limitation:** Original filenames (e.g. `Ramesh_Aadhaar.pdf`) are discarded at ingest; raw PII is isolated to encrypted storage and only rehydrated when an authorized `rehydrator` role explicitly requests `?rehydrate=true` (audited with hashed `key_id`).
 - **Data Minimisation:** Deterministic parsers handle `CSV`/`XLSX`/`JSON` and rule-complete EB bills without invoking any LLM. Only `PUBLIC` (verified PII-free) or tokenized/redacted `INTERNAL`/`CONFIDENTIAL` text reaches the gateway; `RESTRICTED` and `UNKNOWN` documents never leave to an external LLM.
-- **Storage Limitation:** `RETENTION_DAYS` (default `30`) governs automatic background shredding of originals, redacted files, vault keys/ciphertexts, and document records (`DocumentService.delete_expired` + `Vault.purge_expired`), plus explicit `DELETE /documents/{id}` erasure.
+- **Storage Limitation:** `RETENTION_DAYS` (default `30`) governs automatic background shredding of originals, redacted files, vault keys/ciphertexts, and document records (`DocumentService.delete_expired` + `Vault.purge_expired`).
 - **Aadhaar Storage & Display Restrictions (Aadhaar Act / UIDAI):** Aadhaar numbers (`IN_AADHAAR`, caught by Verhoeff checksum *and* `"Aadhaar/UID"` context rules for invalid-checksum fake inputs) are irreversibly masked (`XXXX XXXX XXXX`), **never** placed in the token vault, and stay masked even on `?rehydrate=true`.
 
 ---
@@ -183,6 +187,6 @@ Measured end-to-end on this codebase (`eval/run_eval.py`, Apple Silicon CPU, `en
 - **Out-of-Enum Document Types & HTML:** Rental/gift deeds, encumbrance certificates, and non-EB invoices classify as `UNKNOWN` → `RESTRICTED` (text redacted, no fields extracted, no external LLM). HTML uploads are not accepted (`ALLOWED_TYPES` matches §4.1).
 - **Aadhaar Test Data & Masking:** Synthetic datasets use invalid-checksum Aadhaar numbers per §3; positive Verhoeff unit tests use UIDAI's published sandbox number `9999 4105 7058`. All 12 digits are masked (`XXXX XXXX XXXX`) per `privacy/redaction.yaml` (`XXXX-XXXX-1234` is a 1-function change if last-4 display is ever required).
 - **Confidence Scoring:** `field_confidence` values (`0.95` deterministic, `0.80` OCR rule, `0.70` LLM, `<=0.50` validation failure) are heuristic reliability indicators, not calibrated probabilities.
-- **Regional OCR & Skew:** OCR supports English (`eng`) and deskews within `±3°`; Tamil/Kannada/Marathi/Hindi/Telugu script packs are described in [DESIGN.md](file:///Users/saikrusheel/Documents/Interview-Prep/4-Machine-Coding/take-home/ey-secure-document-parser/DESIGN.md).
+- **Regional OCR & Skew:** OCR supports English (`eng`) and deskews within `±3°`; Tamil/Kannada/Marathi/Hindi/Telugu script packs are described in [DESIGN.md](DESIGN.md).
 - **Crypto-Shredding on Single Postgres:** `vault_keys` and `vault_ciphertexts` reside in separate tables within one Postgres database; full backup-level cryptographic erasure requires an external KMS/key DB in production.
 - **DOCX Parser Scope:** `reading/docx.py` extracts paragraphs and table cells from `word/document.xml` using stdlib `zipfile` + `ElementTree`; embedded images and headers/footers inside `.docx` are not parsed.

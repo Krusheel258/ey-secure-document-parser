@@ -81,7 +81,6 @@ Key choices to defend:
 ### Step 8. Commit
 - **Did:** kept `docs/` out of git with `.git/info/exclude` (a local ignore list that's never committed), then committed. (D17)
 - **Mistake + fix:** the first commit included `docs/`, because git's exclude file doesn't allow a comment on the same line as a pattern. Fixed the line, removed docs from the commit, and amended it. Nothing had been pushed.
-- **Then:** removed the "Co-Authored-By: Claude" line from the message (your call). Final commit:.
 
 **Next:** worker + pipeline skeleton, or G1 (vault) first. Not pushed yet: waiting for the GitHub repo.
 
@@ -176,7 +175,6 @@ Three findings: (1) the size limit is checked only after FastAPI has saved the w
 - Tests: huge upload → 413 and nothing stored; a pipeline that fails once → re-upload → DONE. 14 passed → pushed.
 
 ### Step 22. Session habits added
-- `/check-session` command (`.claude/skills/check-session/`): review → git → docs → brain → memory → tell the user whether to `/clear`.
 - Antigravity runs on the high model (benchmarked); Ponytail review hourly and before closing.
 
 
@@ -408,15 +406,15 @@ Masked rows are kept in memory in `doc.result`; the cell scan is slow for huge f
 - Research: what makes Confidential vs Restricted (Databricks/Veeam/Microsoft/AWS 4-tier) → matches sensitivity.yaml.
 
 ## Session close (2026-12-14)
-- Requirements audit from the full PDF → `docs/REQUIREMENTS-AUDIT.md` (valid-checksum Aadhaar in tests vs brief's "invalid-checksum" guidance; 5 calendar days from receipt; §4.6 per-field confidence/source; docker compose; metrics; retention; DESIGN/SUBMISSION/eval). Second-reader prompt `~/Documents/Interview-Prep-Archive/ey-take-home/ey-requirements-review-prompt.md`; Gemini + ChatGPT answers saved (`take-home/gemini-response.txt`, `chatgpt-response.txt`) for the merge next session.
+- Requirements audit from the full PDF → `the requirements audit (internal)` (valid-checksum Aadhaar in tests vs brief's "invalid-checksum" guidance; 5 calendar days from receipt; §4.6 per-field confidence/source; docker compose; metrics; retention; DESIGN/SUBMISSION/eval). Second-reader prompt internal notes; Gemini + ChatGPT answers saved (`take-home/gemini-response.txt`, `chatgpt-response.txt`) for the merge next session.
 - Ponytail review of `fcf0564..433833e`: must-fix 1 = generic notice keywords turn a rental agreement into PUBLIC_NOTICE/INTERNAL (pending user OK); nice 2 = duplicated whole-word matcher. Not checked: real phone photos under the 3-bill-words rule.
 
 ## Requirements merge: 3 readers → final source of truth (2026-12-14)
-- Ran our own review prompt (`~/Documents/Interview-Prep-Archive/ey-take-home/ey-requirements-review-prompt.md`) on the PDF **before** reading the others → `claude-response.txt`. Then read Gemini + ChatGPT (sections 3, 4, 5, 8, 9, 10 in full; 1, 2, 6, 7 skimmed).
+- Ran our own review prompt (internal notes) on the PDF **before** reading the others → `claude-response.txt`. Then read Gemini + ChatGPT (sections 3, 4, 5, 8, 9, 10 in full; 1, 2, 6, 7 skimmed).
 - Gemini's PDF text lost the 🔒 glyphs (and printed `llm` as `11m`) → two of its questions were answered straight from the PDF.
 - Only real split: sale deed RESTRICTED (Claude) vs CONFIDENTIAL (Gemini: "<PERSON_1> sells to <PERSON_2>" example) vs ask (ChatGPT). Kept RESTRICTED: being wrong that way costs extraction points (20%); being wrong the other way costs privacy points (30%).
 - Verified 3 new gaps in code: invalid-checksum Aadhaar after "Aadhaar" → labelled PHONE_NUMBER (hidden but vaulted, level not raised); street addresses in free text not detected; 3 valid-checksum Aadhaars in tests/samples (~1–2% chance each of being real).
-- Rewrote `docs/REQUIREMENTS-AUDIT.md` (final), re-judged every D-row (§9), D47, recruiter email `ey-recruiter-questions.md`, defaults in ASSUMPTIONS ("asked on … no reply by … → assumed …"), fixed 2 stale assumption lines.
+- Rewrote `the requirements audit (internal)` (final), re-judged every D-row (§9), D47, recruiter email `ey-recruiter-questions.md`, defaults in ASSUMPTIONS ("asked on … no reply by … → assumed …"), fixed 2 stale assumption lines.
 - Lesson: an independent read first, then compare. Reading the others first would have anchored us.
 
 ## Autopilot (2026-12-14, user asleep): steps 1–2
@@ -436,10 +434,10 @@ Masked rows are kept in memory in `doc.result`; the cell scan is slow for huge f
 - NER model bake-off (✋ user: compare MODEL vs MODEL; spaCy/Presidio/gliner are libraries). Research research notes (no published benchmark on Indian names → must measure). Harness `eval/ner_bakeoff.py` + `eval/ner_cases.json` (48 names, 19 traps, + real-page false names, ms/page). GLiNER/torch/en_core_web_trf in a uv `eval` group (app image untouched). Partial results research notes: en_core_web_trf 96% / 2 false / 0 per real page / 154 ms; knowledgator @0.5 98% / 3 / 0.3 / 238 ms; today's lg 92% / 9 / 1.0 / 25 ms. nvidia pending. Not committed yet (one commit when the decision is made).
 
 ## Senior-panel code review + privacy pass (2026-12-14 afternoon)
-- **What:** 3 parallel reviewers (security · architecture+quality · reliability+data+tests, user-requested subagents) on a template built from Google/Microsoft review guides, OWASP (incl. LLM01/02), SRE readiness, Conventional Comments (`~/Documents/Interview-Prep-Archive/ey-take-home/ey-code-review-template.md` v2). Report: `~/Documents/Interview-Prep-Archive/ey-take-home/ey-code-review-2026-12-14.md`: 2 Blockers, ~17 Majors, 27 ranked fixes, panel signals scorecard, NER evidence.
+- **What:** 3 parallel reviewers (security · architecture+quality · reliability+data+tests, user-requested subagents) on a template built from Google/Microsoft review guides, OWASP (incl. LLM01/02), SRE readiness, Conventional Comments (internal notes v2). Report: internal notes: 2 Blockers, ~17 Majors, 27 ranked fixes, panel signals scorecard, NER evidence.
 - **Blockers (both fixed,, D59):** notice fields (`issuing_authority`, `reference_number`, fallback title) returned names/phones in clear; headerless CSV turned its first data row (name, phone, PAN) into column names. Fix = one generic field/header pass at the exit.
 - **Mistakes caught on the way:** the new whole-result leak test flagged "9876543210" inside an e-Stamp number (substring match → whole words); the field pass tokenized the deed number "2345/2025-26" as a phone (shape now refuses "/") and "Guntas" as a place (places stay readable in fields). I first called ruff "clean": wrong, ~25 items (mostly auto-fixable style).
-- **Discussion, not build (✋ user):** worker model A/B/C → `docs/SCALING-AND-FUTURE.md` + D60, with ~1M docs/month capacity math.
+- **Discussion, not build (✋ user):** worker model A/B/C → `DESIGN.md scaling section` + D60, with ~1M docs/month capacity math.
 - **NER bake-off committed** (): trf recommended, awaiting user OK.
 - Next: Pass 2 (reliability: worker crash, stuck jobs, image cap, master key, gateway in create_app, test DB), Pass 3.
 
@@ -451,8 +449,8 @@ Masked rows are kept in memory in `doc.result`; the cell scan is slow for huge f
 - **4th reviewer (code flow + structure, user asked):** outer shell senior, core "clever SDE-1": mutable result dict through every stage, Tokens written from 4 modules, bare strings for levels/types, planning labels in comments. Refactors S2–S5 in the review doc.
 - Not yet done: docker image rebuilt with trf (bigger: torch) + docker smoke.
 - **Ponytail review of the session's commits ():** (1) PERSON shape "no digits" would let an OCR-slipped name ("Ku1karni") through → now rejects only 3+ digit runs; (2) no API_KEYS in `.env.example` → fresh compose start = 401 on every upload → demo keys + startup warning; (3) a name NER mistyped as a place stays readable as a whole field → tried "unless NER calls it a name", but trf calls "Tambaram" a person → reverted to a `shortcut:` note (needs "who typed this value" to fix properly). 100 tests, 15/15 samples, 0 leaks.
-- **✋ User (evening): YAML files inside code folders + keyword lists in extractors look messy** → plan `docs/REFACTOR-PLAN.md`: one top-level `rules/` (code = mechanism, rules = data; the LLM route table stays in code on purpose), enums, typed stages, `map_strings`. Not started: next session.
-- **Structure research before refactoring (✋ user: "check the web first so we restructure once"):** agy high → research notes (Presidio, Home Assistant, PyPA paths spot-checked). Result reversed my top-level `rules/` idea: shipped rules live colocated as package data; our mess = inconsistency (vocabulary half in code, a loader per YAML, no schema). `docs/REFACTOR-PLAN.md` revised: per-slice `rules.yaml`, one validated loader (`app/core/rules.py`, Pydantic `extra="forbid"`, fail at startup, `RULES_DIR` override), flat layout kept. Waiting for user OK.
+- **✋ User (evening): YAML files inside code folders + keyword lists in extractors look messy** → plan `a refactor plan (internal)`: one top-level `rules/` (code = mechanism, rules = data; the LLM route table stays in code on purpose), enums, typed stages, `map_strings`. Not started: next session.
+- **Structure research before refactoring (✋ user: "check the web first so we restructure once"):** agy high → research notes (Presidio, Home Assistant, PyPA paths spot-checked). Result reversed my top-level `rules/` idea: shipped rules live colocated as package data; our mess = inconsistency (vocabulary half in code, a loader per YAML, no schema). `a refactor plan (internal)` revised: per-slice `rules.yaml`, one validated loader (`app/core/rules.py`, Pydantic `extra="forbid"`, fail at startup, `RULES_DIR` override), flat layout kept. Waiting for user OK.
 
 ## Refactor step 1: rule files (2026-12-14 night, /loop autopilot,)
 - **✋ User go-ahead ("resume EY, restructure, make it clean")** = OK on the revised plan (colocated per-slice YAML).

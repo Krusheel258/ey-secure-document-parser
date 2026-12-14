@@ -2,12 +2,16 @@
 
 ## 1. System Architecture
 
+![Architecture](docs/architecture.svg)
+
+More diagrams (request sequence, PII zones, classification, job states, data model): [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
 The service is a **modular monolith** in Python 3.14 + FastAPI + Pydantic, organized with strict inward dependency boundaries:
 
 - **API (`app/api/`)**: HTTP boundary, `X-API-Key` timing-safe authentication (`secrets.compare_digest`), `X-Request-ID` correlation, OWASP security headers (`Cache-Control: no-store` on `/documents*`), `Content-Length` + chunked-stream upload size caps, and centralized `DomainError` → HTTP status mapping.
 - **Service (`app/services/document_service.py`)**: Use cases (`upload`, `get`, `list_documents`, `rehydrated`, `retry`, `delete_expired` (deletion is by retention only, per the brief)). Validates magic bytes (`_validate_content`), hashes content (`SHA-256`) for idempotency, enforces RBAC audit logging on rehydration, and rolls back orphaned records on enqueue failure.
 - **Domain (`app/domain/`)**: Pure stdlib entities and enums (`Status`, `DocumentType`, `SensitivityLevel`, `Document`, `DomainError`). Zero framework or storage imports (enforced by AST test).
-- **Core (`app/core/`)**: `Settings` configuration ([config.py](file:///Users/saikrusheel/Documents/Interview-Prep/4-Machine-Coding/take-home/ey-secure-document-parser/app/core/config.py)), strict YAML `Rules` loader ([rules.py](file:///Users/saikrusheel/Documents/Interview-Prep/4-Machine-Coding/take-home/ey-secure-document-parser/app/core/rules.py)), and shared runtime wiring ([bootstrap.py](file:///Users/saikrusheel/Documents/Interview-Prep/4-Machine-Coding/take-home/ey-secure-document-parser/app/core/bootstrap.py)) used by both `app.main` and `app.worker`.
+- **Core (`app/core/`)**: `Settings` configuration ([config.py](app/core/config.py)), strict YAML `Rules` loader ([rules.py](app/core/rules.py)), and shared runtime wiring ([bootstrap.py](app/core/bootstrap.py)) used by both `app.main` and `app.worker`.
 - **Storage & Queueing (`app/storage/`)**: `Protocol` interfaces (`protocols.py`), HKDF/AES-GCM crypto primitives (`crypto.py`), AES-256-GCM local encrypted blob storage (`file_store.py`), in-memory adapters (`memory.py`), and PostgreSQL adapters (`postgres/`: `pool.py`, `repository.py`, `vault.py`, `queue.py` with `FOR UPDATE SKIP LOCKED` + `LISTEN`/`NOTIFY` wakeups + `available_at` retry backoff, and `schema.sql`).
 - **Processing (`app/processing/`)**: Background worker (`ProcessingWorker` in-process or standalone `python -m app.worker`) executing `pipeline.py` top to bottom across independent packages: `reading/`, `classification/`, `extraction/`, `privacy/`, and `llm/`.
 
@@ -62,7 +66,7 @@ flowchart LR
 
 - **Why Local Rule-Based Classification (`classification/`):** Sensitivity must be known *before* calling an external LLM, making an external LLM classifier circular. `ClassificationPipeline` combines whole-word keyword signals, negative terms, heading bonus, and layout density priors with an `ambiguity_margin` (15/15 on eval cases, 0 ms network latency), exposing a `Classifier` `Protocol` seam (`runs_locally=True` enforced) for a future local TF-IDF/SetFit model triggered by `needs_fallback` logs.
 - **Adding a New Electricity Board:** Value-first extraction (`electricity_bill/extractor.py`) locates typed values via an isolated Presidio `AnalyzerEngine` and assigns fields via label proximity (same-line or column-aligned header above). Supporting a new board (e.g., `MSEDCL`, `TSSPDCL`) requires **one entry under `boards:`** in `app/processing/extraction/electricity_bill/rules.yaml` — zero brand-named files and zero Python edits.
-- **Adding a New Document Type (e.g., Property Tax Receipt):** (1) Add `PROPERTY_TAX_RECEIPT` to `DocumentType` ([document.py](file:///Users/saikrusheel/Documents/Interview-Prep/4-Machine-Coding/take-home/ey-secure-document-parser/app/domain/document.py)), (2) add `classification/types/property_tax_receipt.yaml`, (3) add `expected` PII list in `sensitivity.yaml`, (4) write `extraction/property_tax/extractor.py`, and (5) register one `TypeSpec` entry in `pipeline.TYPES`.
+- **Adding a New Document Type (e.g., Property Tax Receipt):** (1) Add `PROPERTY_TAX_RECEIPT` to `DocumentType` ([document.py](app/domain/document.py)), (2) add `classification/types/property_tax_receipt.yaml`, (3) add `expected` PII list in `sensitivity.yaml`, (4) write `extraction/property_tax/extractor.py`, and (5) register one `TypeSpec` entry in `pipeline.TYPES`.
 - **Regional Language OCR (Tamil, Kannada, Marathi, Hindi, Telugu):** Today `ocr.py` runs `tesseract-ocr-eng` after projection-profile deskewing (`±3°`) and A4 width normalization (`layout.py`). Supporting regional scripts requires installing `tesseract-ocr-{tam,kan,mar,hin,tel}`, adding a lightweight Unicode script detector or board-hinted language param (`lang="eng+kan"`), and switching dense multi-column regional deeds from Tesseract to **Surya** or **IndicOCR** for mixed-script accuracy.
 
 ---
