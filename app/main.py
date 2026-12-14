@@ -75,7 +75,8 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline | None = Non
     app.state.jobs = jobs
     app.state.api_keys = settings.api_keys
     if not settings.api_keys:
-        logging.getLogger(__name__).warning("API_KEYS is empty: every documents route will answer 401 (see .env.example)")
+        logging.getLogger(__name__).warning(
+            "API_KEYS is empty: every documents route will answer 401 (see .env.example)")
     app.state.repo, app.state.settings = repo, settings
     register_error_handling(app, max_bytes)
     app.include_router(health.router)
@@ -97,7 +98,8 @@ def _master_key(settings: Settings) -> bytes:
         return base64.b64decode(settings.vault_master_key)
     if settings.database_url:  # durable records with a random key = every stored file unreadable after a restart
         raise ValueError("VAULT_MASTER_KEY is required when DATABASE_URL is set (base64 of 32 random bytes)")
-    logging.getLogger(__name__).warning("VAULT_MASTER_KEY not set: using a random key, the vault and stored files won't survive a restart")
+    logging.getLogger(__name__).warning(
+        "VAULT_MASTER_KEY not set: using a random key, the vault and stored files won't survive a restart")
     return AESGCM.generate_key(bit_length=256)
 
 

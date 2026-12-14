@@ -35,7 +35,8 @@ def test_no_party_property_or_id_value_survives_in_text_or_file():
         result, originals, file_text = run(pdf)
         text = "\n".join(result["redacted_text"])
         assert not [v for v in RAW if v in text or v in file_text]
-        assert not [v for v in originals.values() if len(v.replace(" ", "")) == 12 and v.replace(" ", "").isdigit()]  # Aadhaar never vaulted
+        # Aadhaar never vaulted
+        assert not [v for v in originals.values() if len(v.replace(" ", "")) == 12 and v.replace(" ", "").isdigit()]
 
 
 def test_consideration_in_words_must_match_the_figures():

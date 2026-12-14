@@ -1,6 +1,6 @@
-"""Sale deed fields by rules (§4.3). A deed is RESTRICTED (D45), so no external LLM: labels and sentence shapes
+"""Sale deed fields by rules (brief §4.3). A deed is RESTRICTED, so no external LLM: labels and sentence shapes
 that Indian deeds share ("Sri X, S/o Y, aged about Z years, residing at …, hereinafter called the VENDOR").
-PII values are tokenized here; Aadhaar is masked and never vaulted (D12); the age and the extent stay readable."""
+PII values are tokenized here; Aadhaar is masked and never vaulted; the age and the extent stay readable."""
 import re
 from functools import cache
 
@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from app.core.rules import Rules, load
 from app.processing.extraction import amounts
 from app.processing.privacy import pii
+from app.processing.text_match import any_of, first_match
 
 NAME = r"[A-Z][A-Za-z.]*(?:\s+[A-Z][A-Za-z.]*){0,3}"
 
@@ -26,7 +27,7 @@ def rules() -> DeedRules:
 
 @cache
 def _honorific() -> str:
-    return rf"(?:{pii.honorific_pattern(rules().english_titles)})\.?"
+    return rf"{any_of([*pii.rules().honorifics, *rules().english_titles])}\.?"
 
 
 @cache
@@ -61,13 +62,8 @@ class SaleDeed(BaseModel):
     witnesses: list[str]
 
 
-def _find(pattern: str, text: str, flags=re.IGNORECASE) -> str | None:
-    m = re.search(pattern, text, flags)
-    return m.group(1).strip(" ,.;") if m else None
-
-
 def _money(pattern: str, text: str) -> str | None:
-    raw = _find(pattern + r"\s*[:\-]?\s*(?:Rs\.?|₹|INR)\s*([\d,]+(?:\.\d+)?)", text)
+    raw = first_match(pattern + r"\s*[:\-]?\s*(?:Rs\.?|₹|INR)\s*([\d,]+(?:\.\d+)?)", text)
     value = amounts.figures(raw) if raw else None
     return str(value) if value is not None else None
 
@@ -83,10 +79,10 @@ def _parties(text: str, tokens: pii.Tokens) -> tuple[list[Party], list[Party]]:
         own = text[m.end():min(nxt, end_role) if end_role != -1 else nxt]
         shared = text[m.end():end_role if end_role != -1 else nxt]
         role = text[end_role:end_role + 60].upper() if end_role != -1 else ""
-        address = _find(r"residing at\s+(.+?)(?=,?\s*hereinafter|$)", shared, re.IGNORECASE | re.DOTALL)
+        address = first_match(r"residing at\s+(.+?)(?=,?\s*hereinafter|$)", shared, re.IGNORECASE | re.DOTALL)
         address = " ".join(address.split()) if address else None
-        pan = _find(r"PAN\s*(?:No\.?)?\s*[:\-]?\s*([A-Z]{5}\d{4}[A-Z])", own)
-        aadhaar = _find(r"Aadhaa?r\s*(?:No\.?)?\s*[:\-]?\s*(\d{4}\s*\d{4}\s*\d{4})", own)
+        pan = first_match(r"PAN\s*(?:No\.?)?\s*[:\-]?\s*([A-Z]{5}\d{4}[A-Z])", own)
+        aadhaar = first_match(r"Aadhaa?r\s*(?:No\.?)?\s*[:\-]?\s*(\d{4}\s*\d{4}\s*\d{4})", own)
         aadhaar = " ".join(aadhaar.split()) if aadhaar else None  # a number wrapped over two lines reads as one
         party = Party(
             name=tokens("PERSON", m["name"]),
@@ -104,26 +100,27 @@ def _parties(text: str, tokens: pii.Tokens) -> tuple[list[Party], list[Party]]:
 
 
 def _property(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
-    unit = f"(?:{'|'.join(rules().land_units)})"
+    unit = any_of(rules().land_units, regex=True)
     raw = {
-        "survey_number": _find(r"(?:Survey|Sy\.?|S\.)\s*No\.?\s*[:\-]?\s*(\d+(?:[/-]\d+[A-Z]?)*)", text),
-        "plot_number": _find(r"Plot\s*No\.?\s*[:\-]?\s*([\w/-]+)", text),
-        "extent": _find(rf"Extent\s*[:\-]?\s*(?:measuring\s+)?([\d.,]+\s*{unit}(?:\s+[\d.]+\s*{unit})?)", text),
-        "village": _find(r"Village\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
-        "taluk": _find(r"Taluk\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
-        "district": _find(r"District\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
+        "survey_number": first_match(r"(?:Survey|Sy\.?|S\.)\s*No\.?\s*[:\-]?\s*(\d+(?:[/-]\d+[A-Z]?)*)", text),
+        "plot_number": first_match(r"Plot\s*No\.?\s*[:\-]?\s*([\w/-]+)", text),
+        "extent": first_match(rf"Extent\s*[:\-]?\s*(?:measuring\s+)?([\d.,]+\s*{unit}(?:\s+[\d.]+\s*{unit})?)", text),
+        "village": first_match(r"Village\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
+        "taluk": first_match(r"Taluk\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
+        "district": first_match(r"District\s*[:\-]?\s*([A-Z][\w ]+?)(?=,|\n|$)", text, 0),
     }
     entity = {"survey_number": "SURVEY_NUMBER", "plot_number": "SURVEY_NUMBER", "village": "LOCATION",
               "taluk": "LOCATION", "district": "LOCATION"}
-    # 🔒 property_description: every part tokenized except the extent (a size is not an identifier)
+    # property_description is a protected field: every part tokenized except the extent (a size is not an identifier)
     return {k: tokens(entity[k], v) if v and k in entity else v for k, v in raw.items()}
 
 
 def _boundaries(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
-    """Not 🔒, but a boundary often names a neighbour ("Land of Thiru Murugan"): names inside are tokenized."""
+    """Not a protected field, but a boundary often names a neighbour ("Land of Thiru Murugan"):
+    names inside are tokenized."""
     out = {}
     for side in ("North", "South", "East", "West"):
-        value = _find(rf"{side}\s*(?:by)?\s*[:\-]\s*([^\n]+)", text)
+        value = first_match(rf"{side}\s*(?:by)?\s*[:\-]\s*([^\n]+)", text)
         out[side.lower()] = pii.redact_text(value, tokens)[0] if value else None
     return out
 
@@ -131,18 +128,18 @@ def _boundaries(text: str, tokens: pii.Tokens) -> dict[str, str | None]:
 def _witnesses(text: str, tokens: pii.Tokens) -> list[str]:
     block = text[text.upper().find("WITNESSES"):] if "WITNESSES" in text.upper() else ""
     names = re.findall(rf"^\s*\d+\.\s*(?:{_honorific()}\s+)?({NAME})", block, re.MULTILINE)
-    return [tokens("PERSON", n) for n in names]  # names only (§4.3)
+    return [tokens("PERSON", n) for n in names]  # names only (brief §4.3)
 
 
 def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     sellers, buyers = _parties(text, tokens)
-    figures = _find(r"(?:sum of|consideration of)\s*(?:Rs\.?|₹)\s*([\d,]+(?:\.\d+)?)", text)
-    words = _find(r"\(\s*Rupees\s+(.+?)\s+only\s*\)", text, re.IGNORECASE | re.DOTALL)
+    figures = first_match(r"(?:sum of|consideration of)\s*(?:Rs\.?|₹)\s*([\d,]+(?:\.\d+)?)", text)
+    words = first_match(r"\(\s*Rupees\s+(.+?)\s+only\s*\)", text, re.IGNORECASE | re.DOTALL)
     amount = amounts.figures(figures) if figures else None
     deed = SaleDeed(
-        document_number=_find(r"Document\s*No\.?\s*[:\-]?\s*([\w/-]+)", text),
-        registration_date=_find(r"Sub-Registrar,?\s*[\w ]*?\s+on\s+(\d{1,2}[-/.]\d{1,2}[-/.]\d{4})", text),
-        sub_registrar_office=_find(r"Office of the Sub-Registrar,?\s*([A-Z][\w ]+?)(?=\s+on\b|,|\n)", text),
+        document_number=first_match(r"Document\s*No\.?\s*[:\-]?\s*([\w/-]+)", text),
+        registration_date=first_match(r"Sub-Registrar,?\s*[\w ]*?\s+on\s+(\d{1,2}[-/.]\d{1,2}[-/.]\d{4})", text),
+        sub_registrar_office=first_match(r"Office of the Sub-Registrar,?\s*([A-Z][\w ]+?)(?=\s+on\b|,|\n)", text),
         sellers=sellers, buyers=buyers,
         property_description=_property(text, tokens),
         boundaries=_boundaries(text, tokens),

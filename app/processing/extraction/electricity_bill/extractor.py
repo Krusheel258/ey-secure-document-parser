@@ -1,6 +1,6 @@
 """EB bills, value first: find every value in the text (Presidio recognizers, each with a score) → decide which
 field each value is, using the label words near it as context → typed + checked → PII fields tokenized.
-No LLM: rules are exact, free and keep PII local (REQUIREMENTS §4.3). The label context is the §4.4 context rule."""
+No LLM: rules are exact, free and keep PII local (brief §4.3). The label context is the brief's §4.4 context rule."""
 
 import re
 from datetime import date, datetime
@@ -12,6 +12,7 @@ from pydantic import BaseModel, field_validator
 
 from app.core.rules import Rules, load, load_dir
 from app.processing.privacy import pii
+from app.processing.text_match import any_of
 
 TOTAL_TOLERANCE = Decimal("1.00")  # boards round the payable amount to the rupee
 DATE_FORMATS = ["%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%d-%b-%Y", "%d/%b/%Y", "%d %b %Y"]  # India writes day first
@@ -31,13 +32,14 @@ VALUE_RECOGNIZERS = [
         Pattern("LT/HT code", r"\b(?:LT|HT|LA|LTIP)[- ]?[0-9IVX][\w()-]*(?: [\w()-]+)*", 0.4)]),
     PatternRecognizer("ADDRESS_LINE", patterns=[  # text up to a 6-digit pincode, after a ':' or a column gap
         # no ":" and no column gap (2+ spaces) inside, so it never swallows the label in front of it
-        Pattern("ends in pincode", r"(?:(?<=:)|(?<=\s\s))(?:(?! {2})[^:\n])*?[A-Za-z](?:(?! {2})[^:\n])*?\b[1-9]\d{5}\b",
-                0.5)]),
+        Pattern("ends in pincode",
+                r"(?:(?<=:)|(?<=\s\s))(?:(?! {2})[^:\n])*?[A-Za-z](?:(?! {2})[^:\n])*?\b[1-9]\d{5}\b", 0.5)]),
     # spaCy misses names in padded table cells ("Consumer Name      Anil Kumar"); a name-shaped value still counts,
     # just with a lower score than an NER hit, so the label context has to back it up
     # Its own entity name: registered on the shared engine, a "PERSON" rule would also change CSV cell scans.
     PatternRecognizer("NAME_SHAPE", patterns=[
-        Pattern("2-4 capitalised words", r"\b[A-Z][a-z]+(?: [A-Z][a-z]+){1,3}\b", 0.3)]),  # one space: 2+ is a column gap
+        # one space: 2+ is a column gap
+        Pattern("2-4 capitalised words", r"\b[A-Z][a-z]+(?: [A-Z][a-z]+){1,3}\b", 0.3)]),
 ]
 
 # Step 2: which kind of value each field takes. PERSON comes from spaCy NER (the same engine as every other stage).
@@ -55,19 +57,20 @@ RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.IGNORECASE)
 MAX_CHARGE_LABEL = 40
 
 
+def _known_fields(labels: dict[str, list[str]]) -> dict[str, list[str]]:
+    if unknown := set(labels) - set(FIELD_TYPES):
+        raise ValueError(f"unknown bill fields {sorted(unknown)}, expected some of {sorted(FIELD_TYPES)}")
+    return labels
+
+
 class Board(Rules):
-    """boards/<board>.yaml: one electricity board's names and label words. A new board = a new file, no code."""
+    """boards/<board>.yaml: one electricity board's names and its own label words. A new board = a new file."""
     board: str
     state: str
     match_any: list[str]
-    labels: dict[str, list[str]]  # field → its label words: context that decides WHICH field a value is
+    labels: dict[str, list[str]]  # field → label words: context that decides WHICH field a value is
 
-    @field_validator("labels")
-    @classmethod
-    def _known_fields(cls, labels: dict[str, list[str]]) -> dict[str, list[str]]:
-        if unknown := set(labels) - set(FIELD_TYPES):
-            raise ValueError(f"unknown bill fields {sorted(unknown)}, expected some of {sorted(FIELD_TYPES)}")
-        return labels
+    _check = field_validator("labels")(_known_fields)
 
 
 class BillRules(Rules):
@@ -75,6 +78,9 @@ class BillRules(Rules):
     subtotal_words: list[str]
     credit_words: list[str]
     pii_fields: dict[str, str]
+    common_labels: dict[str, list[str]]
+
+    _check = field_validator("common_labels")(_known_fields)
 
 
 def rules() -> BillRules:
@@ -83,7 +89,7 @@ def rules() -> BillRules:
 
 @cache
 def _words(*words: str) -> re.Pattern:
-    return re.compile("|".join(words), re.IGNORECASE)
+    return re.compile(any_of(words, regex=True), re.IGNORECASE)
 
 
 class OtherCharge(BaseModel):
@@ -92,7 +98,7 @@ class OtherCharge(BaseModel):
 
 
 class EbBill(BaseModel):
-    """The validated output (REQUIREMENTS §4.3 minimum fields). None = not found on the bill."""
+    """The validated output (brief §4.3 minimum fields). None = not found on the bill."""
 
     board_name: str
     state: str
@@ -114,8 +120,14 @@ class EbBill(BaseModel):
     other_charges: list[OtherCharge] = []  # every other charge line on the bill, so the total still balances
 
 
+@cache
 def templates() -> list[Board]:
-    return load_dir("extraction/electricity_bill/boards", Board)
+    """Every board, its own labels first, then the labels every board prints."""
+    common = rules().common_labels
+    return [board.model_copy(update={"labels": {
+        field: list(dict.fromkeys([*board.labels.get(field, []), *common.get(field, [])]))
+        for field in board.labels.keys() | common.keys()}})
+        for board in load_dir("extraction/electricity_bill/boards", Board)]
 
 
 @cache

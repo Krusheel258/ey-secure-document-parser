@@ -1,4 +1,4 @@
-"""§7.5: the integration proof. Real documents go in through the API; a spy provider records EVERY prompt the
+"""Brief §7.5: the integration proof. Real documents go in through the API; a spy provider records EVERY prompt the
 gateway sends; no sensitive value from any document may appear in any of them."""
 import json
 import re

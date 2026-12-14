@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
     "cryptography>=50.0.2",
-    "en-core-web-trf",  # PERSON model: chosen by the bake-off (eval/ner_bakeoff.py, D61)
+    "en-core-web-trf",  # PERSON model: chosen by the bake-off (eval/ner_bakeoff.py)
     "fastapi>=0.168.0",
     "numpy>=2.4.6",
     "openpyxl>=3.1.5",
@@ -36,3 +36,12 @@ filterwarnings = ["ignore:.*swig.*:DeprecationWarning"]  # PyMuPDF's C bindings,
 [tool.uv.sources]
 en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
 en-core-web-trf = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_trf-3.8.0/en_core_web_trf-3.8.0-py3-none-any.whl" }
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+extend-select = ["E501"]  # long lines too, not only the default checks
+
+[tool.ruff.lint.per-file-ignores]
+"{tests,eval,synthetic}/*" = ["E501"]  # long sample strings and assertions read better whole

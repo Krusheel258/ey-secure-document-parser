@@ -1,6 +1,7 @@
 from app.processing import pipeline
 from app.processing.classification import classifier
 from app.processing.privacy import sensitivity
+from app.processing.text_match import words_in
 
 DEED = """SALE DEED
 This Deed of Sale is executed at Chennai on 12-03-2024.
@@ -34,7 +35,7 @@ def test_sensitivity_is_the_stricter_of_found_and_expected_data():
 
 
 def test_gazette_naming_an_officer_is_internal():
-    result = run(GAZETTE)  # names only, no private-person markers → INTERNAL: redacted before any LLM (D44)
+    result = run(GAZETTE)  # names only, no private-person markers → INTERNAL: redacted before any LLM
     assert (result["document_type"], result["sensitivity_level"]) == ("PUBLIC_NOTICE", "INTERNAL")
 
 
@@ -46,7 +47,7 @@ def test_title_verification_notice_is_a_confidential_notice_not_a_deed():
 
 def test_keywords_match_whole_words_only():
     # "lien" sits inside "client"
-    assert classifier._found(["lien"], "our client list") == set()
+    assert words_in(["lien"], "our client list") == []
     assert sensitivity.markers_in("circular to all client offices") == []
 
 

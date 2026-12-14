@@ -13,3 +13,16 @@ pii_fields:
   consumer_number: ACCOUNT_NUMBER
   consumer_name: PERSON
   service_address: ADDRESS
+# Label words every board prints. Each boards/<board>.yaml adds only its own. Labels are context: they decide
+# WHICH field a found value is, never what the value is.
+common_labels:
+  consumer_number: ["Consumer No."]
+  service_address: ["Address"]
+  tariff_category: ["Tariff"]
+  bill_date: ["Bill Date"]
+  billing_period: ["Bill Period"]
+  due_date: ["Due Date"]
+  previous_reading: ["Previous Reading"]
+  units_consumed: ["Units Consumed"]
+  fixed_charges: ["Fixed Charges"]
+  energy_charges: ["Energy Charges"]

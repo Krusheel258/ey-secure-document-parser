@@ -1,4 +1,4 @@
-"""PDF or image → words with positions, page by page (PyMuPDF, D10). A page with a text layer is read directly
+"""PDF or image → words with positions, page by page (PyMuPDF). A page with a text layer is read directly
 (fast, exact); a page without one (a scan, a photo) is OCR'd, so everything after this step is the same for digital
 and scanned documents."""
 
@@ -37,7 +37,7 @@ class TooLarge(ValueError):
 
 def to_pdf(content: bytes, file_type: str) -> bytes:
     """An image becomes a one-page PDF, so it takes the same path as a scanned PDF. MuPDF applies the photo's EXIF
-    orientation (checked 12-14: a sideways phone photo OCRs fine), and later steps re-render pixels, so EXIF
+    orientation (a sideways phone photo OCRs fine), and later steps re-render pixels, so EXIF
     (GPS, device) never reaches the redacted copy.
     A rotated PDF page (/Rotate) is turned upright first: words and redaction boxes use unrotated coordinates,
     pixels use rotated ones, and mixing them would put boxes in the wrong place."""

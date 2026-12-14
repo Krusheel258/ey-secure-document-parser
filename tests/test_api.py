@@ -15,7 +15,8 @@ KEYS = {"k-rehydrate": "rehydrator", "k-view": "viewer"}
 
 def make_client(tmp_path, **kwargs):
     settings = Settings(max_upload_mb=1, storage_dir=tmp_path, api_keys=KEYS)
-    return TestClient(create_app(settings, **kwargs), headers={"X-API-Key": "k-view"})  # use with "with": it runs startup, which starts the worker
+    # use with "with": it runs startup, which starts the worker
+    return TestClient(create_app(settings, **kwargs), headers={"X-API-Key": "k-view"})
 
 
 @pytest.fixture

@@ -1,4 +1,4 @@
-"""The ONLY door to any LLM (§4.5). Every call, in this order:
+"""The ONLY door to any LLM (brief §4.5). Every call, in this order:
     1. policy by sensitivity → which text may go (raw / redacted / none)
     2. render the versioned prompt (steps.yaml + prompts/); the document sits in a delimited data block with any
        <document> tags defused; injection phrases flagged in the trace
@@ -21,6 +21,7 @@ from typing import Protocol
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.core.rules import Rules, load
+from app.domain.document import SensitivityLevel
 from app.processing.llm import injection, policy, presend_scan
 from app.processing.llm.providers.chat_completions import ProviderError
 from app.processing.llm.schemas import SCHEMAS
@@ -89,7 +90,7 @@ class LlmGateway:
     def __init__(self, provider: Provider) -> None:
         self._provider = provider
 
-    def run(self, step: Step, doc_id: str, sensitivity: str, redacted_text: str,
+    def run(self, step: Step, doc_id: str, sensitivity: SensitivityLevel, redacted_text: str,
             raw_text: str | None = None, **variables: str) -> tuple[BaseModel | None, dict]:
         """Returns (validated reply or None, trace step)."""
         trace = {"stage": "llm", "step": step.name, "version": step.version, "provider": self._provider.name,
@@ -123,8 +124,10 @@ class LlmGateway:
                 return self._done(step.schema.model_validate_json(reply), trace, doc_id, "ok")
             except ValidationError as e:
                 # where and what kind of error only: no input values go back (they could be anything the model wrote)
-                problems = "; ".join(f"{'.'.join(map(str, err['loc'])) or 'reply'}: {err['type']}" for err in e.errors())
-                user = f"{user}\n\nYour previous reply did not match the schema ({problems}). Reply with valid JSON only."
+                problems = "; ".join(f"{'.'.join(map(str, err['loc'])) or 'reply'}: {err['type']}"
+                                     for err in e.errors())
+                user = (f"{user}\n\nYour previous reply did not match the schema ({problems}). "
+                        "Reply with valid JSON only.")
         return self._done(None, trace, doc_id, "invalid_output")
 
     @staticmethod

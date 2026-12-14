@@ -1,9 +1,11 @@
-"""Public notice fields (§4.3): title, issuing authority, date, reference number by rules; the short summary is
+"""Public notice fields (brief §4.3): title, issuing authority, date, reference number by rules; the short summary is
 the one thing rules can't write, so it comes from the LLM step (pipeline), which may also fill a field rules missed."""
 import re
 from functools import cache
 
 from app.core.rules import Rules, load
+from app.processing.privacy import pii
+from app.processing.text_match import any_of, first_match
 
 DATE = (r"\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b"
         r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+\d{4}\b"
@@ -22,32 +24,27 @@ def rules() -> NoticeRules:
     return load("extraction/public_notice/rules.yaml", NoticeRules)
 
 
-def _any(words: list[str]) -> str:
-    return "|".join(map(re.escape, words))
-
-
 @cache
 def _patterns() -> tuple[str, str]:
     r = rules()
-    title = rf"^\s*({_any(r.titles)})\b.*$"
+    title = rf"^\s*({any_of(r.titles)})\b.*$"
     # a numbered sentence ("2. This issues with the approval of competent authority") is never the authority
-    authority = (rf"^\s*(?!{_any(r.not_authority)}|\d|\()((?:{_any(r.authority_starts)})[^\n]*"
-                 rf"|[^\n]*(?:{_any(r.authority_contains)})[^\n]*)$")
+    authority = (rf"^\s*(?!{any_of(r.not_authority)}|\d|\()({any_of(r.authority_starts)}[^\n]*"
+                 rf"|[^\n]*{any_of(r.authority_contains)}[^\n]*)$")
     return title, authority
 
 
-def _first(pattern: str, text: str, flags=re.IGNORECASE | re.MULTILINE) -> str | None:
-    m = re.search(pattern, text, flags)
-    return " ".join(m.group(1 if m.groups() else 0).split()).strip(" ,.;:-") if m else None
+def _first_line(pattern: str, text: str) -> str | None:
+    return first_match(pattern, text, re.IGNORECASE | re.MULTILINE)
 
 
-def extract(text: str, tokens) -> tuple[dict, list[dict]]:
+def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     titles, authority = _patterns()
     fields = {
-        "title": _first(titles, text) or next((line.strip() for line in text.splitlines() if line.strip()), None),
-        "issuing_authority": _first(authority, text),
-        "date": _first(DATE, text),
-        "reference_number": _first(REFERENCE, text),
+        "title": _first_line(titles, text) or next((line.strip() for line in text.splitlines() if line.strip()), None),
+        "issuing_authority": _first_line(authority, text),
+        "date": _first_line(DATE, text),
+        "reference_number": _first_line(REFERENCE, text),
         "summary": None,  # LLM step
     }
     found = sum(v is not None for v in fields.values())

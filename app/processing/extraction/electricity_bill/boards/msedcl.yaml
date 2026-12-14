@@ -1,20 +1,15 @@
-# MSEDCL / Mahavitaran (Maharashtra). Added with this file only: no code change (REQUIREMENTS §4.3); dd-Mon-yyyy dates need no setting.
+# MSEDCL / Mahavitaran (Maharashtra). Added with this file only: no code change (brief §4.3); dd-Mon-yyyy dates need no setting.
 # Labels are a best guess for synthetic bills; confirm against a public sample bill before relying on them.
 board: MSEDCL
 state: Maharashtra
 match_any: ["MSEDCL", "Maharashtra State Electricity Distribution", "Mahavitaran"]
-labels:  # context words: they decide WHICH field a found value is, never what the value is
-  consumer_number: ["Consumer No", "Consumer No."]
+labels:  # this board's own label words, on top of common_labels in ../rules.yaml
+  consumer_number: ["Consumer No"]
   consumer_name: ["Consumer Name", "Name"]
-  service_address: ["Address"]
-  tariff_category: ["Tariff Category", "Tariff"]
-  bill_date: ["Bill Date"]
-  billing_period: ["Billing Period", "Bill Period"]
-  due_date: ["Due Date"]
-  previous_reading: ["Previous Reading"]
+  tariff_category: ["Tariff Category"]
+  billing_period: ["Billing Period"]
   current_reading: ["Current Reading"]
-  units_consumed: ["Units Consumed", "Consumption"]
-  fixed_charges: ["Fixed Charges", "Fixed/Demand Charges"]
-  energy_charges: ["Energy Charges"]
+  units_consumed: ["Consumption"]
+  fixed_charges: ["Fixed/Demand Charges"]
   taxes: ["Electricity Duty", "Tax"]
   total_amount: ["Net Bill Amount", "Bill Amount"]

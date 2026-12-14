@@ -1,4 +1,4 @@
-"""Synthetic EB bills as digital PDFs. Every person, number and address here is made up (REQUIREMENTS §3).
+"""Synthetic EB bills as digital PDFs. Every person, number and address here is made up (brief §3).
 Each board gets its own layout, labels and date format, like real bills.
 
 Run `uv run python -m synthetic.eb_bills` to write the PDFs to synthetic/out/."""

@@ -1,5 +1,5 @@
 """Synthetic sale deeds (fake people, invalid-checksum Aadhaars, PAN-format strings): Tamil Nadu and Karnataka
-flavours, 3 pages each, structure from take-home/ey-sale-deed-research.md (e-stamp → parties → consideration →
+flavours, 3 pages each, structure of real registered deeds (e-stamp → parties → consideration →
 schedule + boundaries → witnesses → SRO endorsement). Karnataka has two sellers (multi-party).
 Run `uv run python -m synthetic.sale_deeds` to write the PDFs into synthetic/samples/."""
 import io

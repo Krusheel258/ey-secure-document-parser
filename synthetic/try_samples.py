@@ -44,7 +44,8 @@ def upload(file: Path) -> str:
 
 
 def wait(doc_id: str) -> dict:
-    for _ in range(600):  # a scanned deed takes a while on a cold container
+    deadline = time.time() + 300  # a live LLM backing off a rate limit can take minutes
+    while time.time() < deadline:
         doc = call(f"/documents/{doc_id}")
         if doc["status"] in ("DONE", "FAILED"):
             return doc

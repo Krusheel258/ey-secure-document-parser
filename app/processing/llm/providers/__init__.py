@@ -2,6 +2,7 @@
 
 LLM_PROVIDER = a preset name below (only fills in the base URL) or any name with LLM_BASE_URL set;
 empty or "mock" = the offline mock. A new vendor = one line here, or no line at all with LLM_BASE_URL."""
+from app.core.config import Settings
 from app.processing.llm.providers.chat_completions import ChatCompletionsProvider
 from app.processing.llm.providers.mock import MockProvider
 
@@ -16,7 +17,7 @@ BASE_URLS = {
 }
 
 
-def from_settings(settings):
+def from_settings(settings: Settings) -> ChatCompletionsProvider | MockProvider:
     name = settings.llm_provider.strip().lower()
     if name in ("", "mock"):
         return MockProvider()

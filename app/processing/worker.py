@@ -10,7 +10,8 @@ from app.storage.vault import Vault
 
 log = logging.getLogger(__name__)
 
-Pipeline = Callable[[Document, bytes], tuple[dict, dict[str, str], bytes | None]]  # (result, token → original, redacted file)
+# (result, token → original, redacted file)
+Pipeline = Callable[[Document, bytes], tuple[dict, dict[str, str], bytes | None]]
 
 
 class ProcessingWorker:
@@ -75,7 +76,8 @@ class ProcessingWorker:
         self._vault.put(doc_id, originals)  # before DONE: a DONE document can always be rehydrated
         if redacted is not None:
             self._files.put(redacted_key(doc_id), redacted)
-        self._repo.record_llm_calls(doc_id, [s for s in doc.result.get("processing_trace", []) if s.get("stage") == "llm"])
+        llm_calls = [s for s in doc.result.get("processing_trace", []) if s.get("stage") == "llm"]
+        self._repo.record_llm_calls(doc_id, llm_calls)
         doc.status = Status.DONE
         self._repo.update(doc)
 

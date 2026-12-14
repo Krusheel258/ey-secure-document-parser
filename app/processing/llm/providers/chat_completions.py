@@ -3,11 +3,12 @@ offered by Gemini, Groq, OpenRouter, Mistral, Ollama, vLLM…). Named for the pr
 expose it, so one adapter + a base URL covers them: switching vendor is
 config (LLM_PROVIDER / LLM_BASE_URL, LLM_API_KEY, LLM_MODEL), not code. Standard library only (a plain HTTPS POST).
 JSON reply constrained by the step's schema; retries with backoff on rate limits, server errors and timeouts
-(§5 reliability); an error never carries the prompt."""
+(brief §5, reliability); an error never carries the prompt."""
 import json
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 BACKOFF_S = (1, 2, 4)  # three retries after the first try
@@ -19,11 +20,12 @@ class ProviderError(Exception):
 
 class ChatCompletionsProvider:
     def __init__(self, name: str, base_url: str, api_key: str, model: str, extra_body: dict | None = None,
-                 timeout_s: float = 60, sleep=time.sleep) -> None:
+                 timeout_s: float = 60, sleep: Callable[[float], None] = time.sleep) -> None:
         self.name, self.model, self._timeout, self._sleep = name, model, timeout_s, sleep
         self._extra = extra_body or {}  # vendor knobs from config, e.g. {"reasoning_effort": "low"}
         self._url = base_url.rstrip("/") + "/chat/completions"
-        self._headers = {"Content-Type": "application/json"} | ({"Authorization": f"Bearer {api_key}"} if api_key else {})
+        auth = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self._headers = {"Content-Type": "application/json"} | auth
 
     def complete(self, system: str, user: str, schema: dict, params: dict) -> tuple[str, dict]:
         body = {

@@ -9,7 +9,7 @@ text stage found each word, so nothing is detected twice and the file matches th
 Fail closed, twice: no file if a hidden value can't be found on the page, and no file if, after saving, the value
 can still be read from the output (text layer, or OCR again for scans). A file that looks redacted but isn't is
 worse than none. `scrub()` strips what else can carry text: metadata, links, annotations, forms, attachments, JS.
-Practices and sources: take-home/ey-document-redaction-research.md."""
+"""
 
 import re
 
@@ -57,10 +57,11 @@ def _still_readable(data: bytes, pages: list[PageWords], hidden: dict[str, str])
     scanned pages (a box that missed a glyph, or a word the first OCR misread and this one reads, shows up here).
     Returns how many hidden values can still be read."""
     with pymupdf.open(stream=data, filetype="pdf") as doc:
-        found = [doc[i].get_text("words") if p.ocr_angle is None else ocr_words(doc[i], angle=0)[0]  # built upright: no skew search
+        # built upright: no skew search
+        found = [doc[i].get_text("words") if p.ocr_angle is None else ocr_words(doc[i], angle=0)[0]
                  for i, p in enumerate(pages)]
     # shortcut: values under 3 characters ("Ro", a shard of a masked email) are redacted but not verified: OCR reads
-    # 2-letter shards in every smudge, so a check would only ever cry wolf; a better NER (loop 5) stops making them
+    # 2-letter shards in every smudge, so a check would only ever cry wolf; a stronger NER model stops making them
     checkable = [v for v in hidden if len("".join(_wanted(v))) >= MIN_FALLBACK_CHARS]
     return sum(any(_runs(words, value, page.rect.width) for words, page in zip(found, pages)) for value in checkable)
 
@@ -110,7 +111,8 @@ def _same_line(page_width: float) -> float:
 
 
 def _redact_digital(out: pymupdf.Document, src: pymupdf.Document, number: int, page_boxes: list) -> None:
-    # page content only: annotations, links and form widgets can hold the original text (and half-copied ones break scrub)
+    # page content only: annotations, links and form widgets can hold the original text (and half-copied ones
+    # break scrub)
     out.insert_pdf(src, from_page=number, to_page=number, links=False, annots=False, widgets=False)
     page = out[-1]
     for box, label in page_boxes:

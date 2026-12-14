@@ -25,3 +25,11 @@ def test_a_misspelt_key_names_the_file_and_the_field(folder):
 def test_every_shipped_rule_file_loads():
     from app.main import _check_rule_files
     _check_rule_files()
+
+
+def test_a_board_label_must_name_a_real_bill_field():
+    from pydantic import ValidationError
+
+    from app.processing.extraction.electricity_bill.extractor import Board
+    with pytest.raises(ValidationError, match="unknown bill fields"):
+        Board(board="X", state="Y", match_any=["X"], labels={"bil_date": ["Bill Date"]})

@@ -34,7 +34,8 @@ def test_no_raw_pii_reaches_the_provider():
 def test_policy_and_failures_degrade_to_no_result():
     provider = MockProvider("not json")
     gateway = LlmGateway(provider)
-    for level in ("RESTRICTED", "UNKNOWN_LEVEL"):  # RESTRICTED: local model or no LLM (§4.5); we have no local model
+    # RESTRICTED: local model or no LLM (brief §4.5); we have no local model
+    for level in ("RESTRICTED", "UNKNOWN_LEVEL"):
         assert gateway.run(STEP, "d", level, REDACTED)[1]["outcome"] == "blocked_by_policy"
     assert gateway.run(STEP, "d", "CONFIDENTIAL", REDACTED)[1]["outcome"] == "invalid_output"
     _, trace = gateway.run(STEP, "d", "PUBLIC", REDACTED, raw_text="Gazette notification on tariffs.")

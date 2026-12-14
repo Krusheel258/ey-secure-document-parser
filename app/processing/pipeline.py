@@ -8,7 +8,7 @@
 Each step is a plain function in its own package: reading/, classification/, extraction/, privacy/."""
 from collections.abc import Callable
 
-from app.domain.document import Document
+from app.domain.document import Document, DocumentType, SensitivityLevel
 from app.processing.classification import classifier
 from app.processing.extraction import tables
 from app.processing.extraction.electricity_bill import extractor as electricity_bill
@@ -21,10 +21,10 @@ from app.processing.privacy import document_redaction, pii, sensitivity
 from app.processing.reading import reader
 
 # document type → its field extractor: (full text, tokens) → (result part, trace steps). New type = one line here.
-EXTRACTORS: dict[str, Callable[[str, pii.Tokens], tuple[dict, list[dict]]]] = {
-    "EB_BILL": electricity_bill.extract,
-    "SALE_DEED": sale_deed.extract,
-    "PUBLIC_NOTICE": public_notice.extract,
+EXTRACTORS: dict[DocumentType, Callable[[str, pii.Tokens], tuple[dict, list[dict]]]] = {
+    DocumentType.EB_BILL: electricity_bill.extract,
+    DocumentType.SALE_DEED: sale_deed.extract,
+    DocumentType.PUBLIC_NOTICE: public_notice.extract,
 }
 
 
@@ -45,14 +45,14 @@ def run_pipeline(doc: Document, content: bytes, gateway: LlmGateway | None = Non
     raise ValueError(f"no reader for {doc.file_type}")  # the API's allow-list makes this unreachable
 
 
-# §4.6 source names. A rule reading a text layer is exact; the same rule on OCR text can misread characters.
+# Source names from brief §4.6. A rule reading a text layer is exact; the same rule on OCR text can misread characters.
 SOURCES = {"pdf_text_layer": "deterministic", "ocr": "ocr_rule", "mixed": "ocr_rule"}
-CONFIDENCE = {"deterministic": 0.95, "ocr_rule": 0.8}  # heuristic, not a calibrated probability (ASSUMPTIONS)
+CONFIDENCE = {"deterministic": 0.95, "ocr_rule": 0.8}  # heuristic, not a calibrated probability
 FAILED_CHECK = 0.5  # a field named in a validation error (units ≠ current − previous …) is doubtful
 
 
 def confidence(fields: dict | None, method: str, errors: list[str]) -> dict:
-    """Per-field confidence + source (§4.6). Missing fields get 0. An LLM-filled field will carry source "llm"."""
+    """Per-field confidence + source (brief §4.6). Missing fields get 0. An LLM-filled field will carry source "llm"."""
     source = SOURCES.get(method, "ocr_rule")
     out = {}
     for name, value in (fields or {}).items():
@@ -63,8 +63,8 @@ def confidence(fields: dict | None, method: str, errors: list[str]) -> dict:
     return out
 
 
-# document type → the LLM step that helps it. SALE_DEED has none: it is RESTRICTED (no external LLM, D43/D45).
-LLM_STEPS = {"PUBLIC_NOTICE": "notice-summary", "EB_BILL": "eb-bill-fill"}
+# document type → the LLM step that helps it. SALE_DEED has none: it is RESTRICTED (no external LLM).
+LLM_STEPS = {DocumentType.PUBLIC_NOTICE: "notice-summary", DocumentType.EB_BILL: "eb-bill-fill"}
 LLM_CONFIDENCE = 0.7  # a model's reading: checked against a schema, not against the page
 
 
@@ -80,7 +80,7 @@ def llm_assist(result: dict, raw_text: str, doc_id: str, gateway: LlmGateway, tr
             trace.append({"stage": "llm", "step": name, "outcome": "not_needed", "llm_used": False})
             return set()
         variables["fields"] = ", ".join(missing)
-    reply, step_trace = gateway.run(load_step(name), doc_id, result["sensitivity_level"],
+    reply, step_trace = gateway.run(load_step(name), doc_id, SensitivityLevel(result["sensitivity_level"]),
                                     "\n".join(result["redacted_text"]), raw_text=raw_text, **variables)
     trace.append(step_trace)
     filled = set()
@@ -101,7 +101,7 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
 
     document_type, rule = classifier.classify(text)                              # 2. classify (local rules)
     trace.append({"stage": "classify", "document_type": document_type, "rule": rule})
-    result = {"document_type": document_type, "warnings": [] if document_type != "UNKNOWN" else [rule]}
+    result = {"document_type": document_type, "warnings": [] if document_type != DocumentType.UNKNOWN else [rule]}
 
     if extract := EXTRACTORS.get(document_type):                                 # 3. fields for this type
         part, steps = extract(text, tokens)
@@ -122,7 +122,8 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
     result = pii.apply_level(result, tokens, result["sensitivity_level"])        # 5b. the level's redaction rules
 
     filled = llm_assist(result, text, doc_id, gateway or LlmGateway(MockProvider()), trace)  # 6. LLM, by policy
-    if filled and result["document_type"] == "EB_BILL":  # an amount the LLM filled is checked like one we read
+    # an amount the LLM filled is checked like one we read
+    if filled and result["document_type"] == DocumentType.EB_BILL:
         bill = electricity_bill.EbBill.model_validate(result["extracted_fields"])
         result["validation_errors"] = electricity_bill.check(bill)[0]
     result["field_confidence"] = confidence(result.get("extracted_fields"), method, result.get("validation_errors", []))

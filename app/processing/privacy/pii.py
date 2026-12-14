@@ -26,6 +26,8 @@ from presidio_anonymizer import AnonymizerEngine, OperatorConfig
 from pydantic import Field
 
 from app.core.rules import Rules, load
+from app.domain.document import SensitivityLevel
+from app.processing.text_match import any_of
 
 REMOVED = "[REMOVED]"
 Strategy = Literal["token", "mask", "remove", "keep"]
@@ -50,28 +52,23 @@ def rules() -> PiiRules:
     return load("privacy/rules.yaml", PiiRules)
 
 
-def honorific_pattern(extra: list[str] = ()) -> str:
-    """The honorifics (+ any extra titles) as one regex alternation."""
-    return "|".join(map(re.escape, [*rules().honorifics, *extra]))
-
-
 class RedactionPolicy(Rules):
     default: Strategy
     by_entity: dict[str, Strategy]
-    by_level: dict[str, dict[str, Strategy]] = Field(default_factory=dict)
+    by_level: dict[SensitivityLevel, dict[str, Strategy]] = Field(default_factory=dict)
 
 
 def redaction() -> RedactionPolicy:
     return load("privacy/redaction.yaml", RedactionPolicy)
 
 
-def strategy(entity: str, level: str | None = None) -> Strategy:
+def strategy(entity: str, level: SensitivityLevel | None = None) -> Strategy:
     policy = redaction()
     return policy.by_level.get(level, {}).get(entity) or policy.by_entity.get(entity) or policy.default
 
 
 def _mask(value: str) -> str:
-    # every letter and digit hidden (Aadhaar: no last 4, D26); the shape stays so a reader sees "an ID was here"
+    # every letter and digit hidden (Aadhaar: not even the last 4); the shape stays so a reader sees "an ID was here"
     return re.sub(r"[A-Za-z0-9]", "X", value)
 
 
@@ -131,7 +128,7 @@ class LabelledValue(EntityRecognizer):
     def load(self) -> None:  # nothing to load
         pass
 
-    def analyze(self, text, entities, nlp_artifacts=None):
+    def analyze(self, text: str, entities: list[str], nlp_artifacts: object = None) -> list[RecognizerResult]:
         out = []
         for m in self.rx.finditer(text):
             raw = m.group(1)
@@ -158,7 +155,7 @@ def analyzer() -> AnalyzerEngine:
     engine.registry.add_recognizer(PatternRecognizer(
         supported_entity="IFSC", patterns=[Pattern("ifsc", r"\b[A-Z]{4}0[A-Z0-9]{6}\b", 0.6)]))
     for rule in rules().labelled:
-        label = rule.label.replace("{honorifics}", honorific_pattern())
+        label = rule.label.replace("{honorifics}", any_of(rules().honorifics))
         engine.registry.add_recognizer(LabelledValue(rule.entity, label, rule.value, rule.score))
     return engine
 
@@ -203,7 +200,7 @@ def entity_from_values(values: list[str]) -> str | None:
     return entity if entity != "LOCATION" and count >= VOTE_SHARE * len(sample) else None
 
 
-def _covers(hit, text: str) -> bool:
+def _covers(hit: RecognizerResult, text: str) -> bool:
     return hit.end - hit.start >= 0.8 * len(text.strip())
 
 
@@ -229,7 +226,7 @@ def mask_value(entity: str, value: str, tokens: Tokens) -> str:
     return shown
 
 
-def apply_level(result: dict, tokens: Tokens, level: str) -> dict:
+def apply_level(result: dict, tokens: Tokens, level: SensitivityLevel) -> dict:
     """The level's stricter rules, once the level is known: a token whose type the level masks, removes or keeps
     is swapped everywhere in the result, and its original leaves the vault list (nothing left to rehydrate)."""
     swaps = {}
@@ -265,11 +262,11 @@ SHAPE = {
 }
 
 
-def has_shape(hit, text: str) -> bool:
+def has_shape(hit: RecognizerResult, text: str) -> bool:
     return hit.entity_type not in SHAPE or bool(SHAPE[hit.entity_type].fullmatch(text[hit.start:hit.end].strip()))
 
 
-def _one_line(hit, text: str):
+def _one_line(hit: RecognizerResult, text: str) -> RecognizerResult:
     """NER sometimes runs a name on into the next line's label ("Priya Sharma\nAddress"): stop at the line break."""
     if (cut := text.find("\n", hit.start, hit.end)) != -1:
         hit.end = cut
@@ -305,7 +302,7 @@ def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
     return [replace_known(page, tokens) for page in out], counts
 
 
-def redact_strings(value, tokens: Tokens, counts: Counter, entities: list[str] = FIELD_ENTITIES):
+def redact_strings[T](value: T, tokens: Tokens, counts: Counter, entities: list[str] = FIELD_ENTITIES) -> T:
     """Every string inside fields/headers cut from the raw text: values already hidden, then NER + rules.
     Extractors pick fields by layout, not by PII, so a notice's authority line can hold a name and a phone."""
     if isinstance(value, str):
@@ -326,7 +323,8 @@ def redact_strings(value, tokens: Tokens, counts: Counter, entities: list[str] =
 
 
 def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:
-    for value, shown in sorted(tokens.hidden.items(), key=lambda kv: -len(kv[0])):  # longest first: "Ramesh Kumar" before "Ramesh"
+    # longest first: "Ramesh Kumar" before "Ramesh"
+    for value, shown in sorted(tokens.hidden.items(), key=lambda kv: -len(kv[0])):
         if skip and shown.startswith(skip):
             continue
         # whole words only: a stray "Round" hit must not turn "Roundabout" into "<PERSON_3>about"

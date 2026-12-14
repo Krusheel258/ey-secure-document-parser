@@ -23,7 +23,8 @@ class LocalFileStore:
     Encrypted at rest with AES-256-GCM under the master key. "file:" + key is bound in as associated data, so one
     document's file copied over another's fails to decrypt instead of being served (the prefix keeps a file apart
     from a vault entry under the same id).
-    shortcut: one master key for every file; per-document data keys (crypto-shred, like the vault) at the retention step."""
+    shortcut: one master key for every file; per-document data keys (crypto-shred, like the vault) at the
+    retention step."""
 
     def __init__(self, root: Path, master_key: bytes) -> None:
         self._root = root
