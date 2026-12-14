@@ -213,3 +213,4 @@ def test_a_bill_whose_name_was_missed_never_reaches_the_llm():
     result, _ = pipeline.process_text([text], gateway=LlmGateway(spy))
     assert result["document_type"] == "EB_BILL" and spy.sent == []
     assert "expected personal data not found" in " ".join(result["warnings"])
+    assert result["redacted_text"] is None  # a missed name may be in the text, so it is withheld too

@@ -175,7 +175,9 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
 
     # a type that always carries a name or an ID but shows none: the detectors likely missed it, so nothing leaves
     if missing := sensitivity.missing_expected(tokens.found | set(redaction_counts), document_type):
-        warnings.append(f"expected personal data not found ({', '.join(missing)}): no LLM call, no redacted file")
+        warnings.append(f"expected personal data not found ({', '.join(missing)}): "
+                        "no LLM call, no redacted file or text")
+        redacted_text = None
         trace.append({"stage": "llm", "outcome": "blocked_expected_pii_missing", "missing": missing, "llm_used": False})
         filled: set[str] = set()
     else:

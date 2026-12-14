@@ -132,10 +132,13 @@ async function show(id, rehydrate = false) {
     const busy = d.status === "QUEUED" || d.status === "PROCESSING";
     const action = (label, fn, ok = true) => `<button class="ghost" onclick="${fn}" ${d.status !== "DONE" || !ok ? "disabled" : ""}>${label}</button>`;
     const hasFile = (r.processing_trace || []).some((t) => t.stage === "redact_document" && t.produced);
+    const missing = (r.warnings || []).filter((m) => /^\w+: not found$/.test(m)).map((m) => m.split(":")[0]);
     const notes = [
       ...(d.error ? [["err", d.error]] : []),
       ...(r.validation_errors || []).map((m) => ["err", "Validation: " + m]),
-      ...(r.warnings || []).map((m) => ["warn", m]),
+      ...(r.warnings || []).filter((m) => m.startsWith("expected personal data not found")).map((m) => ["err", m]),
+      ...(missing.length ? [["warn", "Fields not found: " + missing.join(", ")]] : []),
+      ...(r.warnings || []).filter((m) => !/^\w+: not found$/.test(m) && !m.startsWith("expected personal data not found")).map((m) => ["warn", m]),
       ...(rehydrate ? [["info", "Showing original values (this view was written to the audit log). Aadhaar and PAN stay masked."]] : []),
       ...(busy ? [["info", "Processing… this page refreshes on its own."]] : []),
     ];
