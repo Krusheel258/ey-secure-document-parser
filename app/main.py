@@ -9,7 +9,7 @@ from app.api.errors import register_error_handling
 from app.api.routes import documents, health
 from app.core.config import Settings
 from app.processing.pipeline import run_pipeline
-from app.processing.processing_worker import Pipeline, ProcessingWorker
+from app.processing.worker import Pipeline, ProcessingWorker
 from app.queueing.job_queue import InMemoryJobQueue
 from app.services.document_service import DocumentService
 from app.storage.document_repository import InMemoryDocumentRepository

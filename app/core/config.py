@@ -1,13 +1,21 @@
 from pathlib import Path
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Read from env vars (e.g. MAX_UPLOAD_MB=5, STORAGE_DIR=/var/data), so no config or secret lives in code."""
+    """Read from env vars (e.g. MAX_UPLOAD_MB=5, STORAGE_DIR=/var/data), so no config or secret lives in code.
+    A local `.env` file (never committed) fills in anything the environment doesn't set; real env vars win."""
+
+    model_config = SettingsConfigDict(env_file=Path(__file__).parents[2] / ".env", extra="ignore")  # project root, from any folder  # extra: keys for later steps don't break startup
 
     max_upload_mb: int = 20
     storage_dir: Path = Path("data/uploads")
     vault_master_key: str = ""  # base64 of 32 bytes; empty = a random key per run (dev only: vault unreadable after restart)
     vault_retention_days: int = 30
+    # any OpenAI-compatible LLM (app/processing/llm/providers): empty provider = offline mock
+    llm_provider: str = ""   # openai | gemini | groq | openrouter | mistral | ollama | any name + llm_base_url
+    llm_model: str = ""      # the vendor's model id, e.g. gemini-3.8-flash
+    llm_api_key: str = ""
+    llm_base_url: str = ""   # overrides the preset: self-hosted vLLM, Azure, a proxy…
     api_keys: dict[str, str] = {}  # API key → role; env API_KEYS as JSON: {"k-123": "rehydrator"}
