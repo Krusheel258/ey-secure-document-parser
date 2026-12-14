@@ -2,7 +2,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.domain.errors import (
-    DocumentNotFound, DomainError, EmptyFile, FileTooLarge, UnsupportedFileType, VaultEntryGone,
+    DocumentNotFound,
+    DomainError,
+    EmptyFile,
+    FileTooLarge,
+    UnsupportedFileType,
+    VaultEntryGone,
 )
 
 HTTP_STATUS = {UnsupportedFileType: 415, FileTooLarge: 413, EmptyFile: 400, DocumentNotFound: 404, VaultEntryGone: 410}

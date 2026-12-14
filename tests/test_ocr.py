@@ -32,6 +32,7 @@ def test_noisy_tilted_scan_still_gets_most_fields():
 
 def test_a_huge_photo_is_ocrd_at_a_capped_size():
     import time
+
     import pymupdf
     pix = pymupdf.open(stream=bescom_pdf(), filetype="pdf")[0].get_pixmap(dpi=500)
     pix.set_dpi(72, 72)  # phone photos carry no real DPI: the page becomes one point per pixel, ~4100 x 5800 pt

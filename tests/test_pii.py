@@ -117,7 +117,7 @@ def test_labelled_values_catch_what_patterns_and_ner_miss():
     text = ("Sri Ramesh Kumar, S/o Thiru Venkatesan, Aadhaar No. 4991 1866 5247, residing at 12, MG Road, "
             "Jayanagar, Bengaluru - 560041, hereinafter called the VENDOR. Survey No. 45/2A.")
     tokens = pii.Tokens()
-    out, counts = pii.redact_text(text, tokens)
+    out, _counts = pii.redact_text(text, tokens)
     for raw in ("Ramesh", "Venkatesan", "4991", "MG Road", "45/2A"):
         assert raw not in out
     assert "XXXX XXXX XXXX" in out  # an invalid-checksum Aadhaar is still an Aadhaar: masked, never vaulted
@@ -126,7 +126,7 @@ def test_labelled_values_catch_what_patterns_and_ner_miss():
 
 
 def test_labelled_rules_leave_plain_numbers_alone():
-    out, counts = pii.redact_text("Units consumed 245 in period 2026-10-01 to 2026-10-31. Total Rs. 1,234.", pii.Tokens())
+    _out, counts = pii.redact_text("Units consumed 245 in period 2026-10-01 to 2026-10-31. Total Rs. 1,234.", pii.Tokens())
     assert not counts
 
 
@@ -161,8 +161,8 @@ def test_notice_fields_are_redacted_like_the_text():
 
 
 def test_a_headerless_csv_does_not_leak_its_first_row_as_column_names():
-    csv = ("Ramesh Kumar,9876543210,ABCPK1234F\nSavitha Rao,9123456780,AMQPG4321H\n"
-           "Arjun Nair,9988776655,BXZPK5678L\n").encode()
+    csv = (b"Ramesh Kumar,9876543210,ABCPK1234F\nSavitha Rao,9123456780,AMQPG4321H\n"
+           b"Arjun Nair,9988776655,BXZPK5678L\n")
     result, _ = tables.process(".csv", csv)
     out = json.dumps(result)
     assert not [v for v in ("Ramesh", "9876543210", "ABCPK1234F") if v in out]

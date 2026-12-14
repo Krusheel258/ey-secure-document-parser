@@ -2,7 +2,14 @@ from app.processing import pipeline
 from app.processing.extraction.electricity_bill import extractor
 from app.processing.privacy import pii
 from app.processing.reading import reader
-from synthetic.eb_bills import BESCOM_BILL, TSSPDCL_BILL, bescom_pdf, msedcl_pdf, tangedco_pdf, tsspdcl_pdf
+from synthetic.eb_bills import (
+    BESCOM_BILL,
+    TSSPDCL_BILL,
+    bescom_pdf,
+    msedcl_pdf,
+    tangedco_pdf,
+    tsspdcl_pdf,
+)
 
 
 def run(pdf: bytes):

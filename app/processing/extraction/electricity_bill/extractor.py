@@ -52,14 +52,14 @@ FIELD_TYPES = {
 LOOK_UP_LINES = 3  # how far up a column label may sit above its value
 SAME_LINE, LINE_ABOVE = 1.0, 0.5  # label right before the value beats a label above it in the same column
 BOUNDARY_TYPES = {"AMOUNT", "DATE_VALUE", "COUNT", "SERVICE_NUMBER"}  # a same-line label is searched after these
-PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–|—)?\s*$", re.I)  # "15-10-2026 to 14-11-2026"; OCR may drop the dash
+PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–|—)?\s*$", re.IGNORECASE)  # "15-10-2026 to 14-11-2026"; OCR may drop the dash
 # A leftover amount whose label has one of these words is a charge line: surcharges, FAC, rebates, arrears…
 CHARGE_WORDS = re.compile(r"charge|duty|adjustment|\bfac\b|rebate|discount|cess|rent|wheeling|arrear|outstanding|"
-                          r"interest|subsidy", re.I)
-RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.I)
+                          r"interest|subsidy", re.IGNORECASE)
+RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.IGNORECASE)
 MAX_CHARGE_LABEL = 40
-SUBTOTAL_WORDS = re.compile(r"\b(?:total|net|payable)\b", re.I)  # "Total Current Charges" sums the parts: not one more
-CREDIT_WORDS = re.compile(r"rebate|discount|subsidy", re.I)  # printed without a minus but taken off the bill
+SUBTOTAL_WORDS = re.compile(r"\b(?:total|net|payable)\b", re.IGNORECASE)  # "Total Current Charges" sums the parts: not one more
+CREDIT_WORDS = re.compile(r"rebate|discount|subsidy", re.IGNORECASE)  # printed without a minus but taken off the bill
 PII_FIELDS = {"consumer_number": "ACCOUNT_NUMBER", "consumer_name": "PERSON", "service_address": "ADDRESS"}
 
 
@@ -133,7 +133,7 @@ def find_values(text: str) -> list[dict]:
 def _label_score(labels: list[str], value: dict, lines: list[str]) -> float:
     """Same line: the label between the previous value and this one. Line above: a label in the same columns
     (grid layouts: "BILL DATE" printed over "05-12-2026"); a label elsewhere on that line belongs to another value."""
-    pattern = re.compile("|".join(rf"(?<!\w){re.escape(lab)}(?!\w)" for lab in labels), re.I)
+    pattern = re.compile("|".join(rf"(?<!\w){re.escape(lab)}(?!\w)" for lab in labels), re.IGNORECASE)
     if pattern.search(value["before"]):
         return SAME_LINE
     left, right = value["col"], value["col"] + len(value["text"])
@@ -224,10 +224,10 @@ def other_charges(leftover: list[dict]) -> list[dict]:
 def check(bill: EbBill) -> tuple[list[str], list[str]]:
     """The bill's own arithmetic and dates. Returns (validation_errors, warnings)."""
     errors, warnings = [], []
-    if None not in (bill.previous_reading, bill.current_reading, bill.units_consumed):
-        if bill.current_reading - bill.previous_reading != bill.units_consumed:
-            errors.append(f"units_consumed {bill.units_consumed} ≠ current − previous reading "
-                          f"({bill.current_reading - bill.previous_reading})")
+    readings = (bill.previous_reading, bill.current_reading, bill.units_consumed)
+    if None not in readings and bill.current_reading - bill.previous_reading != bill.units_consumed:
+        errors.append(f"units_consumed {bill.units_consumed} ≠ current − previous reading "
+                      f"({bill.current_reading - bill.previous_reading})")
     parts = (bill.fixed_charges, bill.energy_charges, bill.taxes)
     if None not in (*parts, bill.total_amount):
         expected = sum(parts) + sum(c.amount for c in bill.other_charges)
