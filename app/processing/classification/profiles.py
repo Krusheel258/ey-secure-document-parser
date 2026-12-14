@@ -48,7 +48,7 @@ class TypeProfile(Rules):
     description: str
     min_score: float = Field(gt=0)
     min_evidence: int = Field(ge=1)  # distinct anchor + supporting terms: content must confirm, whatever the title
-    include_board_names: bool = False  # electricity boards' names (extraction/electricity_bill/boards) are anchors
+    include_board_names: bool = False  # electricity boards' names (extraction/electricity_bill/rules.yaml) are anchors
     signals: Signals
     heading: HeadingRule
     layout: LayoutRule = LayoutRule()

@@ -30,5 +30,5 @@ def load[M: Rules](relative: str, model: type[M]) -> M:
 
 
 def load_dir[M: Rules](relative: str, model: type[M]) -> list[M]:
-    """Every *.yaml in a folder (one file per vendor, e.g. electricity boards), in name order."""
+    """Every *.yaml in a folder (e.g. classification/types/*.yaml), in name order."""
     return [load(f"{relative}/{p.name}", model) for p in sorted((PROCESSING / relative).glob("*.yaml"))]

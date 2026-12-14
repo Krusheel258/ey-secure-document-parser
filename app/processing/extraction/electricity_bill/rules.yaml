@@ -1,4 +1,5 @@
-# Electricity-bill vocabulary shared by every board (per-board labels: boards/<board>.yaml).
+# Electricity-bill vocabulary and per-board label aliases.
+# A new electricity board = one new entry under `boards:` below (no Python code changes).
 # Words are regex pieces, case ignored, joined with "|": "charge" also matches "charges"; \b marks a whole word.
 
 # A leftover amount whose own label has one of these is a charge line (surcharges, FAC, rebates, arrears…).
@@ -13,8 +14,9 @@ pii_fields:
   consumer_number: ACCOUNT_NUMBER
   consumer_name: PERSON
   service_address: ADDRESS
-# Label words every board prints. Each boards/<board>.yaml adds only its own. Labels are context: they decide
-# WHICH field a found value is, never what the value is.
+
+# Label words shared across boards. Each board entry adds only its board-specific aliases.
+# Labels are context: they decide WHICH field a found value is, never what the value is.
 common_labels:
   consumer_number: ["Consumer No."]
   service_address: ["Address"]
@@ -26,3 +28,73 @@ common_labels:
   units_consumed: ["Units Consumed"]
   fixed_charges: ["Fixed Charges"]
   energy_charges: ["Energy Charges"]
+
+# Board-specific matching anchors and label aliases (checked in listed order on ties).
+boards:
+  - board: BESCOM
+    state: Karnataka
+    match_any: ["BESCOM", "Bangalore Electricity Supply"]
+    labels:
+      consumer_number: ["Account ID", "RR No."]
+      consumer_name: ["Name"]
+      tariff_category: ["Tariff Category"]
+      billing_period: ["Billing Period"]
+      current_reading: ["Present Reading", "Current Reading"]
+      units_consumed: ["Units Consumed (Net Consumption)", "Net Consumption"]
+      taxes: ["Tax", "Electricity Tax"]
+      total_amount: ["Net Amount Payable", "Total Bill Amount Due", "Net Amount"]
+
+  - board: TANGEDCO
+    state: Tamil Nadu
+    match_any: ["TANGEDCO", "TNPDCL", "Tamil Nadu Power Distribution", "Tamil Nadu Generation and Distribution"]
+    labels:
+      consumer_number: ["Service Connection Number", "SC No."]
+      consumer_name: ["Consumer Name", "Name of Consumer"]
+      bill_date: ["Assessment Date"]
+      billing_period: ["Billing Period"]
+      due_date: ["Last Date for Payment"]
+      current_reading: ["Current Reading", "Present Reading"]
+      units_consumed: ["Consumption", "Net Consumption"]
+      taxes: ["Electricity Tax", "Tax"]
+      total_amount: ["Net Amount Payable", "Grand Total Payable", "Net Amount"]
+
+  - board: MSEDCL
+    state: Maharashtra
+    match_any: ["MSEDCL", "Maharashtra State Electricity Distribution", "Mahavitaran"]
+    labels:
+      consumer_number: ["Consumer No"]
+      consumer_name: ["Consumer Name", "Name"]
+      tariff_category: ["Tariff Category"]
+      billing_period: ["Billing Period"]
+      current_reading: ["Current Reading"]
+      units_consumed: ["Consumption"]
+      fixed_charges: ["Fixed/Demand Charges"]
+      taxes: ["Electricity Duty", "Tax"]
+      total_amount: ["Net Bill Amount", "Bill Amount"]
+
+  - board: TSSPDCL
+    state: Telangana
+    match_any: ["TSSPDCL", "Telangana State Southern Power Distribution", "TGSPDCL"]
+    labels:
+      consumer_number: ["Service No.", "Service No", "USC No."]
+      consumer_name: ["Consumer Name", "Name"]
+      service_address: ["Service Address"]
+      tariff_category: ["Category"]
+      billing_period: ["Billing Period"]
+      current_reading: ["Present Reading", "Current Reading"]
+      units_consumed: ["Units (kWh)"]
+      taxes: ["Electricity Duty", "Tax"]
+      total_amount: ["Net Amount Payable", "Amount Payable"]
+
+  - board: AEML
+    state: Maharashtra
+    match_any: ["Adani Electricity", "adanielectricity", "AEML"]
+    labels:
+      consumer_number: ["CA NO", "CA No."]
+      consumer_name: ["Name"]
+      current_reading: ["Present Reading"]
+      units_consumed: ["Consumption Units"]
+      fixed_charges: ["Fixed"]
+      energy_charges: ["Energy"]
+      taxes: ["Duties/Taxes", "Electricity Duty"]
+      total_amount: ["Current Month Bill", "Amount Payable", "Total Amount"]

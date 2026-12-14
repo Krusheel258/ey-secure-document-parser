@@ -22,7 +22,7 @@ Measured directly against the synthetic dataset and evaluation harnesses (`eval/
 |---|---|---|---|---|---|---|
 | BESCOM (digital PDF) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 0.87 | 0 validation errors |
 | TANGEDCO (digital PDF) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 0.76 | Bi-monthly period parsed |
-| MSEDCL (digital PDF) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 0.81 | Added via 1 YAML file |
+| MSEDCL (digital PDF) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 0.81 | Added via 1 board entry in `rules.yaml` |
 | TSSPDCL (grid layout PDF) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 1.06 | Column-aligned headers + 5 `other_charges` |
 | TANGEDCO (noisy scan, 1.5° skew, 150 specks) | `EB_BILL` | `CONFIDENTIAL` | **11 / 14** (78.6%) | Yes | 1.80 | 3 fields degraded by synthetic OCR specks |
 | TSSPDCL (PNG photo) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 2.96 | Auto-rotated & grid-extracted |

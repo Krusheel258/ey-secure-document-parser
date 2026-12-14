@@ -9,11 +9,11 @@ from decimal import Decimal
 from functools import cache
 
 from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer, RecognizerRegistry
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.core.rules import Rules, load, load_dir
+from app.core.rules import Rules, load
 from app.processing.privacy import pii
-from app.processing.text_match import any_of
+from app.processing.text_match import any_of, find_word
 
 TOTAL_TOLERANCE = Decimal("1.00")  # boards round the payable amount to the rupee
 DATE_FORMATS = ["%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%d-%b-%Y", "%d/%b/%Y", "%d %b %Y"]  # India writes day first
@@ -65,10 +65,10 @@ def _known_fields(labels: dict[str, list[str]]) -> dict[str, list[str]]:
 
 
 class Board(Rules):
-    """boards/<board>.yaml: one electricity board's names and its own label words. A new board = a new file."""
+    """One electricity board's identifying names and label aliases in rules.yaml."""
     board: str
     state: str
-    match_any: list[str]
+    match_any: list[str] = Field(min_length=1)
     labels: dict[str, list[str]]  # field → label words: context that decides WHICH field a value is
 
     _check = field_validator("labels")(_known_fields)
@@ -80,8 +80,16 @@ class BillRules(Rules):
     credit_words: list[str]
     pii_fields: dict[str, str]
     common_labels: dict[str, list[str]]
+    boards: list[Board]
 
     _check = field_validator("common_labels")(_known_fields)
+
+    @model_validator(mode="after")
+    def _unique_boards(self):
+        names = [b.board for b in self.boards]
+        if len(set(names)) != len(names):
+            raise ValueError(f"duplicate board names in rules.yaml: {sorted(names)}")
+        return self
 
 
 def rules() -> BillRules:
@@ -123,12 +131,13 @@ class EbBill(BaseModel):
 
 @cache
 def templates() -> list[Board]:
-    """Every board, its own labels first, then the labels every board prints."""
-    common = rules().common_labels
+    """Every board from rules.yaml, its own labels first, then shared common_labels."""
+    cfg = rules()
+    common = cfg.common_labels
     return [board.model_copy(update={"labels": {
         field: list(dict.fromkeys([*board.labels.get(field, []), *common.get(field, [])]))
         for field in board.labels.keys() | common.keys()}})
-        for board in load_dir("extraction/electricity_bill/boards", Board)]
+        for board in cfg.boards]
 
 
 _BILL_ENGINE_LOCK = threading.Lock()
@@ -152,8 +161,14 @@ def _engine() -> AnalyzerEngine:
 
 
 def match_template(text: str) -> Board | None:
+    """Pick the configured board with the strongest anchor match (preserving rules.yaml order on ties)."""
     lowered = text.lower()
-    return next((t for t in templates() if any(k.lower() in lowered for k in t.match_any)), None)
+    best: tuple[int, Board] | None = None
+    for board in templates():
+        hits = sum(1 for k in board.match_any if find_word(k, text) or k.lower() in lowered)
+        if hits and (best is None or hits > best[0]):
+            best = (hits, board)
+    return best[1] if best else None
 
 
 def find_values(text: str) -> list[dict]:
@@ -306,7 +321,7 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
     template = match_template(text)
     if template is None:  # a bill by its content, from a board we haven't configured
         return {"extracted_fields": None, "validation_errors": [],
-                "warnings": ["electricity bill from an unconfigured board: add boards/<board>.yaml"],
+                "warnings": ["electricity bill from an unconfigured board: add entry to electricity_bill/rules.yaml"],
                 "redaction_counts": {}}, [{"stage": "extract_fields", "found": 0, "reason": "no board template"}]
     tokens.keep.update(template.match_any)  # the board's own name ("BESCOM") is an organisation, never a person
     values, warnings = extract_fields(text, template)
