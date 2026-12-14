@@ -67,6 +67,8 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline | None = Non
     app.state.worker = ProcessingWorker(repo, files, jobs, vault, pipeline)
     app.state.jobs = jobs
     app.state.api_keys = settings.api_keys
+    if not settings.api_keys:
+        logging.getLogger(__name__).warning("API_KEYS is empty: every documents route will answer 401 (see .env.example)")
     app.state.repo, app.state.settings = repo, settings
     register_error_handling(app, max_bytes)
     app.include_router(health.router)

@@ -247,7 +247,8 @@ MIN_SCORE = 0.4  # Presidio's weakest patterns (a PAN-shaped "16-11-2026" scores
 SHAPE = {
     "IN_PAN": re.compile(r"[A-Z]{5}\d{4}[A-Z]", re.IGNORECASE),  # a PAN typed in lowercase is still a PAN
     # Indian numbers: 10-digit mobile, or STD code + landline; never a "/" (deed no. "2345/2025-26" has 10 digits)
-    "PERSON": re.compile(r"[^\d]+"),  # a name has no digits (trf called the IFSC "SBIN0001234" a person)
+    # a name has no run of 3+ digits (trf called the IFSC "SBIN0001234" a person); one OCR slip ("Ku1karni") is fine
+    "PERSON": re.compile(r"(?!.*\d{3})[^\n]+"),
     "PHONE_NUMBER": re.compile(r"(?=(?:\D*\d){10})[+\d\s().-]+"),
 }
 
@@ -297,6 +298,8 @@ def redact_strings(value, tokens: Tokens, counts: Counter, entities: list[str] =
     Extractors pick fields by layout, not by PII, so a notice's authority line can hold a name and a phone."""
     if isinstance(value, str):
         if tokens.hidden.get(value.strip(), "").startswith("<LOCATION_"):
+            # shortcut: a name NER mistyped as a place elsewhere would stay readable as a whole field; NER on one
+            # bare word can't settle it ("Tambaram" reads as a person); record who typed a value if this shows up
             return value  # a bare place ("Tambaram" office) stays, as in a city column
         # places stay readable in fields (sensitivity.yaml: not personal; a home address is ADDRESS): the
         # "Tambaram" registrar office, and NER's false places like "Guntas" (a land unit) don't spread into fields

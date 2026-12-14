@@ -172,3 +172,8 @@ def test_an_address_column_is_personal_data():
     csv = b"address\n12 MG Road Bengaluru 560001\n4 Temple Street Chennai 600004\n"
     result, _ = tables.process(".csv", csv)
     assert result["sensitivity_level"] == "CONFIDENTIAL"
+
+
+def test_a_name_with_one_ocr_slip_is_still_a_name_but_a_code_is_not():
+    shape = pii.SHAPE["PERSON"]
+    assert shape.fullmatch("Ramesh Ku1karni") and not shape.fullmatch("SBIN0001234") and not shape.fullmatch("7712345678")
