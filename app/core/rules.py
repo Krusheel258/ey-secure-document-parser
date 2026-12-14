@@ -26,19 +26,7 @@ class RuleFileError(ValueError):
 
 @cache
 def load[M: Rules](relative: str, model: type[M]) -> M:
-    """Load and cache a validated rule file relative to ``app/processing``.
-
-    Args:
-        relative: Path relative to ``app/processing`` (for example,
-            ``"classification/rules.yaml"``).
-        model: Strict Pydantic ``Rules`` subclass used to validate the YAML body.
-
-    Returns:
-        Validated rule model instance.
-
-    Raises:
-        RuleFileError: If the file cannot be read or fails YAML/schema parsing.
-    """
+    """Load and cache a validated rule file relative to ``app/processing``."""
     try:
         return model.model_validate(yaml.safe_load((PROCESSING / relative).read_text()))
     except (OSError, yaml.YAMLError, ValidationError) as e:
@@ -46,13 +34,5 @@ def load[M: Rules](relative: str, model: type[M]) -> M:
 
 
 def load_dir[M: Rules](relative: str, model: type[M]) -> list[M]:
-    """Load all ``*.yaml`` files inside a directory in sorted filename order.
-
-    Args:
-        relative: Directory path relative to ``app/processing``.
-        model: Strict Pydantic ``Rules`` subclass for each file.
-
-    Returns:
-        Sorted list of validated rule models.
-    """
+    """Load all ``*.yaml`` files inside a directory in sorted filename order."""
     return [load(f"{relative}/{p.name}", model) for p in sorted((PROCESSING / relative).glob("*.yaml"))]

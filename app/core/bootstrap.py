@@ -53,7 +53,7 @@ def check_rule_files() -> None:
     ):
         load()
     for name in gateway.steps():
-        gateway.load_step(name)
+        gateway.load_step(name)  # the prompt file exists and splits into [system] / [user]
 
 
 def master_key(settings: Settings) -> bytes:

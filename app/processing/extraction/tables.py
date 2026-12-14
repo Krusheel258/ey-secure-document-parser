@@ -42,8 +42,10 @@ def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
         if file_type == ".xlsx":
             _check_xlsx_budget(content)
             return pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=str, keep_default_na=False)
+        # numbers as strings: else a missing field turns 9876543210 into "9876543210.0"
         data = json.loads(content.decode("utf-8-sig"), parse_int=str, parse_float=str)
         rows = data if isinstance(data, list) else [data]
+        # shortcut: nested objects flatten to "address.city" columns; lists stay one text cell and get the cell scan
         return {"json": pd.json_normalize(rows).fillna("").astype(str)}
     except BadStructuredFile:
         raise
@@ -56,14 +58,14 @@ def mask_table(df: pd.DataFrame, counts: Counter, tokens: pii.Tokens) -> list[di
     schema = []
     for col in df.columns:
         values = df[col].tolist()
-        hint = pii.entity_from_header(str(col))
+        hint = pii.entity_from_header(str(col))  # only names or backs up what the data says: a header can lie
         entity, detected_by = pii.entity_from_numbers(values), "numbers"
         if entity and hint in pii.NUMBER_ENTITIES:
-            entity = hint
+            entity = hint  # data says "ID column", header says which kind: Aadhaar gets every digit masked, not a token
         if entity is None:
             entity, detected_by = pii.entity_from_values(values), "values"
         if entity is None and hint:
-            entity, detected_by = hint, "header"
+            entity, detected_by = hint, "header"  # data found nothing: addresses, pincodes, an empty column
         if entity:
             df[col] = [pii.mask_value(entity, v, tokens) for v in values]
             counts[entity] += sum(1 for v in values if v.strip())
@@ -74,7 +76,7 @@ def mask_table(df: pd.DataFrame, counts: Counter, tokens: pii.Tokens) -> list[di
             detected_by = "cells" if found else None
         schema.append({"column": _header(str(col), entity, counts, tokens), "pii_entity": entity,
                        "detected_by": detected_by})
-    df.columns = [c["column"] for c in schema]
+    df.columns = [c["column"] for c in schema]  # record keys = the redacted headers
     return schema
 
 
@@ -82,7 +84,7 @@ def _header(name: str, entity: str | None, counts: Counter, tokens: pii.Tokens) 
     if entity and (pii.entity_from_numbers([name]) or pii.entity_from_values([name]) == entity):
         counts[entity] += 1
         return pii.mask_value(entity, name, tokens)
-    return pii.redact_strings(name, tokens, counts, pii.LABEL_ENTITIES)
+    return pii.redact_strings(name, tokens, counts, pii.LABEL_ENTITIES)  # a name header: caught above
 
 
 def process(file_type: str, content: bytes, max_inline_rows: int = MAX_INLINE_ROWS) -> tuple[dict, dict[str, str]]:
@@ -125,4 +127,4 @@ def process(file_type: str, content: bytes, max_inline_rows: int = MAX_INLINE_RO
         redaction_counts=dict(counts),
         processing_trace=trace,
     ).model_dump(mode="json")
-    return pii.apply_level(result, tokens, level), tokens.originals
+    return pii.apply_level(result, tokens, level), tokens.originals  # the level's redaction rules, as for PDFs

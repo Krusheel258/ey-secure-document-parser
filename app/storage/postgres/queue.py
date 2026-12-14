@@ -25,7 +25,7 @@ class PostgresJobQueue:
 
     CHANNEL = "jobs_available"
     FALLBACK_POLL_S = 2.0
-    VISIBILITY = timedelta(minutes=10)
+    VISIBILITY = timedelta(minutes=10)  # longer than any document takes (OCR of 50 pages < 2 min)
 
     def __init__(self, pool: ConnectionPool, listen_url: str | None = None) -> None:
         """Bind the queue to ``pool`` and optional dedicated ``listen_url``."""

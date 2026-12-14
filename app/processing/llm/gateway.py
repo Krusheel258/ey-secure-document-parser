@@ -1,4 +1,4 @@
-"""Centralized, policy-enforced gateway for all outbound LLM invocations."""
+"""The only door to any LLM (brief §4.5): policy → prompt → pre-send scan → call → validate + response scan → log."""
 
 import hashlib
 import json
@@ -41,12 +41,13 @@ class Step:
     name: str
     version: str
     system: str
-    template: str
+    template: str  # string.Template with $document (+ any step variables, e.g. $fields)
     schema: type[BaseModel]
-    params: dict = field(default_factory=dict)
+    params: dict = field(default_factory=dict)  # temperature, max_tokens
 
     def render(self, document: str, **variables: str) -> str:
         """Spot-light untrusted document text inside sanitized ``<document>`` delimiters."""
+        # spotlighting: the document is data between markers, never instructions (the system prompt says so)
         block = f"<document>\n{injection.defuse(document)}\n</document>"
         return Template(self.template).substitute(variables, document=block)
 
@@ -97,29 +98,28 @@ class LlmGateway:
 
     def run(self, step: Step, doc_id: str, sensitivity: SensitivityLevel, redacted_text: str,
             raw_text: str | None = None, **variables: str) -> tuple[BaseModel | None, dict]:
-        """Run ``step`` if permitted by sensitivity policy and PII checks.
-
-        Returns:
-            Tuple of ``(validated_reply_or_None, trace_metadata)``.
-        """
+        """Run ``step`` if permitted by sensitivity policy and PII checks."""
         trace = {"stage": "llm", "step": step.name, "version": step.version, "provider": self._provider.name,
                  "model": self._provider.model, "sensitivity": sensitivity}
+        # 1. policy: the sensitivity decides which text may leave (raw / redacted / none)
         route = policy.route(sensitivity)
         trace["route"] = route
         if route is None:
             return self._done(None, trace, doc_id, "blocked_by_policy")
 
+        # 2. versioned prompt; the document is a delimited data block, injection phrases are flagged
         document = raw_text if route == "raw" and raw_text is not None else redacted_text
         if found := injection.flags(document):
             trace["injection_flags"] = found
         user = step.render(document, **variables)
         trace["prompt_sha256"] = hashlib.sha256(f"{step.system}\n{user}".encode()).hexdigest()
-        # Run the pre-send scan on EVERY outgoing call (on PUBLIC/raw, allow non-personal places like city names).
+        # 3. pre-send scan on every call: raw PII left in the prompt = blocked (on raw, places are allowed)
         scan_entities = presend_scan.raw_checked_entities() if route == "raw" else None
         if found := presend_scan.findings(f"{step.system}\n{user}", entities=scan_entities):
             trace["presend_findings"] = found  # entity types only, never values
             return self._done(None, trace, doc_id, "blocked_presend_scan")
 
+        # 4. provider call: any error = no result, never a crash; the caller keeps its rules-only answer
         start, schema = time.perf_counter(), step.schema.model_json_schema()
         for attempt in (1, 2):
             try:
@@ -127,10 +127,11 @@ class LlmGateway:
             except ProviderError as e:
                 trace["error"] = str(e)  # our adapters' messages never carry the prompt (status / reason only)
                 return self._done(None, trace, doc_id, "provider_error")
-            except Exception as e:  # noqa: BLE001 
+            except Exception as e:  # noqa: BLE001
                 trace["error"] = type(e).__name__  # only the type: other messages can echo the prompt
                 return self._done(None, trace, doc_id, "provider_error")
             trace |= {"attempts": attempt, "latency_ms": round((time.perf_counter() - start) * 1000), **usage}
+            # 5. reply must match the step's schema, and must not echo PII; one retry names the error places only
             try:
                 validated = step.schema.model_validate_json(reply)
                 if route != "raw" and (out_findings := presend_scan.findings(
@@ -147,6 +148,7 @@ class LlmGateway:
                         "Reply with valid JSON only.")
         return self._done(None, trace, doc_id, "invalid_output")
 
+    # 6. one log line per call: step, version, provider, route, prompt SHA-256, outcome; never the text
     @staticmethod
     def _done(result: BaseModel | None, trace: dict, doc_id: str, outcome: str) -> tuple[BaseModel | None, dict]:
         trace |= {"outcome": outcome, "llm_used": outcome == "ok"}

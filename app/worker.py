@@ -33,7 +33,8 @@ def main() -> None:
     pool, repo, jobs, vault, files = build_storage(settings, key)
     retention = timedelta(days=settings.retention_days)
     svc = DocumentService(repo, files, jobs, vault, max_bytes=settings.max_upload_mb * 1024 * 1024)
-    worker = ProcessingWorker(repo, files, jobs, vault, build_pipeline(settings), concurrency=settings.worker_concurrency)
+    worker = ProcessingWorker(
+        repo, files, jobs, vault, build_pipeline(settings), concurrency=settings.worker_concurrency)
 
     stop = threading.Event()
 
@@ -60,5 +61,5 @@ def main() -> None:
         log.info("worker stopped")
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # self-check: python -m app.processing.extraction.amounts
     main()

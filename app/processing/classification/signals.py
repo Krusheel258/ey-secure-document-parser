@@ -6,7 +6,7 @@ from typing import Protocol
 from app.processing.classification.model import HEADING_LINES, DocumentContext, SignalScore
 from app.processing.text_match import find_word, words_in
 
-TITLE_WORDS = 8  # Maximum line length treated as a heading rather than body prose.
+TITLE_WORDS = 8  # "Bangalore Electricity Supply Company Limited (BESCOM)" is 6
 
 
 class Signal(Protocol):

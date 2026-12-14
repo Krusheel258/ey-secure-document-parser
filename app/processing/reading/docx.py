@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 import pymupdf
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-MAX_XML_BYTES = 20 * 1024 * 1024
+MAX_XML_BYTES = 20 * 1024 * 1024  # a zip bomb inflates far past this; real documents stay well under
 LINES_PER_PAGE = 60
 
 
@@ -31,7 +31,7 @@ def paragraphs(content: bytes) -> list[str]:
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
         raise BadDocx(type(e).__name__) from None
     out = []
-    for p in root.iter(f"{W}p"):
+    for p in root.iter(f"{W}p"):  # table cells hold paragraphs too, so they come out in reading order
         text = "".join(t.text or "" for t in p.iter(f"{W}t"))
         out.append(text)
     return out

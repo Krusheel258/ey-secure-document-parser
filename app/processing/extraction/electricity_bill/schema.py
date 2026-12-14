@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.rules import Rules, load
 
+# Step 2: which kind of value each field takes. PERSON comes from spaCy NER (the same engine as every other stage).
 FIELD_TYPES = {
     "consumer_number": "SERVICE_NUMBER",
     "consumer_name": "PERSON",
@@ -38,7 +39,7 @@ class Board(Rules):
     board: str
     state: str
     match_any: list[str] = Field(min_length=1)
-    labels: dict[str, list[str]]
+    labels: dict[str, list[str]]  # field → label words: context that decides WHICH field a value is
 
     _check = field_validator("labels")(_known_fields)
 
@@ -75,9 +76,9 @@ class EbBill(BaseModel):
 
     board_name: str
     state: str
-    consumer_number: str | None = None
-    consumer_name: str | None = None
-    service_address: str | None = None
+    consumer_number: str | None = None  # token
+    consumer_name: str | None = None  # token
+    service_address: str | None = None  # token
     billing_period_start: date | None = None
     billing_period_end: date | None = None
     bill_date: date | None = None
@@ -90,7 +91,7 @@ class EbBill(BaseModel):
     energy_charges: Decimal | None = None
     taxes: Decimal | None = None
     total_amount: Decimal | None = None
-    other_charges: list[OtherCharge] = []
+    other_charges: list[OtherCharge] = []  # every other charge line on the bill, so the total still balances
 
 
 def rules() -> BillRules:

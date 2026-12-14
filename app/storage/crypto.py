@@ -6,7 +6,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-NONCE_BYTES = 12  # Standard 96-bit AES-GCM nonce length.
+NONCE_BYTES = 12  # the GCM standard; a fresh random nonce per encryption
 
 
 def generate_key() -> bytes:

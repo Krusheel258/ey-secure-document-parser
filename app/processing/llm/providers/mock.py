@@ -8,8 +8,8 @@ class MockProvider:
 
     def __init__(self, *replies: str) -> None:
         """Initialize with ordered JSON reply strings (repeats final item)."""
-        self.replies = list(replies) or ["{}"]
-        self.sent: list[tuple[str, str]] = []
+        self.replies = list(replies) or ["{}"]  # one per call; the last one repeats
+        self.sent: list[tuple[str, str]] = []  # (system, user) per call
 
     def complete(self, system: str, user: str, schema: dict, params: dict) -> tuple[str, dict]:
         """Record ``(system, user)`` and return the next scripted reply."""

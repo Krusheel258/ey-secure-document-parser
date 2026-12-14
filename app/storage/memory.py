@@ -88,7 +88,7 @@ class InMemoryDocumentRepository:
             "documents_by_sensitivity": dict(Counter(r.get("sensitivity_level") for r in results)),
             "redaction_counts": dict(redactions),
             "llm_calls_by_outcome": dict(Counter(c["outcome"] for c in calls)),
-            "jobs_waiting": None,
+            "jobs_waiting": None,  # an in-memory queue has no count worth reporting
             "jobs_dead": None,
         }
 
@@ -100,7 +100,7 @@ class InMemoryVault:
         """Initialize the vault with an AES-256 master key and retention TTL."""
         self._master = AESGCM(master_key)
         self._retention = retention
-        self._keys: dict[str, tuple[bytes, datetime]] = {}
+        self._keys: dict[str, tuple[bytes, datetime]] = {}  # doc id → (wrapped data key, expires_at)
         self._ciphertexts: dict[str, bytes] = {}
         self._lock = threading.Lock()
 

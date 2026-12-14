@@ -26,7 +26,7 @@ HTTP_STATUS = {
     InvalidStateError: 409,
 }
 
-MULTIPART_OVERHEAD = 1024 * 1024
+MULTIPART_OVERHEAD = 1024 * 1024  # room for the form's own headers around the file
 request_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
 
 

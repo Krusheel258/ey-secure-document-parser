@@ -65,12 +65,12 @@ class PostgresDocumentRepository:
         """Atomically replace LLM telemetry rows for ``doc_id``."""
         with self._pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             # Replace telemetry on retry so stale failed-run rows do not accumulate.
-            cur.execute("DELETE FROM llm_calls WHERE doc_id = %s", (doc_id,))
+            cur.execute("DELETE FROM llm_calls WHERE doc_id = %s", (doc_id,))  # a re-run job replaces, not adds
             if calls:
                 cols = ", ".join(LLM_COLUMNS)
                 placeholders = ", ".join(["%s"] * len(LLM_COLUMNS))
                 # LLM_COLUMNS is a module constant, not user input.
-                cur.executemany(  # noqa: S608
+                cur.executemany(
                     f"INSERT INTO llm_calls (doc_id, {cols}) VALUES (%s, {placeholders})",
                     [(doc_id, *(c.get(k) for k in LLM_COLUMNS)) for c in calls],
                 )

@@ -9,7 +9,7 @@ from app.api.schemas import DocumentSummary, DocumentView, UploadResponse
 from app.domain.document import Status
 from app.services.document_service import DocumentService
 
-router = APIRouter(dependencies=[Depends(caller)])
+router = APIRouter(dependencies=[Depends(caller)])  # every route here needs a known key
 audit = logging.getLogger("audit")
 
 
@@ -27,7 +27,7 @@ def upload(file: UploadFile, request: Request) -> UploadResponse:
     """
     svc = service(request)
     # Read one byte past max_bytes so oversized uploads fail before buffering more.
-    content = file.file.read(svc.max_bytes + 1)
+    content = file.file.read(svc.max_bytes + 1)  # one byte past the limit is enough to know it's too big
     doc = svc.upload(file.filename or "", content)
     return UploadResponse(document_id=doc.id, status=doc.status)
 

@@ -17,6 +17,8 @@ pii_fields:
 
 # Label words shared across boards. Each board entry adds only its board-specific aliases.
 # Labels are context: they decide WHICH field a found value is, never what the value is.
+# Label words every board prints. Each entry under boards: adds only its own. Labels are context: they decide
+# WHICH field a found value is, never what the value is.
 common_labels:
   consumer_number: ["Consumer No."]
   service_address: ["Address"]
@@ -88,7 +90,7 @@ boards:
 
   - board: AEML
     state: Maharashtra
-    match_any: ["Adani Electricity", "adanielectricity", "AEML"]
+    match_any: ["Adani Electricity", "adanielectricity", "AEML"]  # OCR splits the logo; the web address survives
     labels:
       consumer_number: ["CA NO", "CA No."]
       consumer_name: ["Name"]

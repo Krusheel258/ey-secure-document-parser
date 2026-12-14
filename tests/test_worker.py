@@ -1,12 +1,13 @@
 """The worker loop on its own, driven by a scripted queue: no threads, no sleeps."""
 from datetime import timedelta
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 from app.domain.document import Document, Status
 from app.processing.worker import ProcessingWorker
 from app.storage.file_store import LocalFileStore
-from app.storage.memory import InMemoryDocumentRepository, InMemoryJobQueue, InMemoryVault
+from app.storage.memory import InMemoryDocumentRepository, InMemoryVault
 from app.storage.protocols import Job
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 
 class ScriptedQueue:

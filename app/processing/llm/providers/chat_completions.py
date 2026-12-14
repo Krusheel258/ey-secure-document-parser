@@ -12,7 +12,7 @@ import urllib.request
 from collections.abc import Callable
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
-BACKOFF_S = (1, 2, 4)
+BACKOFF_S = (1, 2, 4)  # three retries after the first try
 MAX_REPLY_BYTES = 1024 * 1024
 
 
@@ -35,7 +35,7 @@ class ChatCompletionsProvider:
                  timeout_s: float = 60, sleep: Callable[[float], None] = time.sleep) -> None:
         """Configure endpoint credentials, timeouts, and retry sleep hook."""
         self.name, self.model, self._timeout, self._sleep = name, model, timeout_s, sleep
-        self._extra = extra_body or {}
+        self._extra = extra_body or {}  # vendor knobs from config, e.g. {"reasoning_effort": "low"}
         self._url = base_url.rstrip("/") + "/chat/completions"
         auth = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._headers = {"Content-Type": "application/json"} | auth
@@ -46,6 +46,8 @@ class ChatCompletionsProvider:
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             # Gateway validates against the Pydantic schema afterwards for vendors ignoring json_schema.
+            # shortcut: assumes the vendor honours json_schema; one that ignores it still gets the gateway's
+            # schema validation + one retry, so a bad reply is dropped, never trusted
             "response_format": {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}},
             "temperature": params.get("temperature", 0.0),
             "max_tokens": params.get("max_tokens", 800),
@@ -57,6 +59,7 @@ class ChatCompletionsProvider:
         except (KeyError, IndexError, TypeError):
             raise ProviderError("invalid response shape") from None
         if choice.get("finish_reason") == "length":
+            # a thinking model can spend max_tokens before it answers: say so, not "invalid JSON"
             raise ProviderError("reply cut off at max_tokens")
         usage = data.get("usage") or {}
         return content, {

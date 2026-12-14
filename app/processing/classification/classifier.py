@@ -31,6 +31,7 @@ class ClassificationPipeline:
             raise ValueError("a classification pipeline needs at least one stage")
         if remote := [s.name for s in stages if not s.runs_locally]:
             # Sensitivity is unknown before classification, so remote calls are unsafe here.
+            # the type is decided before the sensitivity: an external call here could send raw PII out
             raise ValueError(f"classification stages must run locally: {remote}")
         self.stages = stages
 
@@ -41,8 +42,10 @@ class ClassificationPipeline:
         for stage in self.stages[1:]:
             if not result.needs_fallback:
                 break
+            # TODO (Phase 2): a local offline model stage (DESIGN.md) answers here, only for documents the
+            # rules left unclassified; its answer counts only above its own confidence floor
             result = stage.classify(ctx)
-        if result.needs_fallback:
+        if result.needs_fallback:  # no stage could decide: fail closed (UNKNOWN → RESTRICTED → no LLM)
             result = ClassificationResult(
                 DocumentType.UNKNOWN,
                 result.reason,

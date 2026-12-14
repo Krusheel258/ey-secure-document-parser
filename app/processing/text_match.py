@@ -6,16 +6,7 @@ from typing import Any
 
 
 def map_strings(node: Any, fn: Callable[[str], str], *, keys: bool = False) -> Any:
-    """Recursively apply ``fn`` to every string leaf in ``node``.
-
-    Args:
-        node: Arbitrary nested JSON-like structure of lists, dicts, and primitives.
-        fn: Transformation applied to each string value.
-        keys: Whether to apply ``fn`` to string dictionary keys as well.
-
-    Returns:
-        Transformed structure matching the shape of ``node``.
-    """
+    """Recursively apply ``fn`` to every string leaf in ``node``."""
     if isinstance(node, str):
         return fn(node)
     if isinstance(node, list):

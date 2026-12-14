@@ -7,15 +7,10 @@ from app.domain.document import Document, Status
 
 
 class Job(NamedTuple):
-    """A single document processing lease claimed by a worker.
-
-    Attributes:
-        doc_id: Unique document identifier to process.
-        attempt: 1-based delivery attempt counter tracked by the queue.
-    """
+    """A single document processing lease claimed by a worker."""
 
     doc_id: str
-    attempt: int
+    attempt: int  # 1 on the first try; the worker decides when to give up (retry policy is not the queue's job)
 
 
 class DocumentRepository(Protocol):

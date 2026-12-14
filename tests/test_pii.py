@@ -3,9 +3,12 @@ import json
 from collections import Counter
 
 import pandas as pd
+from presidio_analyzer import RecognizerResult
 
 from app.processing.extraction import tables
 from app.processing.privacy import pii
+from app.processing.privacy.engine import filter_hits
+from app.processing.privacy.tokens import Tokens
 
 VALID_AADHAAR = "9999 4105 7058"  # UIDAI sandbox test number: passes Verhoeff, belongs to no real person
 FAILING_AADHAAR = "4991 1866 5247"  # last digit changed: fails Verhoeff, like the synthetic test data must
@@ -179,3 +182,10 @@ def test_an_address_column_is_personal_data():
 def test_a_name_with_one_ocr_slip_is_still_a_name_but_a_code_is_not():
     shape = pii.SHAPE["PERSON"]
     assert shape.fullmatch("Ramesh Ku1karni") and not shape.fullmatch("SBIN0001234") and not shape.fullmatch("7712345678")
+
+
+def test_a_name_running_into_an_office_line_is_cut_not_dropped():
+    text = "Ramesh Kumar\nBoard Office"
+    hit = RecognizerResult("PERSON", 0, len(text), 0.85)
+    kept = filter_hits([hit], text, Tokens())
+    assert [text[h.start:h.end] for h in kept] == ["Ramesh Kumar"]

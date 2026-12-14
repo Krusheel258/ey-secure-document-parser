@@ -13,9 +13,9 @@ from app.processing.reading.layout import A4_WIDTH_PT, SAME_LINE_PT, lines
 from app.processing.reading.ocr import MAX_OCR_PX, ocr_words, upright_page
 from app.processing.reading.reader import PageWords
 
-REDACT_DPI = 150
+REDACT_DPI = 150  # output scans: readable, ~5x smaller than the 300 dpi OCR render
 PAD_PT = 2.0  # Expand boxes slightly so OCR anti-aliased edge glyphs do not survive.
-MIN_FALLBACK_CHARS = 3
+MIN_FALLBACK_CHARS = 3  # shorter words match only whole words, and never alone outside their phrase ("Rd", "Se")
 
 
 def redact(pdf: bytes, pages: list[PageWords], hidden: dict[str, str]) -> tuple[bytes | None, dict]:
@@ -50,9 +50,12 @@ def _not_made(reason: str) -> dict:
 def _still_readable(data: bytes, pages: list[PageWords], hidden: dict[str, str]) -> int:
     with pymupdf.open(stream=data, filetype="pdf") as doc:
         # Output scanned pages are built upright, so no deskew search is needed.
+        # built upright: no skew search
         found = [doc[i].get_text("words") if p.ocr_angle is None else ocr_words(doc[i], angle=0)[0]
                  for i, p in enumerate(pages)]
     # Sub-3-character tokens match spurious OCR noise; redact them but verify >=3-char values.
+    # shortcut: values under 3 characters ("Ro", a shard of a masked email) are redacted but not verified: OCR reads
+    # 2-letter shards in every smudge, so a check would only ever cry wolf; a stronger NER model stops making them
     checkable = [v for v in hidden if len("".join(_wanted(v))) >= MIN_FALLBACK_CHARS]
     return sum(any(_runs(words, value, page.rect.width) for words, page in zip(found, pages)) for value in checkable)
 

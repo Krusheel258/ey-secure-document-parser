@@ -75,6 +75,10 @@ flowchart LR
 | **Rule-based Sale Deed extraction** | Deeds are `RESTRICTED` (cannot go to an external LLM) and rule extraction is deterministic and zero-cost. | Add a self-hosted **Ollama / vLLM** (`Qwen2.5` / `Llama-3`) adapter via `LLM_BASE_URL` on a `"local"` gateway route for messy multi-page scanned deeds. |
 | **Single Postgres DB for vault keys + ciphertexts + `LocalFileStore`** | Meets one-command `docker compose up` with zero external dependencies. | Move files to S3/GCS behind `FileStore`, wrap DEKs with AWS KMS / HashiCorp Vault, and derive per-file DEKs in `FileStore`. |
 | **`en_core_web_trf` + regex/context rules** | Won our bake-off (95.8% recall, 97.9% precision, 154 ms/page) without custom training. | Plug in `knowledgator/gliner-pii-base-v1.0` for unseen Indian entity types, expand real-document eval sets, and add Alembic migrations + Prometheus text metrics. |
+| **Static API keys → role (`API_KEYS` env)** | Two roles (reader, rehydrator) and an audit trail are enough to prove the access model. | OIDC / JWT from the company identity provider; keys rotate without a redeploy. |
+| **Exact whole-word matching for labels and type terms** | Predictable and explainable; text-layer PDFs read exactly. | An OCR-tolerant (fuzzy) matcher behind the same term-matching helper for noisy scans. |
+| **Places stay readable in fields** | A bare place ("Tambaram" registrar office) is not personal data. | A name NER mistyped as a place stays readable as a whole field: record which detector typed a value and re-check one-word places. |
+| **Unclassified → UNKNOWN → RESTRICTED (no LLM)** | Fail closed: a document we cannot type never leaves. | Phase 2: a local offline classifier stage, used only for documents the rules left unclassified, above its own confidence floor. |
 
 ---
 

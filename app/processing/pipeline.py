@@ -53,6 +53,7 @@ TYPES: dict[DocumentType, TypeSpec] = {
         field_map={"notice_date": "date"},
     ),
 }
+# document type → its field extractor: (full text, tokens) → (result part, trace steps). New type = one line here.
 EXTRACTORS: dict[DocumentType, Callable[[str, pii.Tokens], tuple[dict, list[dict]]]] = {
     doc_type: spec.extract for doc_type, spec in TYPES.items()
 }
@@ -64,11 +65,7 @@ def run_pipeline(
     gateway: LlmGateway | None = None,
     max_inline_rows: int = tables.MAX_INLINE_ROWS,
 ) -> tuple[dict, dict[str, str], bytes | None]:
-    """Process raw document bytes through reading, extraction, redaction, and optional LLM assist.
-
-    Returns:
-        Tuple of ``(serialized_result, token_originals, redacted_pdf_or_none)``.
-    """
+    """Process raw document bytes through reading, extraction, redaction, and optional LLM assist."""
     if doc.file_type in tables.STRUCTURED_TYPES:
         return *tables.process(doc.file_type, content, max_inline_rows=max_inline_rows), None
     if doc.file_type in (".pdf", ".docx") or doc.file_type in reader.IMAGE_TYPES:
@@ -80,9 +77,10 @@ def run_pipeline(
         redacted, step = document_redaction.redact(pdf, pages, tokens.hidden)    # 6. redact the file itself
         result["processing_trace"].append(step)
         return result, originals, redacted
-    raise ValueError(f"no reader for {doc.file_type}")
+    raise ValueError(f"no reader for {doc.file_type}")  # the API's allow-list makes this unreachable
 
 
+# Source names from brief §4.6. A rule reading a text layer is exact; the same rule on OCR text can misread characters.
 SOURCES = {"pdf_text_layer": "deterministic", "ocr": "ocr_rule", "mixed": "ocr_rule"}
 CONFIDENCE = {"deterministic": 0.95, "ocr_rule": 0.8}  # heuristic, not a calibrated probability
 FAILED_CHECK = 0.5  # a field named in a validation error is doubtful
@@ -100,7 +98,7 @@ def confidence(fields: dict | None, method: str, errors: list[str]) -> dict[str,
     return out
 
 
-LLM_CONFIDENCE = 0.7
+LLM_CONFIDENCE = 0.7  # a model's reading: checked against a schema, not against the page
 
 
 def llm_assist(spec: TypeSpec | None, fields: dict | None, redacted_text: list[str], raw_text: str,

@@ -2,7 +2,9 @@
 
 from app.domain.document import SensitivityLevel
 
-# RESTRICTED documents are omitted so they fail closed without external LLM calls.
+# Brief §4.5: PUBLIC → raw; INTERNAL → redacted; CONFIDENTIAL → tokens only (our redacted text).
+# RESTRICTED or anything else: no call (fail closed).
+# shortcut: RESTRICTED gets no LLM at all; add a "local" route when a self-hosted provider exists
 ROUTES = {
     SensitivityLevel.PUBLIC: "raw",
     SensitivityLevel.INTERNAL: "redacted",

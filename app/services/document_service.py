@@ -72,18 +72,7 @@ class DocumentService:
         self._retry_lock = Lock()
 
     def upload(self, filename: str, content: bytes) -> Document:
-        """Validate, store, deduplicate by SHA-256, and queue a document.
-
-        Re-uploading an identical payload whose prior document failed re-queues
-        the existing record rather than duplicating storage.
-
-        Args:
-            filename: Original uploaded filename (used only for extension check).
-            content: Raw uploaded bytes.
-
-        Returns:
-            Newly queued or deduplicated ``Document``.
-        """
+        """Validate, store, deduplicate by SHA-256, and queue a document."""
         file_type = Path(filename).suffix.lower()
         if file_type not in ALLOWED_TYPES:
             raise UnsupportedFileType(
@@ -103,7 +92,7 @@ class DocumentService:
         doc = self._repo.add(new_doc)
         if doc is not new_doc:  # same bytes uploaded before: keep the old document, drop our extra copy
             self._files.delete(new_doc.id)
-            if doc.status == Status.FAILED:
+            if doc.status == Status.FAILED:  # re-uploading a failed document is one way to retry it (or POST /retry)
                 with self._retry_lock:
                     current = self._repo.get(doc.id)
                     if current and current.status == Status.FAILED:
@@ -148,11 +137,7 @@ class DocumentService:
             return doc
 
     def redacted_file(self, doc_id: str) -> bytes:
-        """Load the redacted PDF artifact for a completed document.
-
-        Raises:
-            DocumentNotFound: If the document is not ``DONE`` or produced no PDF.
-        """
+        """Load the redacted PDF artifact for a completed document."""
         if self.get(doc_id).status != Status.DONE:
             raise DocumentNotFound("No redacted file for this document yet")
         try:

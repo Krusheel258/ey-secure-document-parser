@@ -13,7 +13,7 @@ HEADING_LINES = 5  # Inspect the top few non-empty lines to allow stamp-paper he
 class Layout:
     """Document page geometry summary used as weak classification priors."""
 
-    orientation: str
+    orientation: str  # "portrait" | "landscape" (of the majority of pages)
     words_per_page: float
 
     @staticmethod
@@ -30,7 +30,7 @@ class DocumentContext:
 
     text: str
     pages: int
-    read_method: str
+    read_method: str  # pdf_text_layer | ocr | mixed
     layout: Layout | None = None
 
     @property
@@ -43,9 +43,9 @@ class DocumentContext:
 class SignalScore:
     """Contribution and rule-term matches from a single scoring signal."""
 
-    signal: str
+    signal: str  # "strong_anchors", "heading", "layout"…
     points: float
-    hits: tuple[str, ...] = ()
+    hits: tuple[str, ...] = ()  # which terms matched: rule words, never document text
 
 
 @dataclass(frozen=True)
@@ -54,8 +54,8 @@ class TypeScore:
 
     document_type: DocumentType
     signals: tuple[SignalScore, ...]
-    evidence: int
-    eligible: bool
+    evidence: int  # distinct anchor + supporting terms found: content must confirm, whatever the title says
+    eligible: bool  # reached its own min_score and min_evidence
 
     @property
     def total(self) -> float:
@@ -67,17 +67,17 @@ class DecisionSource(StrEnum):
     """Origin of a classification decision."""
 
     RULES = "rules"
-    LOCAL_MODEL = "local_model"
+    LOCAL_MODEL = "local_model"  # Phase 2 (see DESIGN.md)
 
 
 @dataclass(frozen=True)
 class ClassificationResult:
     """Output emitted by a classification stage or pipeline."""
 
-    label: DocumentType
+    label: DocumentType  # UNKNOWN when no stage could decide
     reason: str
     decision_source: DecisionSource
-    needs_fallback: bool
+    needs_fallback: bool  # below threshold or ambiguous: a later stage may try; none left → UNKNOWN
     scores: tuple[TypeScore, ...] = field(default=())
 
     def summary(self) -> dict:

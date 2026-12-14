@@ -20,7 +20,6 @@ from app.processing.llm.providers.mock import MockProvider
 from app.processing.privacy import pii
 from app.processing.reading import docx
 from app.storage.crypto import derive_subkey
-from synthetic.eb_bills import bescom_pdf
 
 KEYS = {"k-rehydrate": "rehydrator", "k-view": "viewer", "": "admin"}
 

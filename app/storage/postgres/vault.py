@@ -41,7 +41,7 @@ class PostgresVault:
                 (doc_id,),
             ).fetchone()
         if row is None or row["expires_at"] <= datetime.now(UTC):
-            self.delete(doc_id)
+            self.delete(doc_id)  # retention over: shred on first read after expiry
             return None
         data_key = unseal(self._master, row["wrapped_key"], doc_id)
         return json.loads(unseal(AESGCM(data_key), row["ciphertext"], doc_id))
@@ -49,7 +49,7 @@ class PostgresVault:
     def delete(self, doc_id: str) -> None:
         """Delete wrapped key and ciphertext rows for ``doc_id``."""
         with self._pool.connection() as conn, conn.transaction():
-            conn.execute("DELETE FROM vault_keys WHERE doc_id = %s", (doc_id,))
+            conn.execute("DELETE FROM vault_keys WHERE doc_id = %s", (doc_id,))  # the key is what matters
             conn.execute("DELETE FROM vault_ciphertexts WHERE doc_id = %s", (doc_id,))
 
     def purge_expired(self, now: datetime | None = None) -> int:
