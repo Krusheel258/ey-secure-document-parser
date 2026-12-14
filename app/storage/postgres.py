@@ -1,0 +1,156 @@
+"""Postgres behind the same interfaces as the in-memory stores (DocumentRepository, Vault, JobQueue):
+main.py picks this when DATABASE_URL is set. One connection pool, shared by the API threads and the worker."""
+import json
+import threading
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
+
+from app.domain.document import Document, Status
+from app.storage.vault import AESGCM, seal, unseal
+
+SCHEMA = Path(__file__).with_name("schema.sql")
+LLM_COLUMNS = ["step", "version", "provider", "model", "sensitivity", "route", "outcome", "prompt_sha256",
+               "input_tokens", "output_tokens", "latency_ms"]
+
+
+def connect(url: str) -> ConnectionPool:
+    pool = ConnectionPool(url, min_size=1, max_size=8, kwargs={"row_factory": dict_row}, open=True)
+    with pool.connection() as conn:
+        conn.execute(SCHEMA.read_text())  # shortcut: idempotent CREATE IF NOT EXISTS, no migration tool; Alembic once a column changes
+    return pool
+
+
+class PostgresDocumentRepository:
+    def __init__(self, pool: ConnectionPool) -> None:
+        self._pool = pool
+
+    def add(self, doc: Document) -> Document:
+        """Idempotent upload: the UNIQUE sha256 decides, so two identical uploads at once can't both be saved."""
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                "INSERT INTO documents (id, file_type, sha256, size_bytes, status, created_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (sha256) DO NOTHING RETURNING id",
+                (doc.id, doc.file_type, doc.sha256, doc.size_bytes, doc.status, doc.created_at)).fetchone()
+            if row:
+                return doc
+            return _document(conn.execute("SELECT * FROM documents WHERE sha256 = %s", (doc.sha256,)).fetchone())
+
+    def get(self, doc_id: str) -> Document | None:
+        with self._pool.connection() as conn:
+            row = conn.execute("SELECT * FROM documents WHERE id = %s", (doc_id,)).fetchone()
+        return _document(row) if row else None
+
+    def update(self, doc: Document) -> None:
+        with self._pool.connection() as conn:
+            conn.execute("UPDATE documents SET status = %s, result = %s, error = %s WHERE id = %s",
+                         (doc.status, Jsonb(doc.result) if doc.result is not None else None, doc.error, doc.id))
+
+    def record_llm_calls(self, doc_id: str, calls: list[dict]) -> None:
+        with self._pool.connection() as conn, conn.cursor() as cur:
+            cur.executemany(f"INSERT INTO llm_calls (doc_id, {', '.join(LLM_COLUMNS)})"
+                            f" VALUES (%s, {', '.join(['%s'] * len(LLM_COLUMNS))})",
+                            [(doc_id, *(c.get(k) for k in LLM_COLUMNS)) for c in calls])
+
+    def audit(self, event: str, doc_id: str | None, actor: str | None) -> None:
+        with self._pool.connection() as conn:
+            conn.execute("INSERT INTO audit_events (event, doc_id, actor) VALUES (%s, %s, %s)", (event, doc_id, actor))
+
+    def created_before(self, cutoff: datetime) -> list[str]:
+        with self._pool.connection() as conn:
+            return [r["id"] for r in conn.execute("SELECT id FROM documents WHERE created_at < %s", (cutoff,))]
+
+    def delete(self, doc_id: str) -> None:
+        with self._pool.connection() as conn:
+            conn.execute("DELETE FROM documents WHERE id = %s", (doc_id,))
+            conn.execute("DELETE FROM jobs WHERE doc_id = %s", (doc_id,))
+
+    def stats(self) -> dict:
+        with self._pool.connection() as conn:
+            q = lambda sql: {r["k"]: r["n"] for r in conn.execute(sql)}
+            return {
+                "documents_by_status": q("SELECT status AS k, count(*) AS n FROM documents GROUP BY 1"),
+                "documents_by_type": q("SELECT result->>'document_type' AS k, count(*) AS n FROM documents"
+                                       " WHERE result IS NOT NULL GROUP BY 1"),
+                "documents_by_sensitivity": q("SELECT result->>'sensitivity_level' AS k, count(*) AS n FROM documents"
+                                              " WHERE result IS NOT NULL GROUP BY 1"),
+                "llm_calls_by_outcome": q("SELECT outcome AS k, count(*) AS n FROM llm_calls GROUP BY 1"),
+                "jobs_waiting": conn.execute("SELECT count(*) AS n FROM jobs").fetchone()["n"],
+            }
+
+
+def _document(row: dict) -> Document:
+    return Document(id=row["id"], file_type=row["file_type"], sha256=row["sha256"], size_bytes=row["size_bytes"],
+                    status=Status(row["status"]), result=row["result"], error=row["error"], created_at=row["created_at"])
+
+
+class PostgresVault:
+    """Same envelope encryption as InMemoryVault (see vault.py); keys and ciphertexts in two tables."""
+
+    def __init__(self, pool: ConnectionPool, master_key: bytes, retention: timedelta) -> None:
+        self._pool, self._master, self._retention = pool, AESGCM(master_key), retention
+
+    def put(self, doc_id: str, originals: dict[str, str]) -> None:
+        data_key = AESGCM.generate_key(bit_length=256)
+        blob = seal(AESGCM(data_key), json.dumps(originals).encode(), doc_id)
+        wrapped = seal(self._master, data_key, doc_id)
+        with self._pool.connection() as conn:
+            conn.execute("INSERT INTO vault_ciphertexts VALUES (%s, %s) ON CONFLICT (doc_id) DO UPDATE"
+                         " SET ciphertext = EXCLUDED.ciphertext", (doc_id, blob))
+            conn.execute("INSERT INTO vault_keys VALUES (%s, %s, %s) ON CONFLICT (doc_id) DO UPDATE"
+                         " SET wrapped_key = EXCLUDED.wrapped_key, expires_at = EXCLUDED.expires_at",
+                         (doc_id, wrapped, datetime.now(UTC) + self._retention))
+
+    def get(self, doc_id: str) -> dict[str, str] | None:
+        with self._pool.connection() as conn:
+            row = conn.execute("SELECT k.wrapped_key, k.expires_at, c.ciphertext FROM vault_keys k"
+                               " JOIN vault_ciphertexts c USING (doc_id) WHERE doc_id = %s", (doc_id,)).fetchone()
+        if row is None or row["expires_at"] <= datetime.now(UTC):
+            self.delete(doc_id)
+            return None
+        data_key = unseal(self._master, row["wrapped_key"], doc_id)
+        return json.loads(unseal(AESGCM(data_key), row["ciphertext"], doc_id))
+
+    def delete(self, doc_id: str) -> None:
+        with self._pool.connection() as conn:
+            conn.execute("DELETE FROM vault_keys WHERE doc_id = %s", (doc_id,))  # the key is what matters
+            conn.execute("DELETE FROM vault_ciphertexts WHERE doc_id = %s", (doc_id,))
+
+
+class PostgresJobQueue:
+    """Durable queue: jobs survive a restart. Any number of workers (threads or processes) can claim at once:
+    SKIP LOCKED hands each its own row without waiting. Polls (no LISTEN/NOTIFY): fine at this volume."""
+    POLL_S = 0.5
+    VISIBILITY = timedelta(minutes=10)  # longer than any document takes (OCR of 50 pages < 2 min)
+    MAX_ATTEMPTS = 3                    # then the job stays as a dead letter (jobs_waiting in /metrics)
+
+    def __init__(self, pool: ConnectionPool) -> None:
+        self._pool, self._closed = pool, threading.Event()
+
+    def enqueue(self, doc_id: str) -> None:
+        with self._pool.connection() as conn:
+            conn.execute("INSERT INTO jobs (doc_id) VALUES (%s) ON CONFLICT (doc_id) DO UPDATE"
+                         " SET claimed_at = NULL, attempts = 0", (doc_id,))
+
+    def dequeue(self) -> str | None:
+        while not self._closed.is_set():
+            with self._pool.connection() as conn:
+                row = conn.execute(
+                    "UPDATE jobs SET claimed_at = now(), attempts = attempts + 1 WHERE doc_id = ("
+                    " SELECT doc_id FROM jobs WHERE attempts < %s AND (claimed_at IS NULL OR claimed_at < now() - %s)"
+                    " ORDER BY enqueued_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING doc_id",
+                    (self.MAX_ATTEMPTS, self.VISIBILITY)).fetchone()
+            if row:
+                return row["doc_id"]
+            self._closed.wait(self.POLL_S)
+        return None
+
+    def done(self, doc_id: str) -> None:
+        with self._pool.connection() as conn:
+            conn.execute("DELETE FROM jobs WHERE doc_id = %s", (doc_id,))
+
+    def close(self) -> None:
+        self._closed.set()

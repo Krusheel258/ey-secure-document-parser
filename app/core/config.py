@@ -12,7 +12,9 @@ class Settings(BaseSettings):
     max_upload_mb: int = 20
     storage_dir: Path = Path("data/uploads")
     vault_master_key: str = ""  # base64 of 32 bytes; empty = a random key per run (dev only: vault unreadable after restart)
-    vault_retention_days: int = 30
+    retention_days: int = 30  # then the document, its files and its vault entry are deleted (§5 security)
+    retention_sweep_minutes: int = 60
+    database_url: str = ""  # postgresql://… → Postgres for records, vault, queue, LLM call log; empty = in memory (dev/tests)
     # any OpenAI-compatible LLM (app/processing/llm/providers): empty provider = offline mock
     llm_provider: str = ""   # openai | gemini | groq | openrouter | mistral | ollama | any name + llm_base_url
     llm_model: str = ""      # the vendor's model id, e.g. gemini-3.8-flash

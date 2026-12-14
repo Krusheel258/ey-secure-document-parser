@@ -34,6 +34,7 @@ def get_document(document_id: str, request: Request, rehydrate: bool = False,
     if role != REHYDRATOR:
         raise HTTPException(403, "This key may not see original values")
     audit.info("document %s rehydrated by role %s", document_id, role)  # who saw raw PII, never the values
+    request.app.state.repo.audit("rehydrate", document_id, role)
     return DocumentView.of(service(request).rehydrated(document_id))
 
 

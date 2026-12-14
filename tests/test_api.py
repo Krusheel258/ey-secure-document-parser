@@ -172,3 +172,17 @@ def test_image_upload_is_ocrd(client):
     doc = wait_until_finished(client, upload(client, name="bill.png", content=photo_png(BILL)).json()["document_id"])
     assert doc["status"] == "DONE" and doc["result"]["document_type"] == "EB_BILL"
     assert doc["result"]["processing_trace"][0]["method"] == "ocr"
+
+
+def test_metrics_count_and_retention_deletes_everything(client):
+    from datetime import UTC, datetime, timedelta
+    doc_id = upload(client).json()["document_id"]
+    wait_until_finished(client, doc_id)
+    stats = client.get("/metrics").json()
+    assert stats["documents_by_status"] == {"DONE": 1} and stats["documents_by_type"] == {"EB_BILL": 1}
+    svc = client.app.state.document_service
+    assert svc.delete_expired(timedelta(days=30)) == 0  # young documents stay
+    assert svc.delete_expired(timedelta(days=30), now=datetime.now(UTC) + timedelta(days=31)) == 1
+    assert client.get(f"/documents/{doc_id}").status_code == 404
+    assert client.get(f"/documents/{doc_id}/redacted").status_code == 404
+    assert client.app.state.repo.audit_events[-1] == ("retention_delete", doc_id, "system")

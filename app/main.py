@@ -1,5 +1,6 @@
 import base64
 import logging
+import threading
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
@@ -12,6 +13,7 @@ from app.processing.pipeline import run_pipeline
 from app.processing.worker import Pipeline, ProcessingWorker
 from app.queueing.job_queue import InMemoryJobQueue
 from app.services.document_service import DocumentService
+from app.storage import postgres
 from app.storage.document_repository import InMemoryDocumentRepository
 from app.storage.file_store import LocalFileStore
 from app.storage.vault import AESGCM, InMemoryVault
@@ -20,25 +22,46 @@ from app.storage.vault import AESGCM, InMemoryVault
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.worker.start()  # the worker runs for the app's whole life
+    stop = threading.Event()
+    threading.Thread(target=_sweep, args=(app, stop), name="retention-sweeper", daemon=True).start()
     yield
+    stop.set()
     app.state.worker.stop()
+
+
+def _sweep(app: FastAPI, stop: threading.Event) -> None:
+    """Retention: once at startup, then every RETENTION_SWEEP_MINUTES until shutdown."""
+    settings = app.state.settings
+    while True:
+        try:
+            app.state.document_service.delete_expired(timedelta(days=settings.retention_days))
+        except Exception as e:  # a failed sweep must not kill the thread: the next one retries
+            logging.getLogger(__name__).error("retention sweep failed: %s", type(e).__name__)
+        if stop.wait(settings.retention_sweep_minutes * 60):
+            return
 
 
 def create_app(settings: Settings | None = None, pipeline: Pipeline = run_pipeline) -> FastAPI:
     """Wiring only: build each piece once and hand it to whoever needs it.
     Swapping in Postgres/S3 later means changing the lines below, nothing else."""
     settings = settings or Settings()
-    repo = InMemoryDocumentRepository()
     master_key = _master_key(settings)
     files = LocalFileStore(settings.storage_dir, master_key)
-    jobs = InMemoryJobQueue()
-    vault = InMemoryVault(master_key, timedelta(days=settings.vault_retention_days))
+    retention = timedelta(days=settings.retention_days)
+    if settings.database_url:
+        pool = postgres.connect(settings.database_url)
+        repo, jobs = postgres.PostgresDocumentRepository(pool), postgres.PostgresJobQueue(pool)
+        vault = postgres.PostgresVault(pool, master_key, retention)
+    else:
+        logging.getLogger(__name__).warning("DATABASE_URL not set: records, vault and queue live in memory (dev only)")
+        repo, jobs, vault = InMemoryDocumentRepository(), InMemoryJobQueue(), InMemoryVault(master_key, retention)
 
     app = FastAPI(title="EY Secure Document Parser", lifespan=lifespan)
     max_bytes = settings.max_upload_mb * 1024 * 1024
     app.state.document_service = DocumentService(repo, files, jobs, vault, max_bytes=max_bytes)
     app.state.worker = ProcessingWorker(repo, files, jobs, vault, pipeline)
     app.state.api_keys = settings.api_keys
+    app.state.repo, app.state.settings = repo, settings
     register_error_handling(app, max_bytes)
     app.include_router(health.router)
     app.include_router(documents.router)

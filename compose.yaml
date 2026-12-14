@@ -1,0 +1,35 @@
+# One command: docker compose up --build   →  API on http://localhost:8000 (docs at /docs)
+# Secrets come from .env (copy .env.example): VAULT_MASTER_KEY, LLM_* (empty LLM_PROVIDER = offline mock).
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: parser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-parser}
+      POSTGRES_DB: parser
+    volumes: [pgdata:/var/lib/postgresql]
+    ports: ["127.0.0.1:5432:5432"]  # local only: for tests/test_postgres.py
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parser"]
+      interval: 2s
+      retries: 30
+
+  app:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://parser:${POSTGRES_PASSWORD:-parser}@db:5432/parser
+      STORAGE_DIR: /data
+    volumes: [files:/data]
+    ports: ["8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+
+volumes:
+  pgdata:
+  files:

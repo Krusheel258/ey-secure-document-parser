@@ -1,6 +1,8 @@
 import hashlib
+import logging
 import re
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,6 +15,7 @@ from app.storage.vault import Vault
 
 ALLOWED_TYPES = {".pdf", ".png", ".jpg", ".jpeg", ".docx", ".csv", ".xlsx", ".json"}
 TOKEN = re.compile(r"<[A-Z_]+_\d+>")  # <PERSON_1>, <IN_PAN_2>…
+log = logging.getLogger(__name__)
 
 
 class DocumentService:
@@ -79,6 +82,20 @@ class DocumentService:
         if originals is None:
             raise VaultEntryGone("Original values are no longer kept for this document")
         return replace(doc, result=_restore(doc.result, originals))
+
+    def delete_expired(self, retention: timedelta, now: datetime | None = None) -> int:
+        """Retention: every document older than `retention` loses its original file, redacted file, vault entry
+        and record. Files and vault first: a record left behind by a crash is found and deleted on the next sweep."""
+        expired = self._repo.created_before((now or datetime.now(UTC)) - retention)
+        for doc_id in expired:
+            self._files.delete(doc_id)
+            self._files.delete(redacted_key(doc_id))
+            self._vault.delete(doc_id)
+            self._repo.delete(doc_id)
+            self._repo.audit("retention_delete", doc_id, "system")
+        if expired:
+            log.info("retention: deleted %d document(s)", len(expired))
+        return len(expired)
 
 
 def _restore(node, originals: dict[str, str]):
