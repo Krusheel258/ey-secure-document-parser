@@ -28,6 +28,8 @@ def test_two_states_three_pages_every_minimum_field():
         assert f["property_description"]["extent"].startswith(deed["extent"].rstrip("."))
         seller = f["sellers"][-1]
         assert seller["age"] == deed["sellers"][-1][4] and originals[seller["name"]] == deed["sellers"][-1][1]
+        buyer = f["buyers"][0]
+        assert originals[seller["address"]] == deed["sellers"][-1][7] and originals[buyer["address"]] == deed["buyers"][0][7]
 
 
 def test_no_party_property_or_id_value_survives_in_text_or_file():

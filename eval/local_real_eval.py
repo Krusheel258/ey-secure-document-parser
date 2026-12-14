@@ -56,7 +56,7 @@ def main() -> None:
         rows.append(row)
         print(
             f"{row['file']:22} type={row['document_type']:13} level={row['sensitivity_level']:12} "
-            f"red_pdf={str(row['redacted_pdf']):5} reason={row['redact_reason']} time={dt}s"
+            f"red_pdf={row['redacted_pdf']!s:5} reason={row['redact_reason']} time={dt}s"
         )
     OUT_FILE.write_text(json.dumps(rows, indent=2))
     print(f"\nSaved {len(rows)} results to {OUT_FILE} (git-ignored).")

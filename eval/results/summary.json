@@ -10,8 +10,10 @@
       "level": "CONFIDENTIAL",
       "matched": 14,
       "total": 14,
-      "errors": 0,
-      "time_s": 0.87
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 0.75,
+      "errors": 0
     },
     {
       "doc": "TANGEDCO (digital)",
@@ -19,8 +21,10 @@
       "level": "CONFIDENTIAL",
       "matched": 14,
       "total": 14,
-      "errors": 0,
-      "time_s": 0.76
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 0.7,
+      "errors": 0
     },
     {
       "doc": "MSEDCL (digital)",
@@ -28,8 +32,10 @@
       "level": "CONFIDENTIAL",
       "matched": 14,
       "total": 14,
-      "errors": 0,
-      "time_s": 0.81
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 0.76,
+      "errors": 0
     },
     {
       "doc": "TSSPDCL (grid)",
@@ -37,8 +43,10 @@
       "level": "CONFIDENTIAL",
       "matched": 14,
       "total": 14,
-      "errors": 0,
-      "time_s": 1.06
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 1.11,
+      "errors": 0
     },
     {
       "doc": "TANGEDCO (noisy scan)",
@@ -46,8 +54,14 @@
       "level": "CONFIDENTIAL",
       "matched": 11,
       "total": 14,
-      "errors": 0,
-      "time_s": 1.8
+      "misses": [
+        "bill_date",
+        "tariff_category",
+        "taxes"
+      ],
+      "punctuation_only": [],
+      "time_s": 1.8,
+      "errors": 0
     },
     {
       "doc": "TSSPDCL (photo PNG)",
@@ -55,44 +69,66 @@
       "level": "CONFIDENTIAL",
       "matched": 14,
       "total": 14,
-      "errors": 0,
-      "time_s": 2.96
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 2.94,
+      "errors": 0
     },
     {
       "doc": "TN Sale Deed (digital)",
       "type": "SALE_DEED",
       "level": "RESTRICTED",
-      "matched": 12,
-      "total": 12,
-      "redacted_pdf": true,
-      "time_s": 1.23
+      "matched": 19,
+      "total": 20,
+      "misses": [
+        "property_description.extent"
+      ],
+      "punctuation_only": [
+        "property_description.extent"
+      ],
+      "time_s": 1.26,
+      "redacted_pdf": true
     },
     {
       "doc": "KA Sale Deed (digital)",
       "type": "SALE_DEED",
       "level": "RESTRICTED",
-      "matched": 12,
-      "total": 12,
-      "redacted_pdf": true,
-      "time_s": 1.37
+      "matched": 23,
+      "total": 23,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 1.44,
+      "redacted_pdf": true
     },
     {
       "doc": "KA Sale Deed (DOCX)",
       "type": "SALE_DEED",
       "level": "RESTRICTED",
-      "matched": 12,
-      "total": 12,
-      "redacted_pdf": true,
-      "time_s": 1.3
+      "matched": 23,
+      "total": 23,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 1.37,
+      "redacted_pdf": true
     },
     {
       "doc": "TN Sale Deed (scanned)",
       "type": "SALE_DEED",
       "level": "RESTRICTED",
-      "matched": 12,
-      "total": 12,
-      "redacted_pdf": true,
-      "time_s": 4.81
+      "matched": 17,
+      "total": 20,
+      "misses": [
+        "sellers[0].address",
+        "buyers[0].address",
+        "property_description.extent"
+      ],
+      "punctuation_only": [
+        "sellers[0].address",
+        "buyers[0].address",
+        "property_description.extent"
+      ],
+      "time_s": 4.17,
+      "redacted_pdf": true
     },
     {
       "doc": "Gazette Notification",
@@ -100,15 +136,19 @@
       "level": "PUBLIC",
       "matched": 5,
       "total": 5,
-      "time_s": 0.44
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 0.31
     },
     {
       "doc": "Title Notice",
       "type": "PUBLIC_NOTICE",
       "level": "CONFIDENTIAL",
-      "matched": 3,
+      "matched": 5,
       "total": 5,
-      "time_s": 0.5
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 0.23
     }
   ],
   "pii": {
@@ -122,11 +162,11 @@
   },
   "benchmark": {
     "pages": 5,
-    "ocr_read_s": 3.09,
-    "classify_extract_ner_s": 2.42,
-    "redact_verify_s": 2.13,
-    "total_5page_scan_s": 7.64,
+    "ocr_read_s": 2.5,
+    "classify_extract_ner_s": 1.52,
+    "redact_verify_s": 2.15,
+    "total_5page_scan_s": 6.16,
     "redacted_produced": true,
-    "digital_3page_deed_s": 1.54
+    "digital_3page_deed_s": 1.24
   }
 }

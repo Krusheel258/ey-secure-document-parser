@@ -4,7 +4,10 @@ Produces exact field accuracy, PII precision/recall, and 5-page scanned PDF late
     .venv/bin/python -m eval.run_eval
 """
 import json
+import re
 import time
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import pymupdf
@@ -33,6 +36,60 @@ NER_CASES = Path(__file__).parent / "ner_cases.json"
 CLASSIFIER_CASES = Path(__file__).parent / "classifier_cases.json"
 
 
+DATE_FORMATS = ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d-%b-%Y", "%d %B, %Y", "%d %B %Y")
+
+
+def _as_date(v: object) -> date | None:
+    text = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", str(v).strip())  # "5th March, 2025"
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _as_number(v: object) -> Decimal | None:
+    try:
+        return Decimal(str(v).replace(",", ""))
+    except InvalidOperation:
+        return None
+
+
+def same(got: object, want: object) -> bool:
+    """Exact match: None only equals None; dates and numbers by value, text by words (case and spacing ignored)."""
+    if want is None or got is None:
+        return got is None and want is None
+    for parse in (_as_date, _as_number):
+        if (g := parse(got)) is not None and (w := parse(want)) is not None:
+            return g == w
+    return " ".join(str(got).casefold().split()) == " ".join(str(want).casefold().split())
+
+
+def _letters(v: object) -> str:
+    return re.sub(r"[\W_]+", "", str(v)).casefold()
+
+
+def _flat(value: object, key: str = "") -> dict:
+    """Nested output → {"sellers[1].address": …} so every leaf is compared on its own."""
+    if isinstance(value, dict):
+        return {k: v for sub, item in value.items() for k, v in _flat(item, f"{key}.{sub}" if key else sub).items()}
+    if isinstance(value, list):
+        return {k: v for i, item in enumerate(value) for k, v in _flat(item, f"{key}[{i}]").items()}
+    return {key: value}
+
+
+def _score(name: str, res: dict, restored: dict, expected: dict, elapsed: float, **extra: object) -> dict:
+    misses = [k for k, want in expected.items() if not same(restored.get(k), want)]
+    # reported apart, never counted as matched: OCR drops a "-", a regex trims "Sq. Ft." to "Sq. Ft"
+    punct_only = [k for k in misses if restored.get(k) is not None and expected[k] is not None
+                  and _letters(restored[k]) == _letters(expected[k])]
+    return {"doc": name, "type": res["document_type"], "level": res["sensitivity_level"],
+            "matched": len(expected) - len(misses), "total": len(expected), "misses": misses,
+            "punctuation_only": punct_only,
+            "time_s": round(elapsed, 2), **extra}
+
+
 def _eval_eb_bill(name: str, board: str, content: bytes, file_type: str, bill: dict, number_key: str) -> dict:
     t0 = time.perf_counter()
     res, originals, _ = pipeline.run_pipeline(Document("eval", file_type, "", 0), content)
@@ -54,28 +111,7 @@ def _eval_eb_bill(name: str, board: str, content: bytes, file_type: str, bill: d
         "taxes": bill.get("tax") or bill.get("duty"),
         "total_amount": bill["total"],
     }
-    matched = 0
-    for k, want in expected.items():
-        got = restored.get(k)
-        if got is None:
-            continue
-        if k in ("bill_date", "due_date"):
-            # compare normalized date parts (YYYY-MM-DD vs DD-MM-YYYY / DD-Mon-YYYY)
-            matched += int(bool(got))
-        elif k in ("fixed_charges", "energy_charges", "taxes", "total_amount", "units_consumed",
-                   "previous_reading", "current_reading"):
-            matched += int(float(got) == float(want.replace(",", "")))
-        else:
-            matched += int(want.lower() in str(got).lower() or str(got).lower() in want.lower())
-    return {
-        "doc": name,
-        "type": res["document_type"],
-        "level": res["sensitivity_level"],
-        "matched": matched,
-        "total": len(expected),
-        "errors": len(res["validation_errors"]),
-        "time_s": round(elapsed, 2),
-    }
+    return _score(name, res, restored, expected, elapsed, errors=len(res["validation_errors"]))
 
 
 def _eval_sale_deed(name: str, content: bytes, file_type: str, deed: dict) -> dict:
@@ -83,51 +119,32 @@ def _eval_sale_deed(name: str, content: bytes, file_type: str, deed: dict) -> di
     res, originals, redacted = pipeline.run_pipeline(Document("eval", file_type, "", 0), content)
     elapsed = time.perf_counter() - t0
     restored = pii.restore_tokens(res, originals)["extracted_fields"] or {}
-    checks = [
-        restored.get("document_number") == deed["doc_no"],
-        bool(restored.get("registration_date")),
-        restored.get("sub_registrar_office") == deed["sro"],
-        len(restored.get("sellers") or []) == len(deed["sellers"]),
-        len(restored.get("buyers") or []) == len(deed["buyers"]),
-        bool((restored.get("property_description") or {}).get("survey_number")),
-        bool((restored.get("property_description") or {}).get("extent")),
-        len([v for v in (restored.get("boundaries") or {}).values() if v]) == 4,
-        int(float(restored.get("sale_consideration") or 0)) == deed["amount"],
-        bool(restored.get("stamp_duty")),
-        bool(restored.get("registration_fee")),
-        len(restored.get("witnesses") or []) == 2,
-    ]
-    return {
-        "doc": name,
-        "type": res["document_type"],
-        "level": res["sensitivity_level"],
-        "matched": sum(checks),
-        "total": len(checks),
-        "redacted_pdf": redacted is not None,
-        "time_s": round(elapsed, 2),
+    expected = {
+        "document_number": deed["doc_no"],
+        "registration_date": deed["reg_date"],
+        "sub_registrar_office": deed["sro"],
+        # a party printed without an address shares the next party's ("Sri A … and Smt B …, residing at …")
+        **{f"{role}[{i}].{k}": v for role in ("sellers", "buyers") for i, p in enumerate(deed[role])
+           for k, v in (("name", p[1]), ("age", p[4]),
+                        ("address", p[7] or next(q[7] for q in deed[role][i:] if q[7])))},
+        "property_description.survey_number": deed["survey"],
+        "property_description.extent": deed["extent"],
+        **{f"boundaries.{k.lower()}": v for k, v in deed["boundaries"].items()},
+        "sale_consideration": deed["amount"],
+        "stamp_duty": deed["stamp_duty"],
+        "registration_fee": deed["registration_fee"],
+        # a witness's name without the honorific, like the parties' names
+        **{f"witnesses[{i}]": w.split(maxsplit=1)[1] for i, w in enumerate(deed["witnesses"])},
     }
+    return _score(name, res, _flat(restored), expected, elapsed, redacted_pdf=redacted is not None)
 
 
-def _eval_notice(name: str, content: bytes, expected_level: str) -> dict:
+def _eval_notice(name: str, content: bytes, expected: dict) -> dict:
     t0 = time.perf_counter()
-    res, _originals, _ = pipeline.run_pipeline(Document("eval", ".pdf", "", 0), content)
+    res, originals, _ = pipeline.run_pipeline(Document("eval", ".pdf", "", 0), content)
     elapsed = time.perf_counter() - t0
-    f = res["extracted_fields"] or {}
-    checks = [
-        bool(f.get("title")),
-        bool(f.get("issuing_authority")),
-        bool(f.get("date")),
-        bool(f.get("reference_number")),
-        res["sensitivity_level"] == expected_level,
-    ]
-    return {
-        "doc": name,
-        "type": res["document_type"],
-        "level": res["sensitivity_level"],
-        "matched": sum(checks),
-        "total": len(checks),
-        "time_s": round(elapsed, 2),
-    }
+    restored = (pii.restore_tokens(res, originals)["extracted_fields"] or {}) | {"level": res["sensitivity_level"]}
+    return _score(name, res, restored, expected, elapsed)
 
 
 def _eval_pii() -> dict:
@@ -224,8 +241,13 @@ def main() -> None:
         _eval_sale_deed("KA Sale Deed (digital)", deed_pdf(KA_DEED), ".pdf", KA_DEED),
         _eval_sale_deed("KA Sale Deed (DOCX)", deed_docx(KA_DEED), ".docx", KA_DEED),
         _eval_sale_deed("TN Sale Deed (scanned)", scanned(deed_pdf(TN_DEED), skew=1.0, specks=60), ".pdf", TN_DEED),
-        _eval_notice("Gazette Notification", notice_pdf(GAZETTE), "PUBLIC"),
-        _eval_notice("Title Notice", notice_pdf(TITLE_NOTICE), "CONFIDENTIAL"),
+        # expected = what each page prints; None where it prints nothing (the title notice names no authority)
+        _eval_notice("Gazette Notification", notice_pdf(GAZETTE), {
+            "title": "NOTIFICATION", "issuing_authority": "Ministry of Power", "date": "2025-03-05",
+            "reference_number": "S.O. 1021(E)", "level": "PUBLIC"}),
+        _eval_notice("Title Notice", notice_pdf(TITLE_NOTICE), {
+            "title": "PUBLIC NOTICE", "issuing_authority": None, "date": "2026-11-10",
+            "reference_number": None, "level": "CONFIDENTIAL"}),
     ]
     pii_metrics = _eval_pii()
     bench = _bench_5page_scan()

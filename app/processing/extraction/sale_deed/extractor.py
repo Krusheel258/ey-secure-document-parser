@@ -66,7 +66,7 @@ def _parties(text: str, tokens: pii.Tokens) -> tuple[list[Party], list[Party]]:
         shared = text[m.end():end_role if end_role != -1 else nxt]
         role = text[end_role:end_role + 80] if end_role != -1 else text[max(prev_end, m.start() - 120):m.start()]
         stop_at = (
-            r",?\s*(?:hereinafter|PAN\b|Aadhaa?r\b)"
+            r",?\s*(?:hereinafter|PAN\b|Aadhaa?r\b)|,?\s*$"  # $: `shared` already ends before "hereinafter"
             if end_role != -1
             else rf"(?:,?\s*(?:PAN\b|Aadhaa?r\b|{role_headers}\s*[:\-])|\n|$)"
         )

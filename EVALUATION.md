@@ -18,22 +18,31 @@ Measured directly against the synthetic dataset and evaluation harnesses (`eval/
 
 ## 2. Field-Level Extraction Accuracy (`eval/run_eval.py`)
 
-| Document | Type | Sensitivity | Fields Matched | Redacted PDF | Time (s) | Notes |
-|---|---|---|---|---|---|---|
-| BESCOM (digital PDF) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 0.87 | 0 validation errors |
-| TANGEDCO (digital PDF) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 0.76 | Bi-monthly period parsed |
-| MSEDCL (digital PDF) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 0.81 | Added via 1 board entry in `rules.yaml` |
-| TSSPDCL (grid layout PDF) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 1.06 | Column-aligned headers + 5 `other_charges` |
-| TANGEDCO (noisy scan, 1.5° skew, 150 specks) | `EB_BILL` | `CONFIDENTIAL` | **11 / 14** (78.6%) | Yes | 1.80 | 3 fields degraded by synthetic OCR specks |
-| TSSPDCL (PNG photo) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** (100%) | Yes | 2.96 | Auto-rotated & grid-extracted |
-| TN Sale Deed (3-page digital PDF) | `SALE_DEED` | `RESTRICTED` | **12 / 12** (100%) | Yes | 1.23 | Words vs figures validated |
-| KA Sale Deed (3-page digital PDF, 2 sellers) | `SALE_DEED` | `RESTRICTED` | **12 / 12** (100%) | Yes | 1.37 | Shared seller address + multi-party list |
-| KA Sale Deed (`.docx`) | `SALE_DEED` | `RESTRICTED` | **12 / 12** (100%) | Yes | 1.30 | Stdlib XML → PDF pipeline |
-| TN Sale Deed (3-page scanned PDF, 1.0° skew) | `SALE_DEED` | `RESTRICTED` | **12 / 12** (100%) | Yes | 4.81 | Flattened pixel redaction + re-OCR verified |
-| Gazette Notification (digital PDF) | `PUBLIC_NOTICE` | `PUBLIC` | **5 / 5** (100%) | Yes | 0.44 | `Ministry of Power` extracted cleanly (`PUBLISHED BY AUTHORITY` skipped) |
-| Title Verification Notice (digital PDF) | `PUBLIC_NOTICE` | `CONFIDENTIAL` | **3 / 5** (60%) | Yes | 0.50 | Newspaper notice lacks `issuing_authority` & `reference_number` (`No. 22` street address excluded) |
+**How it is scored.** Every field is compared **exactly** with the value printed on the page: dates as dates (`05-08-2025` = `2025-08-05`),
+amounts as numbers (`1,25,500` = `125500`), text word for word (case and spacing ignored). A field the page does not print must come
+back `None`. Nested output is compared leaf by leaf (`sellers[1].address`). A miss that differs only in punctuation is listed
+separately (`punctuation_only` in `eval/results/summary.json`) but **still counted as a miss**.
 
-*Note:* Structured `CSV`/`XLSX`/`JSON` parsing is deterministic (`100%` schema fidelity; `tables` confidence `1.0`).
+**Caveat.** The ground truth is the same synthetic generators (`synthetic/`) the rules were tuned on, so these numbers show the
+rules work end to end on known layouts; they are not a measure of accuracy on unseen real bills or deeds.
+
+| Document | Type | Sensitivity | Exact fields | Misses | Time (s) | Notes |
+|---|---|---|---|---|---|---|
+| BESCOM (digital) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** | — | 0.75 |  |
+| TANGEDCO (digital) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** | — | 0.7 |  |
+| MSEDCL (digital) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** | — | 0.76 |  |
+| TSSPDCL (grid) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** | — | 1.11 |  |
+| TANGEDCO (noisy scan) | `EB_BILL` | `CONFIDENTIAL` | **11 / 14** | `bill_date`, `tariff_category`, `taxes` | 1.8 | 1.5° skew, 150 specks at 150 dpi: OCR garbles 3 values |
+| TSSPDCL (photo PNG) | `EB_BILL` | `CONFIDENTIAL` | **14 / 14** | — | 2.94 |  |
+| TN Sale Deed (digital) | `SALE_DEED` | `RESTRICTED` | **19 / 20** | `property_description.extent` | 1.26 | extent `2400 Sq. Ft` vs `Sq. Ft.`: trailing dot trimmed |
+| KA Sale Deed (digital) | `SALE_DEED` | `RESTRICTED` | **23 / 23** | — | 1.44 | 2 sellers sharing one address |
+| KA Sale Deed (DOCX) | `SALE_DEED` | `RESTRICTED` | **23 / 23** | — | 1.37 |  |
+| TN Sale Deed (scanned) | `SALE_DEED` | `RESTRICTED` | **17 / 20** | `sellers[0].address`, `buyers[0].address`, `property_description.extent` | 4.17 | OCR drops the `-` before the pincode in 2 addresses; extent dot |
+| Gazette Notification | `PUBLIC_NOTICE` | `PUBLIC` | **5 / 5** | — | 0.31 |  |
+| Title Notice | `PUBLIC_NOTICE` | `CONFIDENTIAL` | **5 / 5** | — | 0.23 | prints no authority or reference: expected `None`, got `None` |
+| **Total** | | | **173 / 180 (96.1%)** | 4 of 7 misses are punctuation only | | |
+
+*Structured `CSV`/`XLSX`/`JSON`:* parsed, not guessed (`tables` confidence `1.0`); masking is covered by `tests/test_pii.py`.
 
 ---
 
@@ -42,7 +51,8 @@ Measured directly against the synthetic dataset and evaluation harnesses (`eval/
 ### Production PII Pipeline (`en_core_web_trf` + Context Rules + Pattern Validators)
 - **`PERSON` detection** (48 Indian names across deeds, bills, notices, gazette officers + 19 negative trap texts):
   - **Recall:** `46 / 48` (**95.83%**)
-  - **Precision (vs trap texts):** `46 / 47` (**97.87%**, 1 trap false positive)
+  - **Precision (vs trap texts):** `46 / 47` (**97.87%**, 1 trap false positive in the full pipeline; the bake-off below
+    counted 2 for the model + context rules alone, before the shape filters)
 - **ID, Context & False-Positive Suite:** **`7 / 7` (100%)**
   - Valid Verhoeff Aadhaar (`9999 4105 7058`) detected; bare invalid-checksum Aadhaar rejected; labelled invalid-checksum Aadhaar (`Aadhaar No. 4991 1866 5247`) caught by context rule (`IN_AADHAAR`, masked, never vaulted).
   - `IN_PAN`, `ADDRESS` (`residing at ...`), `SURVEY_NUMBER` (`Survey No. ...`) caught; government-act dates (`02.01.2019`), serial numbers (`S. No. 114`), and `"generating company"` produce zero false alarms.
@@ -71,8 +81,8 @@ Measured on a 5-page 150 DPI skewed scanned PDF (Apple Silicon CPU, Tesseract `e
 
 | Stage | Time (s) | Share | Bottleneck |
 |---|---|---|---|
-| `reader.read` (projection-profile deskew + Tesseract OCR) | 3.09 s | 40% | Tesseract CPU |
-| `process_text` (classify + extract + `en_core_web_trf` NER + sensitivity) | 2.42 s | 32% | Transformer NER |
-| `document_redaction.redact` (pixel blanking + `scrub()` + re-OCR verify) | 2.13 s | 28% | Re-OCR verification |
-| **Total 5-page scanned PDF** | **7.64 s** | **100%** | **~1.53 s / page** |
-| **Baseline: 3-page digital Sale Deed PDF** | **1.54 s** | — | Text layer (`~3 ms/page`) |
+| `reader.read` (projection-profile deskew + Tesseract OCR) | 2.5 s | 41% | Tesseract CPU |
+| classify + extract + `en_core_web_trf` NER + sensitivity | 1.52 s | 25% | Transformer NER |
+| `document_redaction.redact` (pixel blanking + `scrub()` + re-OCR verify) | 2.15 s | 35% | Re-OCR verification |
+| **Total 5-page scanned PDF** | **6.16 s** | **100%** | **~1.23 s / page** |
+| **Baseline: 3-page digital Sale Deed PDF** | **1.24 s** | — | Text layer |
