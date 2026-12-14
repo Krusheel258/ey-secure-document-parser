@@ -18,7 +18,7 @@ python -c "import os,base64; print(base64.b64encode(os.urandom(32)).decode())"
 docker compose up --build
 ```
 
-The API is available at `http://localhost:8000` (interactive OpenAPI docs at `/docs`, readiness at `/ready`).
+Open `http://localhost:8000/` for the one-page UI (enter an API key from `API_KEYS`, drop a file, watch it process, rehydrate with a `rehydrator` key, download the redacted PDF). Swagger is at `/docs` (use **Authorize** with your `X-API-Key`), readiness at `/ready`.
 
 To run dedicated horizontal worker processes separately from API replicas:
 ```bash
@@ -147,8 +147,7 @@ Returns the exact `DocumentView` with `<PERSON_1>`, `<ACCOUNT_NUMBER_1>`, and `<
 ### Additional Endpoints
 - `GET /documents?limit=50&offset=0&status=DONE` — Paginated document listing
 - `GET /documents/{id}/redacted` — Download redacted PDF (true object removal / flattened image + scrubbed metadata)
-- `POST /documents/{id}/retry` — Re-queue a `FAILED` document (`202` or `409`)
-- `DELETE /documents/{id}` — Explicit erasure of original file, redacted PDF, vault keys/ciphertexts, and DB row (`rehydrator` / `admin` role required)
+- `POST /documents/{id}/retry` — Re-queue a `FAILED` document (`202` or `409`); one conditional `UPDATE … WHERE status='FAILED'`, so concurrent retries queue it once
 - `GET /metrics` — Operational counts (`documents_by_status`, `documents_by_type`, `documents_by_sensitivity`, `redaction_counts`, `llm_calls_by_outcome`, `jobs_waiting`, `jobs_dead`)
 - `GET /health` & `GET /ready` — Liveness and readiness (`models`, `worker`, `database`)
 
