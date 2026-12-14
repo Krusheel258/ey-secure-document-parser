@@ -28,3 +28,4 @@ class Settings(BaseSettings):
     run_worker: bool = True  # set False on API-only replicas when running `python -m app.worker` separately
     worker_concurrency: int = 1  # number of worker threads when run_worker is True
     max_inline_table_rows: int = 5000  # cap rows returned in JSONB result for massive spreadsheets
+    disable_docs: bool = False  # set True in production to disable /docs, /redoc, and /openapi.json

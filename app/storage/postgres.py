@@ -2,7 +2,6 @@
 main.py picks this when DATABASE_URL is set. One connection pool, shared by the API threads and the worker."""
 import json
 import threading
-from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -96,18 +95,22 @@ class PostgresDocumentRepository:
             def q(sql: str) -> dict:
                 return {r["k"]: r["n"] for r in conn.execute(sql)}
 
-            redactions: Counter[str] = Counter()
-            for r in conn.execute("SELECT result->'redaction_counts' AS rc FROM documents"
-                                  " WHERE result IS NOT NULL AND result ? 'redaction_counts'"):
-                for k, v in (r["rc"] or {}).items():
-                    redactions[k] += int(v)
+            redactions = {
+                r["k"]: int(r["n"])
+                for r in conn.execute(
+                    "SELECT e.key AS k, sum(e.value::bigint) AS n "
+                    "FROM documents d, jsonb_each_text(d.result->'redaction_counts') AS e "
+                    "WHERE d.result IS NOT NULL AND d.result ? 'redaction_counts' "
+                    "GROUP BY 1"
+                )
+            }
             return {
                 "documents_by_status": q("SELECT status AS k, count(*) AS n FROM documents GROUP BY 1"),
                 "documents_by_type": q("SELECT result->>'document_type' AS k, count(*) AS n FROM documents"
                                        " WHERE result IS NOT NULL GROUP BY 1"),
                 "documents_by_sensitivity": q("SELECT result->>'sensitivity_level' AS k, count(*) AS n FROM documents"
                                               " WHERE result IS NOT NULL GROUP BY 1"),
-                "redaction_counts": dict(redactions),
+                "redaction_counts": redactions,
                 "llm_calls_by_outcome": q("SELECT outcome AS k, count(*) AS n FROM llm_calls GROUP BY 1"),
                 "jobs_waiting": conn.execute("SELECT count(*) AS n FROM jobs WHERE claimed_at IS NULL").fetchone()["n"],
                 "jobs_dead": conn.execute("SELECT count(*) AS n FROM documents WHERE status = %s",

@@ -22,7 +22,12 @@ def paragraphs(content: bytes) -> list[str]:
             info = z.getinfo("word/document.xml")
             if info.file_size > MAX_XML_BYTES:
                 raise BadDocx("document.xml too large")
-            root = ElementTree.fromstring(z.read(info))
+            # Bounded stream read defends against lying central-directory file_size headers (zip bombs).
+            with z.open(info) as stream:
+                xml_bytes = stream.read(MAX_XML_BYTES + 1)
+            if len(xml_bytes) > MAX_XML_BYTES:
+                raise BadDocx("document.xml too large")
+            root = ElementTree.fromstring(xml_bytes)
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
         raise BadDocx(type(e).__name__) from None
     out = []

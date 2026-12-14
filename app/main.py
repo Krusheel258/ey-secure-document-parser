@@ -94,7 +94,16 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline | None = Non
         logging.getLogger(__name__).warning("DATABASE_URL not set: records, vault and queue live in memory (dev only)")
         repo, jobs, vault = InMemoryDocumentRepository(), InMemoryJobQueue(), InMemoryVault(vault_key, retention)
 
-    app = FastAPI(title="EY Secure Document Parser", lifespan=lifespan)
+    docs = None if settings.disable_docs else "/docs"
+    redoc = None if settings.disable_docs else "/redoc"
+    openapi = None if settings.disable_docs else "/openapi.json"
+    app = FastAPI(
+        title="EY Secure Document Parser",
+        lifespan=lifespan,
+        docs_url=docs,
+        redoc_url=redoc,
+        openapi_url=openapi,
+    )
     max_bytes = settings.max_upload_mb * 1024 * 1024
     app.state.document_service = DocumentService(repo, files, jobs, vault, max_bytes=max_bytes)
     app.state.worker = ProcessingWorker(repo, files, jobs, vault, pipeline, concurrency=settings.worker_concurrency)

@@ -41,11 +41,17 @@ class _BodyTooLarge(Exception):
 
 
 def register_error_handling(app: FastAPI, max_upload_bytes: int) -> None:
-    """Centralized domain-error mapping, request-id correlation, and early upload-size enforcement."""
+    """Centralized domain-error mapping, sanitized 500s, request-id correlation, and upload-size caps."""
 
     @app.exception_handler(DomainError)
     async def domain_error(request: Request, e: DomainError) -> JSONResponse:
         return JSONResponse({"detail": str(e)}, status_code=HTTP_STATUS.get(type(e), 400))
+
+    @app.exception_handler(Exception)
+    async def unhandled_error(request: Request, e: Exception) -> JSONResponse:
+        # Never leak stack traces, paths, or document text to clients or logs.
+        logging.getLogger(__name__).error("unhandled api error: %s", type(e).__name__)
+        return JSONResponse({"detail": "Internal server error"}, status_code=500)
 
     @app.middleware("http")
     async def request_context_and_limits(request: Request, call_next):

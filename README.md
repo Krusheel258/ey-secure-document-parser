@@ -57,6 +57,7 @@ TEST_DATABASE_URL=postgresql://parser:parser@localhost:5432/parser .venv/bin/pyt
 | `RETENTION_SWEEP_MINUTES` | `60` | Background retention sweep interval |
 | `RUN_WORKER` | `true` | Run background worker thread(s) in API process (`false` for API-only replicas) |
 | `WORKER_CONCURRENCY` | `1` | Worker threads per process |
+| `DISABLE_DOCS` | `false` | Set `true` in production to disable `/docs`, `/redoc`, and `/openapi.json` |
 | `LLM_PROVIDER` | `""` | `""`/`mock`, `gemini`, `openai`, `groq`, `openrouter`, `mistral`, `ollama`, or custom with `LLM_BASE_URL` |
 | `LLM_MODEL` | `""` | Vendor model identifier |
 | `LLM_API_KEY` | `""` | Provider API key |
@@ -147,7 +148,7 @@ Returns the exact `DocumentView` with `<PERSON_1>`, `<ACCOUNT_NUMBER_1>`, and `<
 - `GET /documents?limit=50&offset=0&status=DONE` — Paginated document listing
 - `GET /documents/{id}/redacted` — Download redacted PDF (true object removal / flattened image + scrubbed metadata)
 - `POST /documents/{id}/retry` — Re-queue a `FAILED` document (`202` or `409`)
-- `DELETE /documents/{id}` — Explicit erasure of original file, redacted PDF, vault keys/ciphertexts, and DB row
+- `DELETE /documents/{id}` — Explicit erasure of original file, redacted PDF, vault keys/ciphertexts, and DB row (`rehydrator` / `admin` role required)
 - `GET /metrics` — Operational counts (`documents_by_status`, `documents_by_type`, `documents_by_sensitivity`, `redaction_counts`, `llm_calls_by_outcome`, `jobs_waiting`, `jobs_dead`)
 - `GET /health` & `GET /ready` — Liveness and readiness (`models`, `worker`, `database`)
 

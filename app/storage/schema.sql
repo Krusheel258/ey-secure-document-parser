@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS documents (
     created_at  TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS documents_created_at ON documents (created_at);
+CREATE INDEX IF NOT EXISTS documents_status ON documents (status);
 
 -- Vault: wrapped data keys and ciphertexts apart, so dropping a key shreds the ciphertext (and any backup of it)
 CREATE TABLE IF NOT EXISTS vault_keys (
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS vault_keys (
     wrapped_key BYTEA NOT NULL,
     expires_at  TIMESTAMPTZ NOT NULL
 );
+CREATE INDEX IF NOT EXISTS vault_keys_expires_at ON vault_keys (expires_at);
 CREATE TABLE IF NOT EXISTS vault_ciphertexts (
     doc_id      TEXT PRIMARY KEY,
     ciphertext  BYTEA NOT NULL
@@ -31,6 +33,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     claimed_at  TIMESTAMPTZ,
     attempts    INT NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS jobs_pending ON jobs (enqueued_at, claimed_at);
 
 -- One row per LLM call: what went where and what came back, never the text (prompt as SHA-256 only)
 CREATE TABLE IF NOT EXISTS llm_calls (
@@ -59,3 +62,4 @@ CREATE TABLE IF NOT EXISTS audit_events (
     doc_id  TEXT,
     actor   TEXT
 );
+CREATE INDEX IF NOT EXISTS audit_events_doc_id ON audit_events (doc_id);

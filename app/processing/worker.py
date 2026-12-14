@@ -36,7 +36,7 @@ class ProcessingWorker:
 
     @property
     def alive(self) -> bool:
-        return any(t.is_alive() for t in self._threads)
+        return all(t.is_alive() for t in self._threads)
 
     def start(self) -> None:
         for t in self._threads:
@@ -67,8 +67,8 @@ class ProcessingWorker:
 
     def _process(self, doc_id: str) -> None:
         doc = self._repo.get(doc_id)
-        if doc is None:
-            return  # deleted (retention or user erasure) while it waited
+        if doc is None or doc.status == Status.DONE:
+            return  # deleted or already completed before ack (idempotent re-delivery)
         doc.status = Status.PROCESSING
         self._repo.update(doc)
         try:

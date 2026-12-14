@@ -2,9 +2,10 @@
 offered by Gemini, Groq, OpenRouter, Mistral, Ollama, vLLM…). Named for the protocol, not a vendor: most vendors
 expose it, so one adapter + a base URL covers them: switching vendor is
 config (LLM_PROVIDER / LLM_BASE_URL, LLM_API_KEY, LLM_MODEL), not code. Standard library only (a plain HTTPS POST).
-JSON reply constrained by the step's schema; retries with backoff on rate limits, server errors and timeouts
-(brief §5, reliability); an error never carries the prompt."""
+JSON reply constrained by the step's schema; retries with backoff + jitter on rate limits, server errors and timeouts
+(brief §5, reliability); redirects blocked; an error never carries the prompt."""
 import json
+import random
 import time
 import urllib.error
 import urllib.request
@@ -12,10 +13,19 @@ from collections.abc import Callable
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 BACKOFF_S = (1, 2, 4)  # three retries after the first try
+MAX_REPLY_BYTES = 1024 * 1024  # cap provider reply payload size
 
 
 class ProviderError(Exception):
     """Raised with a status code only: a vendor's error body can quote the request."""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ProviderError(f"HTTP redirect {code} blocked")
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect())
 
 
 class ChatCompletionsProvider:
@@ -49,13 +59,19 @@ class ChatCompletionsProvider:
         request = urllib.request.Request(self._url, data=payload, method="POST", headers=self._headers)
         for wait in (*BACKOFF_S, None):
             try:
-                with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                    return json.load(response)
+                with _OPENER.open(request, timeout=self._timeout) as response:
+                    raw = response.read(MAX_REPLY_BYTES + 1)
+                    if len(raw) > MAX_REPLY_BYTES:
+                        raise ProviderError("reply too large")
+                    return json.loads(raw)
+            except ProviderError:
+                raise
             except urllib.error.HTTPError as e:
                 if e.code not in RETRY_STATUS or wait is None:
                     raise ProviderError(f"HTTP {e.code}") from None
             except (urllib.error.URLError, TimeoutError):
                 if wait is None:
                     raise ProviderError("unreachable") from None
-            self._sleep(wait)
+            delay = wait * random.uniform(0.8, 1.2) if self._sleep is time.sleep else wait
+            self._sleep(delay)
         raise ProviderError("unreachable")  # not reached: the loop returns or raises

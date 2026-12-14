@@ -2,6 +2,7 @@
 
 import io
 import json
+import zipfile
 from collections import Counter
 
 import pandas as pd
@@ -12,10 +13,25 @@ from app.processing.privacy import pii, sensitivity
 
 STRUCTURED_TYPES = {".csv", ".xlsx", ".json"}
 MAX_INLINE_ROWS = 5000  # cap rows returned in JSONB result so massive exports cannot OOM Postgres or workers
+MAX_XLSX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # defend against xlsx zip bombs before openpyxl inflates XML
 
 
 class BadStructuredFile(ValueError):
     pass
+
+
+def _check_xlsx_budget(content: bytes) -> None:
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        declared = sum(info.file_size for info in z.infolist())
+        if declared > MAX_XLSX_UNCOMPRESSED_BYTES:
+            raise BadStructuredFile("XlsxTooLarge")
+        total = 0
+        for info in z.infolist():
+            with z.open(info) as entry:
+                while chunk := entry.read(65536):
+                    total += len(chunk)
+                    if total > MAX_XLSX_UNCOMPRESSED_BYTES:
+                        raise BadStructuredFile("XlsxTooLarge")
 
 
 def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
@@ -25,10 +41,13 @@ def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
         if file_type == ".csv":
             return {"csv": pd.read_csv(io.BytesIO(content), dtype=str, keep_default_na=False)}
         if file_type == ".xlsx":
+            _check_xlsx_budget(content)
             return pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=str, keep_default_na=False)
         data = json.loads(content, parse_int=str, parse_float=str)
         rows = data if isinstance(data, list) else [data]
         return {"json": pd.json_normalize(rows).fillna("").astype(str)}
+    except BadStructuredFile:
+        raise
     except Exception as e:  # noqa: BLE001 wrap parser exceptions so raw file fragments never leak in errors
         raise BadStructuredFile(type(e).__name__) from None
 

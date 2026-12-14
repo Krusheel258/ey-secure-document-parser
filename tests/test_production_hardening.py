@@ -136,7 +136,9 @@ def test_list_retry_delete_routes_and_request_id(tmp_path):
 
         # Cannot retry a DONE document
         assert client.post(f"/documents/{doc_id}/retry").status_code == 409
-        assert client.delete(f"/documents/{doc_id}").status_code == 204
+        # Viewer cannot delete documents; rehydrator/admin can
+        assert client.delete(f"/documents/{doc_id}").status_code == 403
+        assert client.delete(f"/documents/{doc_id}", headers={"X-API-Key": "k-rehydrate"}).status_code == 204
         assert client.get(f"/documents/{doc_id}").status_code == 404
 
 

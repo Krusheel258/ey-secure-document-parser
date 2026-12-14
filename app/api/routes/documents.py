@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
 
-from app.api.auth import REHYDRATOR, caller
+from app.api.auth import DELETE_ROLES, REHYDRATOR, caller
 from app.api.schemas import DocumentSummary, DocumentView, UploadResponse
 from app.domain.document import Status
 from app.services.document_service import DocumentService
@@ -58,6 +58,8 @@ def retry_document(document_id: str, request: Request) -> UploadResponse:
 
 @router.delete("/documents/{document_id}", status_code=204)
 def delete_document(document_id: str, request: Request) -> Response:
+    if request.state.role not in DELETE_ROLES:
+        raise HTTPException(403, "This key may not delete documents")
     actor = f"{request.state.role}:{request.state.key_id}"
     service(request).delete_document(document_id, actor=actor)
     audit.info("document %s deleted by %s", document_id, actor)

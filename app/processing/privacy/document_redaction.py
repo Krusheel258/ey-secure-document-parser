@@ -31,10 +31,11 @@ def redact(pdf: bytes, pages: list[PageWords], hidden: dict[str, str]) -> tuple[
     if missing:
         return None, _not_made(f"{len(missing)} hidden value(s) could not be located on the page")  # never the values
     out = pymupdf.open()
+    redact_images = bool(hidden)
     with pymupdf.open(stream=pdf, filetype="pdf") as src:
         for number, (page, page_boxes) in enumerate(zip(pages, boxes)):
             if page.ocr_angle is None:
-                _redact_digital(out, src, number, page_boxes)
+                _redact_digital(out, src, number, page_boxes, redact_images=redact_images)
             else:
                 _redact_scanned(out, src[number], page, page_boxes)
     # links, annotations, form fields, attachments, JavaScript, thumbnails, metadata, invisible text: none of it
@@ -110,7 +111,8 @@ def _same_line(page_width: float) -> float:
     return SAME_LINE_PT * page_width / A4_WIDTH_PT  # line grouping is tuned in A4 points
 
 
-def _redact_digital(out: pymupdf.Document, src: pymupdf.Document, number: int, page_boxes: list) -> None:
+def _redact_digital(out: pymupdf.Document, src: pymupdf.Document, number: int, page_boxes: list,
+                    redact_images: bool = False) -> None:
     # page content only: annotations, links and form widgets can hold the original text (and half-copied ones
     # break scrub)
     out.insert_pdf(src, from_page=number, to_page=number, links=False, annots=False, widgets=False)
@@ -118,8 +120,8 @@ def _redact_digital(out: pymupdf.Document, src: pymupdf.Document, number: int, p
     for box, label in page_boxes:
         page.add_redact_annot(box, text=label, fontsize=6, fill=(0, 0, 0), text_color=(1, 1, 1))
     # Embedded images on digital pages (QR codes, barcodes, signatures, passport photos) are not OCR'd
-    # when < 50% of the page, so blank them when redacting PII to prevent image-channel leaks.
-    if page_boxes:
+    # when < 50% of the page, so blank them on every page when redacting PII to prevent image-channel leaks.
+    if redact_images or page_boxes:
         for img in src[number].get_image_info():
             page.add_redact_annot(pymupdf.Rect(img["bbox"]), fill=(0, 0, 0))
     page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS)

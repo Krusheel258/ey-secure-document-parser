@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,6 +24,7 @@ from app.storage.file_store import FileStore, redacted_key
 from app.storage.vault import Vault
 
 ALLOWED_TYPES = {".pdf", ".png", ".jpg", ".jpeg", ".docx", ".csv", ".xlsx", ".json"}
+SAFE_DOC_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 log = logging.getLogger(__name__)
 
 
@@ -110,6 +112,8 @@ class DocumentService:
         return doc
 
     def get(self, doc_id: str) -> Document:
+        if not SAFE_DOC_ID.fullmatch(doc_id):
+            raise DocumentNotFound("Document not found")
         doc = self._repo.get(doc_id)
         if doc is None:
             raise DocumentNotFound("Document not found")
