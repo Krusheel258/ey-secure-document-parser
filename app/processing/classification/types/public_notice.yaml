@@ -1,0 +1,21 @@
+id: PUBLIC_NOTICE
+description: Government gazette, notification, circular, office memorandum or newspaper public notice
+min_score: 2.0  # a circular can carry no title word: two of its own terms are enough
+min_evidence: 2
+signals:
+  strong_anchors:
+    weight: 3.0
+    terms: [public notice, gazette, notification, circular, office memorandum]
+  supporting_terms:
+    weight: 1.0
+    # not here: hereby, dated, directed, department: every legal document uses them
+    terms: [notice is hereby given, "s.o.", "g.s.r.", "f. no.", government of, ministry of, "subject:",
+            extraordinary, part iv, change of name]
+  negative_terms:
+    weight: -3.0
+    terms: [rental agreement, rent agreement, lease deed, curriculum vitae]
+heading:
+  bonus: 4.0
+layout:
+  orientation: portrait
+  orientation_penalty: -1.0

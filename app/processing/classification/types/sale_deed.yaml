@@ -1,0 +1,20 @@
+id: SALE_DEED
+description: Registered sale deed (conveyance of immovable property), any Indian state
+min_score: 3.0
+min_evidence: 3
+signals:
+  strong_anchors:
+    weight: 3.0
+    terms: [sale deed, deed of sale, absolute sale deed, kraya patra, conveyance deed]
+  supporting_terms:
+    weight: 1.0
+    terms: [vendor, vendee, purchaser, seller, schedule of property, sale consideration, sub-registrar,
+            absolute sale, boundaries, survey no, stamp duty, registration fee, witnesses]
+  negative_terms:  # other deeds share the vocabulary but carry other fields
+    weight: -3.0
+    terms: [gift deed, deed of gift, lease deed, rental agreement, rent agreement, mortgage deed, will and testament]
+heading:
+  bonus: 4.0
+layout:
+  orientation: portrait
+  orientation_penalty: -1.0

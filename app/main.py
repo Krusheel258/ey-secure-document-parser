@@ -86,7 +86,7 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline | None = Non
 
 def _check_rule_files() -> None:
     """Read and validate every rule file once: a typo stops startup naming the file, not the first document."""
-    for load in (classifier.rules, electricity_bill.rules, electricity_bill.templates, public_notice.rules,
+    for load in (classifier.default_pipeline, electricity_bill.rules, electricity_bill.templates, public_notice.rules,
                  sale_deed.rules, pii.rules, pii.redaction, sensitivity.rules, gateway.steps):
         load()
     for name in gateway.steps():

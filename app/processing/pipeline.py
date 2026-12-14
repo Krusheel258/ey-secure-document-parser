@@ -10,6 +10,7 @@ from collections.abc import Callable
 
 from app.domain.document import Document, DocumentType, SensitivityLevel
 from app.processing.classification import classifier
+from app.processing.classification.model import DocumentContext, Layout
 from app.processing.extraction import tables
 from app.processing.extraction.electricity_bill import extractor as electricity_bill
 from app.processing.extraction.public_notice import extractor as public_notice
@@ -38,7 +39,8 @@ def run_pipeline(doc: Document, content: bytes, gateway: LlmGateway | None = Non
         pdf = reader.to_pdf(content, doc.file_type)
         pages, method = reader.read(pdf)                                         # 1. read text
         tokens = pii.Tokens()
-        result, originals = process_text([reader.text_of(p) for p in pages], method, tokens, doc.id, gateway)  # 2–6
+        result, originals = process_text([reader.text_of(p) for p in pages], method, tokens, doc.id, gateway,
+                                         Layout.of(pages))                       # 2–6
         redacted, step = document_redaction.redact(pdf, pages, tokens.hidden)    # 6. redact the file itself
         result["processing_trace"].append(step)
         return result, originals, redacted
@@ -93,15 +95,19 @@ def llm_assist(result: dict, raw_text: str, doc_id: str, gateway: LlmGateway, tr
 
 
 def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.Tokens | None = None,
-                 doc_id: str = "-", gateway: LlmGateway | None = None) -> tuple[dict, dict[str, str]]:
+                 doc_id: str = "-", gateway: LlmGateway | None = None,
+                 layout: Layout | None = None) -> tuple[dict, dict[str, str]]:
     """Steps 2–5 on the page texts. Pass `tokens` to read `tokens.hidden` afterwards (what to black out in the file)."""
     tokens = tokens if tokens is not None else pii.Tokens()
     text = "\n".join(pages)
     trace = [{"stage": "extract_text", "method": method, "pages": len(pages), "chars": len(text.strip())}]
 
-    document_type, rule = classifier.classify(text)                              # 2. classify (local rules)
-    trace.append({"stage": "classify", "document_type": document_type, "rule": rule})
-    result = {"document_type": document_type, "warnings": [] if document_type != DocumentType.UNKNOWN else [rule]}
+    ctx = DocumentContext(text, len(pages), method, layout)
+    classified = classifier.default_pipeline().classify(ctx)                    # 2. classify (local stages)
+    document_type = classified.label
+    trace.append({"stage": "classify", **classified.summary()})
+    result = {"document_type": document_type,
+              "warnings": [] if document_type != DocumentType.UNKNOWN else [classified.reason]}
 
     if extract := EXTRACTORS.get(document_type):                                 # 3. fields for this type
         part, steps = extract(text, tokens)

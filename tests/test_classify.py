@@ -51,9 +51,9 @@ def test_keywords_match_whole_words_only():
     assert sensitivity.markers_in("circular to all client offices") == []
 
 
-def test_body_keywords_need_min_hits():
-    assert classifier.classify("Note\nthe vendor called")[0] == "UNKNOWN"  # one deed word is not a deed
-    assert classifier.classify("Agreement\nvendor, purchaser and sale consideration agreed")[0] == "SALE_DEED"
+def test_one_own_word_is_not_enough_three_are():
+    assert classifier.classify_text("Note\nthe vendor called").label == "UNKNOWN"  # one deed word is not a deed
+    assert classifier.classify_text("Agreement\nvendor, purchaser and sale consideration agreed").label == "SALE_DEED"
 
 
 def test_unknown_or_empty_never_goes_to_an_external_llm():
@@ -80,5 +80,4 @@ def test_deed_mentioning_bescom_is_a_deed_and_gazette_name_change_is_private():
 def test_rental_agreement_with_legal_boilerplate_is_unknown_not_a_notice():
     rental = ("RENTAL AGREEMENT\nThis agreement dated 01-04-2025 is hereby made between the owner and the tenant, "
               "as directed by the department rules. The tenant shall pay monthly rent of Rs. 15,000.")
-    doc_type, *_ = classifier.classify(rental)
-    assert doc_type == "UNKNOWN"
+    assert classifier.classify_text(rental).label == "UNKNOWN"

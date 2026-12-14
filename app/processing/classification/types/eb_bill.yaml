@@ -1,0 +1,24 @@
+id: EB_BILL
+description: Electricity bill from an Indian distribution company (any board in extraction/electricity_bill/boards)
+min_score: 5.0
+min_evidence: 3            # a deed that names its BESCOM connection and meter number is still a deed
+include_board_names: true  # "BESCOM", "TANGEDCO"… count as anchors, so a new board needs no edit here
+signals:
+  strong_anchors:
+    weight: 3.0
+    terms: [electricity bill, energy bill, bill of supply, electricity charges, power bill]
+  supporting_terms:
+    weight: 1.0
+    terms: [units consumed, kwh, meter reading, previous reading, current reading, tariff, due date, bill date,
+            energy charges, fixed charges, consumer number, consumer no, service number, billing period,
+            amount payable, connected load, sanctioned load, meter no, electricity duty]
+  negative_terms:
+    weight: -3.0
+    terms: [deed of sale, sale deed, gazette]
+heading:
+  bonus: 4.0
+layout:
+  orientation: portrait
+  orientation_penalty: -1.0
+  max_avg_words_per_page: 400  # a bill is a form: samples 63-114 words a page
+  density_penalty: -2.0
