@@ -39,6 +39,11 @@ def _by_entities(found: set[str], text: str) -> tuple[SensitivityLevel, str]:
     return SensitivityLevel.PUBLIC, "no personal data"
 
 
+def missing_expected(found: set[str], document_type: DocumentType) -> list[str]:
+    """Return the PII kinds this type always carries that no detector found: a likely miss, so fail closed."""
+    return sorted(set(rules().expected.get(document_type, [])) - found)
+
+
 def level(found: set[str], text: str, document_type: DocumentType) -> tuple[SensitivityLevel, str]:
     """Compute the strictest sensitivity level from detected PII, type expectations, and floors."""
     r = rules()

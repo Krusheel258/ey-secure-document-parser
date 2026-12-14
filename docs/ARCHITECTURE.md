@@ -1,63 +1,48 @@
 # Architecture
 
-This page shows how the service is put together, with diagrams. [`../DESIGN.md`](../DESIGN.md) covers the
-threat model, trade-offs and scaling. Every diagram below renders on GitHub. The editable sources are
-in [`architecture.drawio`](architecture.drawio).
+How the service is put together: the high-level design (containers and the trust boundary), then the low-level
+design (worker components, one document's sequence, the contracts and strategies, PII zones, states, data model).
+[`../DESIGN.md`](../DESIGN.md) covers the threat model, trade-offs and scaling.
 
-## 1. The whole system
+## High-level design (HLD)
 
-![Architecture: ingestion → classification → extraction → redaction → LLM gateway → validation → storage](architecture.svg)
+### 1. System containers
 
-It is one codebase and one image, run as two processes: the **API** and the **worker**. **PostgreSQL** holds every store
-and also serves as the job queue. Without `DATABASE_URL`, everything runs in memory for local development and tests.
+![System containers: client, API, worker, Postgres, file store, LLM gateway, external LLM](diagrams/1-system-containers.svg)
 
-## 2. One upload, end to end
+This is the C4 container view: what runs, where data is kept, and the trust boundary. It is one codebase and one image,
+run as two kinds of process: the **API** and the **worker**, each scaled by adding processes. **PostgreSQL** holds the
+documents, the job queue and the vault. Only the **LLM gateway** talks to anything outside the trusted zone. Without
+`DATABASE_URL`, the stores run in memory for local development and tests.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor U as Client (UI / Swagger / curl)
-    participant API as FastAPI
-    participant S as DocumentService
-    participant FS as Encrypted FileStore
-    participant DB as Postgres (documents · jobs)
-    participant W as Worker
-    participant V as Token Vault
-    participant G as LLM Gateway
-    participant L as External LLM
+## Low-level design (LLD)
 
-    U->>API: POST /documents (X-API-Key, file)
-    API->>API: key check · body limit · extension allow-list
-    API->>S: upload(bytes)
-    S->>S: magic bytes · SHA-256 (same bytes → same id)
-    S->>FS: AES-GCM encrypt original (AAD file:id)
-    S->>DB: insert QUEUED + enqueue job
-    API-->>U: 202 {document_id, status: QUEUED}
+### 2. Worker components
 
-    W->>DB: claim job (FOR UPDATE SKIP LOCKED)
-    W->>FS: decrypt in memory
-    W->>W: read (text layer / OCR) → classify (local) → extract
-    W->>W: detect PII → tokens / masks → sensitivity level
-    W->>V: store token → original (encrypted, never Aadhaar)
-    W->>FS: redacted PDF, verified by re-reading it
-    alt level allows a call and the type needs one
-        W->>G: redacted text (raw only if PUBLIC)
-        G->>G: policy · spotlight · pre-send PII scan
-        G->>L: prompt
-        L-->>G: JSON
-        G->>G: schema (extra=forbid) · response PII scan · log hash only
-        G-->>W: validated fields or fail closed
-    end
-    W->>DB: DONE + redacted result + confidence/source per field
+![Worker components: ProcessingWorker, pipeline.py and its modules, gateway, provider](diagrams/2-worker-components.svg)
 
-    U->>API: GET /documents/{id}
-    API-->>U: tokens (default)
-    U->>API: GET /documents/{id}?rehydrate=true
-    API->>V: rehydrator role only, writes an audit event
-    API-->>U: originals (Aadhaar stays masked)
-```
+This is the C4 component view inside the worker process. `pipeline.py` calls each module in the numbered order. The
+`ProcessingWorker` alone writes the results: the vault, the redacted file and the record. Raw text never leaves this process.
 
-## 3. Where PII exists and where it does not
+### 3. One document, end to end
+
+![Sequence: upload, process in worker memory, read back with rehydrate](diagrams/3-document-sequence.svg)
+
+### 4. Contracts and strategies
+
+![Class diagram: DocumentService and ProcessingWorker depend on four storage contracts](diagrams/4-class-storage.svg)
+
+The service and the worker depend only on contracts (`typing.Protocol`). Postgres adapters (and `InMemory*` adapters
+for tests) implement the repository, queue and vault; files always go to the encrypted `LocalFileStore`.
+
+![Class diagram: LlmGateway uses a Provider; ClassificationPipeline aggregates local Classifier stages scored by Signals](diagrams/5-class-processing.svg)
+
+Two strategy seams: the LLM vendor is a `Provider` picked by config, and classification is a list of local `Classifier`
+stages scored by `Signal`s. A stage that does not run locally is refused at start-up.
+
+Diagram sources (Archify JSON, each node pinned to the source lines it claims) are in [`diagrams/src/`](diagrams/src).
+
+### 5. Where PII exists and where it does not
 
 ```mermaid
 flowchart LR
@@ -92,7 +77,7 @@ flowchart LR
 | Logs, metrics, `llm_calls` | **no** | ids, counts, prompt SHA-256 |
 | External LLM | **no** (tokens), or raw text of a PUBLIC doc with no PII | gateway policy + pre-send and response scans |
 
-## 4. Sensitivity decides the LLM route
+### 6. Sensitivity decides the LLM route
 
 ```mermaid
 flowchart TD
@@ -109,7 +94,7 @@ flowchart TD
     P --> W["raw text<br/>(still pre-scanned)"]
 ```
 
-## 5. Classification: local, staged, fails closed
+### 7. Classification: local, staged, fails closed
 
 ```mermaid
 flowchart LR
@@ -125,7 +110,7 @@ flowchart LR
 Structured files (CSV, XLSX, JSON) are typed by their extension. No LLM is used for classification: the sensitivity level must
 be known before any external call, so asking an LLM first would be circular.
 
-## 6. Job lifecycle
+### 8. Job lifecycle
 
 ```mermaid
 stateDiagram-v2
@@ -139,7 +124,7 @@ stateDiagram-v2
     FAILED --> [*]: retention sweep
 ```
 
-## 7. Data model (Postgres)
+### 9. Data model (Postgres)
 
 ```mermaid
 erDiagram
@@ -186,7 +171,7 @@ erDiagram
 
 Source: [`app/storage/postgres/schema.sql`](../app/storage/postgres/schema.sql) (only the privacy-relevant columns are shown). Keys and ciphertexts are in separate tables, so deleting a key makes its ciphertext unreadable.
 
-## 8. Code map
+## Code map
 
 | Package | Job | Start reading |
 |---|---|---|

@@ -1,0 +1,273 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "One document: upload, process, read back",
+  "output": ".archify/sequence-document-20261214-1935/sequence.html",
+  "quality_profile": "showcase",
+  "locale": "en",
+  "repository": {
+   "url": "https://github.com/Krusheel258/ey-secure-document-parser.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "aaf2bf40e5f84a7256eaf3f548fb5b4db2ddbac9"
+  }
+ },
+ "participants": [
+  {
+   "id": "client",
+   "type": "external",
+   "label": "Client",
+   "sublabel": "UI \u00b7 curl",
+   "sources": [
+    {
+     "path": "app/api/auth.py",
+     "line": 10,
+     "end_line": 10
+    }
+   ]
+  },
+  {
+   "id": "api",
+   "type": "backend",
+   "label": "API",
+   "sublabel": "FastAPI",
+   "sources": [
+    {
+     "path": "app/api/routes/documents.py",
+     "line": 21,
+     "end_line": 60
+    },
+    {
+     "path": "app/services/document_service.py",
+     "line": 72,
+     "end_line": 104
+    }
+   ]
+  },
+  {
+   "id": "files",
+   "type": "database",
+   "label": "File store",
+   "sublabel": "AES-GCM",
+   "sources": [
+    {
+     "path": "app/storage/file_store.py",
+     "line": 14,
+     "end_line": 46
+    }
+   ]
+  },
+  {
+   "id": "store",
+   "type": "database",
+   "label": "Postgres",
+   "sublabel": "documents \u00b7 jobs",
+   "sources": [
+    {
+     "path": "app/storage/postgres/queue.py",
+     "line": 40,
+     "end_line": 81
+    },
+    {
+     "path": "app/storage/postgres/repository.py",
+     "line": 56,
+     "end_line": 72
+    }
+   ]
+  },
+  {
+   "id": "worker",
+   "type": "backend",
+   "label": "Worker",
+   "sublabel": "pipeline",
+   "sources": [
+    {
+     "path": "app/processing/worker.py",
+     "line": 63,
+     "end_line": 107
+    },
+    {
+     "path": "app/processing/pipeline.py",
+     "line": 61,
+     "end_line": 79
+    }
+   ]
+  },
+  {
+   "id": "gateway",
+   "type": "security",
+   "label": "LLM gateway",
+   "sublabel": "trust boundary",
+   "sources": [
+    {
+     "path": "app/processing/llm/gateway.py",
+     "line": 98,
+     "end_line": 155
+    }
+   ]
+  },
+  {
+   "id": "llm",
+   "type": "external",
+   "label": "LLM",
+   "sublabel": "untrusted",
+   "sources": [
+    {
+     "path": "app/processing/llm/providers/chat_completions.py",
+     "line": 43,
+     "end_line": 90
+    }
+   ]
+  },
+  {
+   "id": "vault",
+   "type": "security",
+   "label": "Vault",
+   "sublabel": "originals",
+   "sources": [
+    {
+     "path": "app/storage/postgres/vault.py",
+     "line": 18,
+     "end_line": 48
+    },
+    {
+     "path": "app/services/document_service.py",
+     "line": 139,
+     "end_line": 153
+    }
+   ]
+  }
+ ],
+ "segments": [
+  {
+   "from": 160,
+   "to": 330,
+   "label": "Upload (API)"
+  },
+  {
+   "from": 340,
+   "to": 742,
+   "label": "Process (worker memory)"
+  },
+  {
+   "from": 752,
+   "to": 900,
+   "label": "Read back"
+  }
+ ],
+ "messages": [
+  {
+   "from": "client",
+   "to": "api",
+   "y": 180,
+   "label": "POST /documents",
+   "variant": "emphasis",
+   "note": "API key \u00b7 body limit \u00b7 magic bytes \u00b7 SHA-256"
+  },
+  {
+   "from": "api",
+   "to": "files",
+   "y": 246,
+   "label": "put encrypted original"
+  },
+  {
+   "from": "api",
+   "to": "store",
+   "y": 274,
+   "label": "insert QUEUED \u00b7 enqueue"
+  },
+  {
+   "from": "api",
+   "to": "client",
+   "y": 304,
+   "label": "202 document_id",
+   "variant": "return"
+  },
+  {
+   "from": "store",
+   "to": "worker",
+   "y": 360,
+   "label": "claim (SKIP LOCKED)",
+   "variant": "dashed"
+  },
+  {
+   "from": "worker",
+   "to": "files",
+   "y": 394,
+   "label": "get + decrypt original",
+   "note": "read \u2192 classify \u2192 extract \u2192 detect PII \u2192 tokens \u2192 level"
+  },
+  {
+   "from": "worker",
+   "to": "gateway",
+   "y": 460,
+   "label": "run(step, level, token text)",
+   "variant": "security",
+   "note": "RESTRICTED / UNKNOWN stop here; pre-send PII scan"
+  },
+  {
+   "from": "gateway",
+   "to": "llm",
+   "y": 526,
+   "label": "prompt: tokens only",
+   "variant": "security"
+  },
+  {
+   "from": "llm",
+   "to": "gateway",
+   "y": 560,
+   "label": "JSON reply",
+   "variant": "return"
+  },
+  {
+   "from": "gateway",
+   "to": "worker",
+   "y": 594,
+   "label": "fields or null",
+   "variant": "return",
+   "note": "schema extra=forbid \u00b7 response PII scan"
+  },
+  {
+   "from": "worker",
+   "to": "vault",
+   "y": 660,
+   "label": "put originals (no Aadhaar)",
+   "variant": "security"
+  },
+  {
+   "from": "worker",
+   "to": "files",
+   "y": 694,
+   "label": "put redacted PDF"
+  },
+  {
+   "from": "worker",
+   "to": "store",
+   "y": 728,
+   "label": "DONE + redacted result",
+   "variant": "emphasis"
+  },
+  {
+   "from": "client",
+   "to": "api",
+   "y": 772,
+   "label": "GET ?rehydrate=true"
+  },
+  {
+   "from": "api",
+   "to": "vault",
+   "y": 806,
+   "label": "get originals",
+   "variant": "security",
+   "note": "rehydrator role only \u00b7 audit event"
+  },
+  {
+   "from": "api",
+   "to": "client",
+   "y": 872,
+   "label": "200 originals, Aadhaar masked",
+   "variant": "return"
+  }
+ ]
+}

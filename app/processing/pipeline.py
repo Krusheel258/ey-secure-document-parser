@@ -73,7 +73,10 @@ def run_pipeline(
         tokens = pii.Tokens()
         result, originals = process_text([reader.text_of(p) for p in pages], method, tokens, doc.id, gateway,
                                          Layout.of(pages))                       # 2–6
-        redacted, step = document_redaction.redact(pdf, pages, tokens.hidden)    # 6. redact the file itself
+        if sensitivity.missing_expected(tokens.found | set(result["redaction_counts"]), result["document_type"]):
+            step, redacted = {"stage": "redact_document", "produced": False, "reason": "expected_pii_missing"}, None
+        else:
+            redacted, step = document_redaction.redact(pdf, pages, tokens.hidden)  # 6. redact the file itself
         result["processing_trace"].append(step)
         return result, originals, redacted
     raise ValueError(f"no reader for {doc.file_type}")
@@ -170,8 +173,14 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
     extracted_fields = staged["extracted_fields"]
     redacted_text = staged["redacted_text"]
 
-    filled = llm_assist(spec, extracted_fields, redacted_text, text, sensitivity_level,
-                        doc_id, gateway or LlmGateway(MockProvider()), trace)     # 6. LLM, by policy
+    # a type that always carries a name or an ID but shows none: the detectors likely missed it, so nothing leaves
+    if missing := sensitivity.missing_expected(tokens.found | set(redaction_counts), document_type):
+        warnings.append(f"expected personal data not found ({', '.join(missing)}): no LLM call, no redacted file")
+        trace.append({"stage": "llm", "outcome": "blocked_expected_pii_missing", "missing": missing, "llm_used": False})
+        filled: set[str] = set()
+    else:
+        filled = llm_assist(spec, extracted_fields, redacted_text, text, sensitivity_level,
+                            doc_id, gateway or LlmGateway(MockProvider()), trace)  # 6. LLM, by policy
     if filled and spec is not None and spec.revalidate is not None and extracted_fields is not None:
         validation_errors = spec.revalidate(extracted_fields)
 
