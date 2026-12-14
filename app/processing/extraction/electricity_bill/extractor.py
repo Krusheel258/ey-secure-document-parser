@@ -52,15 +52,15 @@ FIELD_TYPES = {
 LOOK_UP_LINES = 3  # how far up a column label may sit above its value
 SAME_LINE, LINE_ABOVE = 1.0, 0.5  # label right before the value beats a label above it in the same column
 BOUNDARY_TYPES = {"AMOUNT", "DATE_VALUE", "COUNT", "SERVICE_NUMBER"}  # a same-line label is searched after these
-PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–|—)?\s*$", re.I)  # "15-10-2026 to 14-11-2026"; OCR may drop the dash
+PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–|—)?\s*$", re.IGNORECASE)  # "15-10-2026 to 14-11-2026"; OCR may drop the dash
 # A leftover amount whose label has one of these words is a charge line: surcharges, FAC, rebates, arrears…
 CHARGE_WORDS = re.compile(r"charge|duty|adjustment|\bfac\b|rebate|discount|cess|rent|wheeling|arrear|outstanding|"
-                          r"interest|subsidy", re.I)
-RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.I)
+                          r"interest|subsidy", re.IGNORECASE)
+RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.IGNORECASE)
 MAX_CHARGE_LABEL = 40
-SUBTOTAL_WORDS = re.compile(r"\b(?:total|net|payable)\b", re.I)  # "Total Current Charges" sums the parts: not one more
-CREDIT_WORDS = re.compile(r"rebate|discount|subsidy", re.I)  # printed without a minus but taken off the bill
-PII_FIELDS = {"consumer_number": "ACCOUNT_NUMBER", "consumer_name": "PERSON", "service_address": "LOCATION"}
+SUBTOTAL_WORDS = re.compile(r"\b(?:total|net|payable)\b", re.IGNORECASE)  # "Total Current Charges" sums the parts: not one more
+CREDIT_WORDS = re.compile(r"rebate|discount|subsidy", re.IGNORECASE)  # printed without a minus but taken off the bill
+PII_FIELDS = {"consumer_number": "ACCOUNT_NUMBER", "consumer_name": "PERSON", "service_address": "ADDRESS"}
 
 
 class OtherCharge(BaseModel):
@@ -116,7 +116,8 @@ def find_values(text: str) -> list[dict]:
     entities = [*{r.supported_entities[0] for r in VALUE_RECOGNIZERS}, "PERSON"]
     line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
     values, boundary = [], {}  # boundary: line → where the last typed value on it ended
-    for hit in sorted(_engine().analyze(text, language="en", entities=entities), key=lambda h: h.start):
+    hits = [h for h in _engine().analyze(text, language="en", entities=entities) if pii.has_shape(h, text)]
+    for hit in sorted(hits, key=lambda h: h.start):
         line = next(i for i in range(len(line_starts) - 1, -1, -1) if line_starts[i] <= hit.start)
         found = text[hit.start:hit.end].split("\n")[0]  # a value never runs onto the next line
         start = hit.start + len(found) - len(found.lstrip())
@@ -130,12 +131,16 @@ def find_values(text: str) -> list[dict]:
     return values
 
 
-def _label_score(labels: list[str], value: dict, lines: list[str]) -> float:
-    """Same line: the label between the previous value and this one. Line above: a label in the same columns
-    (grid layouts: "BILL DATE" printed over "05-12-2026"); a label elsewhere on that line belongs to another value."""
-    pattern = re.compile("|".join(rf"(?<!\w){re.escape(lab)}(?!\w)" for lab in labels), re.I)
-    if pattern.search(value["before"]):
-        return SAME_LINE
+def _label_score(labels: list[str], value: dict, lines: list[str], starts: list[int] = ()) -> float:
+    """Same line: the label between the previous value and this one, with no other candidate after it (a label
+    belongs to the nearest value: in a grid header "CONSUMER NAME  SERVICE NO.  BILL NO.", not to "BILL NO.").
+    Line above: a label in the same columns (grid layouts: "BILL DATE" printed over "05-12-2026");
+    a label elsewhere on that line belongs to another value. `starts` = where the line's other candidates begin."""
+    pattern = re.compile("|".join(rf"(?<!\w){re.escape(lab)}(?!\w)" for lab in labels), re.IGNORECASE)
+    offset = value["start"] - len(value["before"])
+    for m in pattern.finditer(value["before"]):
+        if not any(offset + m.end() <= s < value["start"] for s in starts):
+            return SAME_LINE
     left, right = value["col"], value["col"] + len(value["text"])
     # the nearest line above with text in these columns: other columns' rows (a name, an address) may sit between
     for above in reversed(lines[max(0, value["line"] - LOOK_UP_LINES):value["line"]]):
@@ -144,16 +149,24 @@ def _label_score(labels: list[str], value: dict, lines: list[str]) -> float:
     return 0.0
 
 
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
 def assign_fields(text: str, template: dict) -> tuple[dict[str, list[dict]], list[dict]]:
     """Each field takes the best-scoring value of its type that carries its label; each value is used once.
     A value with no label of the field nearby is never taken: '1756.00' is an amount, but not yet *which* amount.
     Returns (field → its values, every value found)."""
     lines = text.split("\n")
-    values = find_values(text)
+    # a label is never a value: in a grid, "SERVICE NO" sits beside "CONSUMER NAME" and has a name's shape
+    label_words = {_norm(lab) for labels in template["labels"].values() for lab in labels}
+    found = find_values(text)
+    values = [v for v in found if _norm(v["text"]) not in label_words]
     pairs = []
     for value in values:
+        starts = [v["start"] for v in found if v["line"] == value["line"]]  # labels too: they sit between values
         for field, labels in template["labels"].items():
-            if FIELD_TYPES[field] == value["type"] and (label := _label_score(labels, value, lines)):
+            if FIELD_TYPES[field] == value["type"] and (label := _label_score(labels, value, lines, starts)):
                 pairs.append((label + value["score"], field, value))
     taken, used = {}, set()
     for score, field, value in sorted(pairs, key=lambda p: -p[0]):
@@ -224,10 +237,10 @@ def other_charges(leftover: list[dict]) -> list[dict]:
 def check(bill: EbBill) -> tuple[list[str], list[str]]:
     """The bill's own arithmetic and dates. Returns (validation_errors, warnings)."""
     errors, warnings = [], []
-    if None not in (bill.previous_reading, bill.current_reading, bill.units_consumed):
-        if bill.current_reading - bill.previous_reading != bill.units_consumed:
-            errors.append(f"units_consumed {bill.units_consumed} ≠ current − previous reading "
-                          f"({bill.current_reading - bill.previous_reading})")
+    readings = (bill.previous_reading, bill.current_reading, bill.units_consumed)
+    if None not in readings and bill.current_reading - bill.previous_reading != bill.units_consumed:
+        errors.append(f"units_consumed {bill.units_consumed} ≠ current − previous reading "
+                      f"({bill.current_reading - bill.previous_reading})")
     parts = (bill.fixed_charges, bill.energy_charges, bill.taxes)
     if None not in (*parts, bill.total_amount):
         expected = sum(parts) + sum(c.amount for c in bill.other_charges)
@@ -248,6 +261,7 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
         return {"extracted_fields": None, "validation_errors": [],
                 "warnings": ["electricity bill from an unconfigured board: add boards/<board>.yaml"],
                 "redaction_counts": {}}, [{"stage": "extract_fields", "found": 0, "reason": "no board template"}]
+    tokens.keep.update(template["match_any"])  # the board's own name ("BESCOM") is an organisation, never a person
     values, warnings = extract_fields(text, template)
     trace = [{"stage": "extract_fields", "method": "value first (Presidio recognizers) + label context",
               "llm_used": False, "found": sum(v is not None for k, v in values.items() if k != "other_charges"),

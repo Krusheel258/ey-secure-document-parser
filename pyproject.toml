@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
     "cryptography>=50.0.2",
-    "en-core-web-lg",
+    "en-core-web-trf",  # PERSON model: chosen by the bake-off (eval/ner_bakeoff.py, D61)
     "fastapi>=0.168.0",
     "numpy>=2.4.6",
     "openpyxl>=3.1.5",
@@ -24,6 +24,10 @@ dev = [
     "httpx2>=2.18.1",
     "pytest>=9.2.0",
 ]
+eval = [
+    "en-core-web-lg",  # the old model, kept for the bake-off only
+    "gliner>=0.2.30",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
@@ -31,3 +35,4 @@ filterwarnings = ["ignore:.*swig.*:DeprecationWarning"]  # PyMuPDF's C bindings,
 
 [tool.uv.sources]
 en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+en-core-web-trf = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_trf-3.8.0/en_core_web_trf-3.8.0-py3-none-any.whl" }

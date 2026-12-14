@@ -2,7 +2,14 @@ from app.processing import pipeline
 from app.processing.extraction.electricity_bill import extractor
 from app.processing.privacy import pii
 from app.processing.reading import reader
-from synthetic.eb_bills import BESCOM_BILL, TSSPDCL_BILL, bescom_pdf, msedcl_pdf, tangedco_pdf, tsspdcl_pdf
+from synthetic.eb_bills import (
+    BESCOM_BILL,
+    TSSPDCL_BILL,
+    bescom_pdf,
+    msedcl_pdf,
+    tangedco_pdf,
+    tsspdcl_pdf,
+)
 
 
 def run(pdf: bytes):
@@ -84,3 +91,16 @@ def test_every_field_says_how_sure_we_are_and_where_it_came_from():
     assert meta["total_amount"] == {"confidence": 0.95, "source": "deterministic"}  # digital text layer
     assert set(meta) == set(result["extracted_fields"])
     assert all(m["source"] in {"deterministic", "ocr_rule", "llm", "local_model"} for m in meta.values())
+
+
+def test_an_amount_the_llm_filled_is_checked_like_one_we_read():
+    import json
+
+    from app.processing.llm.gateway import LlmGateway
+    from app.processing.llm.providers.mock import MockProvider
+    pages, method = reader.read(bescom_pdf(BESCOM_BILL | {"total": ""}))  # the rules can't find a total
+    wrong_total = json.dumps({"total_amount": "9999.00"})  # parts add up to 2153.84
+    result, _ = pipeline.process_text([reader.text_of(p) for p in pages], method,
+                                      gateway=LlmGateway(MockProvider(wrong_total)))
+    assert result["field_confidence"]["total_amount"]["source"] == "llm"
+    assert any("total" in e for e in result["validation_errors"])

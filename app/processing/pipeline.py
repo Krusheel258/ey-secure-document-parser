@@ -14,7 +14,8 @@ from app.processing.extraction import tables
 from app.processing.extraction.electricity_bill import extractor as electricity_bill
 from app.processing.extraction.public_notice import extractor as public_notice
 from app.processing.extraction.sale_deed import extractor as sale_deed
-from app.processing.llm.gateway import LlmGateway, default_gateway, load_step
+from app.processing.llm.gateway import LlmGateway, load_step
+from app.processing.llm.providers.mock import MockProvider
 from app.processing.llm.schemas import EbBillFill
 from app.processing.privacy import document_redaction, pii, sensitivity
 from app.processing.reading import reader
@@ -27,7 +28,8 @@ EXTRACTORS: dict[str, Callable[[str, pii.Tokens], tuple[dict, list[dict]]]] = {
 }
 
 
-def run_pipeline(doc: Document, content: bytes) -> tuple[dict, dict[str, str], bytes | None]:
+def run_pipeline(doc: Document, content: bytes, gateway: LlmGateway | None = None,
+                 ) -> tuple[dict, dict[str, str], bytes | None]:
     """Returns (result shown to clients, token → original value for the vault, redacted file or None)."""
     if doc.file_type in tables.STRUCTURED_TYPES:
         # shortcut: no redacted CSV/XLSX file; the masked tables in the result are the redacted copy
@@ -36,7 +38,7 @@ def run_pipeline(doc: Document, content: bytes) -> tuple[dict, dict[str, str], b
         pdf = reader.to_pdf(content, doc.file_type)
         pages, method = reader.read(pdf)                                         # 1. read text
         tokens = pii.Tokens()
-        result, originals = process_text([reader.text_of(p) for p in pages], method, tokens, doc.id)  # 2–6
+        result, originals = process_text([reader.text_of(p) for p in pages], method, tokens, doc.id, gateway)  # 2–6
         redacted, step = document_redaction.redact(pdf, pages, tokens.hidden)    # 6. redact the file itself
         result["processing_trace"].append(step)
         return result, originals, redacted
@@ -108,6 +110,10 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
 
     # 4. full text: after the fields, so their tokens are reused ("<PERSON_1>" reads the same everywhere)
     result["redacted_text"], hits = pii.redact_pages(pages, tokens)
+    if "extracted_fields" in result:  # fields are cut from the raw text: redact them too, whatever the extractor did
+        result["extracted_fields"] = pii.redact_strings(result["extracted_fields"], tokens, hits)
+        # a value only the field pass found must not stay readable in the full text
+        result["redacted_text"] = [pii.replace_known(page, tokens) for page in result["redacted_text"]]
     trace.append({"stage": "redact_text", "hits": dict(hits)})
 
     # 5. how sensitive: from the PII found (fields + full text), not from the type
@@ -115,7 +121,10 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
     trace.append({"stage": "sensitivity", "level": result["sensitivity_level"], "rule": why})
     result = pii.apply_level(result, tokens, result["sensitivity_level"])        # 5b. the level's redaction rules
 
-    filled = llm_assist(result, text, doc_id, gateway or default_gateway(), trace)  # 6. LLM, by policy
+    filled = llm_assist(result, text, doc_id, gateway or LlmGateway(MockProvider()), trace)  # 6. LLM, by policy
+    if filled and result["document_type"] == "EB_BILL":  # an amount the LLM filled is checked like one we read
+        bill = electricity_bill.EbBill.model_validate(result["extracted_fields"])
+        result["validation_errors"] = electricity_bill.check(bill)[0]
     result["field_confidence"] = confidence(result.get("extracted_fields"), method, result.get("validation_errors", []))
     for name in filled:
         result["field_confidence"][name] = {"confidence": LLM_CONFIDENCE, "source": "llm"}

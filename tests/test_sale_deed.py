@@ -53,7 +53,7 @@ def test_indian_amounts_round_trip():
 
 def test_a_word_file_takes_the_same_path_and_gets_a_redacted_pdf():
     from synthetic.sale_deeds import deed_docx
-    result, originals, redacted = pipeline.run_pipeline(Document("x", ".docx", "", 0), deed_docx(KA_DEED))
+    result, _originals, redacted = pipeline.run_pipeline(Document("x", ".docx", "", 0), deed_docx(KA_DEED))
     file_text = "".join(p.get_text() for p in pymupdf.open(stream=redacted, filetype="pdf"))
     assert (result["document_type"], len(result["extracted_fields"]["sellers"])) == ("SALE_DEED", 2)
     assert not [v for v in RAW if v in file_text or v in "\n".join(result["redacted_text"])]
@@ -61,6 +61,7 @@ def test_a_word_file_takes_the_same_path_and_gets_a_redacted_pdf():
 
 def test_a_broken_word_file_fails_cleanly():
     import pytest
+
     from app.processing.reading.docx import BadDocx
     with pytest.raises(BadDocx):
         pipeline.run_pipeline(Document("x", ".docx", "", 0), b"PK\x03\x04 not really a zip")

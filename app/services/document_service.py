@@ -7,7 +7,13 @@ from pathlib import Path
 from uuid import uuid4
 
 from app.domain.document import Document, Status
-from app.domain.errors import DocumentNotFound, EmptyFile, FileTooLarge, UnsupportedFileType, VaultEntryGone
+from app.domain.errors import (
+    DocumentNotFound,
+    EmptyFile,
+    FileTooLarge,
+    UnsupportedFileType,
+    VaultEntryGone,
+)
 from app.queueing.job_queue import JobQueue
 from app.storage.document_repository import DocumentRepository
 from app.storage.file_store import FileStore, redacted_key

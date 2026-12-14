@@ -22,7 +22,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from app.processing.llm import injection, policy, presend_scan
-from app.processing.llm.providers.openai_compatible import ProviderError
+from app.processing.llm.providers.chat_completions import ProviderError
 from app.processing.llm.schemas import SCHEMAS
 
 LLM_DIR = Path(__file__).parent
@@ -93,7 +93,7 @@ class LlmGateway:
             except ProviderError as e:
                 trace["error"] = str(e)  # our adapters' messages never carry the prompt (status / reason only)
                 return self._done(None, trace, doc_id, "provider_error")
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 
                 trace["error"] = type(e).__name__  # only the type: other messages can echo the prompt
                 return self._done(None, trace, doc_id, "provider_error")
             trace |= {"attempts": attempt, "latency_ms": round((time.perf_counter() - start) * 1000), **usage}
@@ -110,12 +110,3 @@ class LlmGateway:
         trace |= {"outcome": outcome, "llm_used": outcome == "ok"}
         log.info("llm_call %s", json.dumps({"doc_id": doc_id, **trace}))
         return result, trace
-
-
-@cache
-def default_gateway() -> "LlmGateway":
-    """The process-wide gateway, provider from settings (LLM_*). Tests set LLM_PROVIDER=mock (tests/conftest.py)."""
-    from app.core.config import Settings
-    from app.processing.llm.providers import from_settings
-
-    return LlmGateway(from_settings(Settings()))

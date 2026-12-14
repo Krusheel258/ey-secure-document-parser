@@ -11,11 +11,19 @@ from functools import cache
 from pathlib import Path
 
 import yaml
-
-from presidio_analyzer import AnalyzerEngine, EntityRecognizer, Pattern, PatternRecognizer, RecognizerResult
-from presidio_analyzer.predefined_recognizers import InAadhaarRecognizer, InPanRecognizer
+from presidio_analyzer import (
+    AnalyzerEngine,
+    EntityRecognizer,
+    Pattern,
+    PatternRecognizer,
+    RecognizerResult,
+)
+from presidio_analyzer.nlp_engine import NlpEngineProvider
+from presidio_analyzer.predefined_recognizers import (
+    InAadhaarRecognizer,
+    InPanRecognizer,
+)
 from presidio_anonymizer import AnonymizerEngine, OperatorConfig
-
 
 REDACTION = yaml.safe_load((Path(__file__).parent / "redaction.yaml").read_text())
 REMOVED = "[REMOVED]"
@@ -43,8 +51,11 @@ class Tokens:
         self._by_value: dict[tuple[str, str], str] = {}
         self._next = Counter()
         self.found: set[str] = set()  # entity types seen in this document (drives its sensitivity)
+        self.keep: set[str] = set()   # known non-personal names in this document (the matched board's own names)
 
     def __call__(self, entity: str, value: str) -> str:
+        if (typed := self.hidden.get(value.strip(), "")).startswith("<"):
+            return typed  # first typing wins: a label already said what this is; NER's later guess doesn't re-type it
         key = (entity, value.strip())
         self.found.add(entity)
         if key not in self._by_value:
@@ -61,13 +72,17 @@ AADHAAR_DIGITS = 12
 ENTITIES = ["PERSON", "LOCATION", "EMAIL_ADDRESS", "IN_AADHAAR", "IN_PAN", "PHONE_NUMBER", "IFSC", "ADDRESS",
             "SURVEY_NUMBER"]
 
+FIELD_ENTITIES = [e for e in ENTITIES if e != "LOCATION"]
+# a header or sheet name is one bare word: NER guesses there ("kyc", "ifsc" as people), shaped IDs are still sure
+LABEL_ENTITIES = [e for e in FIELD_ENTITIES if e != "PERSON"]
+
 # Column header words → entity. Used after the data: to name an ID column, or when the data found nothing.
 HEADER_HINTS = {
     "aadhaar": "IN_AADHAAR", "aadhar": "IN_AADHAAR", "uid": "IN_AADHAAR",
     "pan": "IN_PAN",
     "phone": "PHONE_NUMBER", "mobile": "PHONE_NUMBER", "contact": "PHONE_NUMBER",
     "email": "EMAIL_ADDRESS", "mail": "EMAIL_ADDRESS",
-    "address": "LOCATION", "addr": "LOCATION",
+    "address": "ADDRESS", "addr": "ADDRESS",  # a home address: personal (a bare city is LOCATION)
     "account": "ACCOUNT_NUMBER", "acct": "ACCOUNT_NUMBER", "consumer": "ACCOUNT_NUMBER",
     "ifsc": "IFSC",
     "pincode": "IN_PINCODE", "pin": "IN_PINCODE", "postal": "IN_PINCODE", "zip": "IN_PINCODE",
@@ -117,10 +132,17 @@ LABELLED = [
 ]
 
 
+# Bake-off (eval/ner_bakeoff.py, 48 Indian names + 19 traps + real govt pages): trf 96% found / 2 false alarms
+# vs lg 92% / 9, and no false names on real pages; ~150 ms a page on CPU. Another model = this one line.
+NER_MODEL = "en_core_web_trf"
+
+
 @cache
 def analyzer() -> AnalyzerEngine:
-    """Built once per process: loading spaCy en_core_web_lg takes seconds and ~600 MB (D22)."""
-    engine = AnalyzerEngine()  # default NLP engine = spaCy en_core_web_lg
+    """Built once per process: loading the spaCy model takes seconds and a few hundred MB."""
+    nlp = NlpEngineProvider(nlp_configuration={
+        "nlp_engine_name": "spacy", "models": [{"lang_code": "en", "model_name": NER_MODEL}]}).create_engine()
+    engine = AnalyzerEngine(nlp_engine=nlp)
     engine.registry.add_recognizer(InAadhaarRecognizer())  # regex + Verhoeff checksum; off by default
     engine.registry.add_recognizer(InPanRecognizer())  # off by default
     engine.registry.add_recognizer(PatternRecognizer(
@@ -159,7 +181,7 @@ def entity_from_values(values: list[str]) -> str | None:
     votes = Counter()
     for v in sample:
         # a value votes only if the match is (almost) all of it: "call Ramesh on …" is free text, not a name column
-        hits = [h for h in analyzer().analyze(v, language="en", entities=ENTITIES) if _covers(h, v)]
+        hits = [h for h in analyzer().analyze(v, language="en", entities=ENTITIES) if _covers(h, v) and has_shape(h, v)]
         if hits:
             votes[max(hits, key=lambda h: h.score).entity_type] += 1
     if not votes:
@@ -224,8 +246,15 @@ MIN_SCORE = 0.4  # Presidio's weakest patterns (a PAN-shaped "16-11-2026" scores
 # PANs (Presidio's context word "pan" matches inside "company"), dates "02.01.2019" and a pincode as phones.
 SHAPE = {
     "IN_PAN": re.compile(r"[A-Z]{5}\d{4}[A-Z]", re.IGNORECASE),  # a PAN typed in lowercase is still a PAN
-    "PHONE_NUMBER": re.compile(r"\D*(?:\d\D*){10,}"),  # Indian numbers: 10-digit mobile, or STD code + landline
+    # Indian numbers: 10-digit mobile, or STD code + landline; never a "/" (deed no. "2345/2025-26" has 10 digits)
+    # a name has no run of 3+ digits (trf called the IFSC "SBIN0001234" a person); one OCR slip ("Ku1karni") is fine
+    "PERSON": re.compile(r"(?!.*\d{3})[^\n]+"),
+    "PHONE_NUMBER": re.compile(r"(?=(?:\D*\d){10})[+\d\s().-]+"),
 }
+
+
+def has_shape(hit, text: str) -> bool:
+    return hit.entity_type not in SHAPE or bool(SHAPE[hit.entity_type].fullmatch(text[hit.start:hit.end].strip()))
 
 
 def _one_line(hit, text: str):
@@ -235,13 +264,13 @@ def _one_line(hit, text: str):
     return hit
 
 
-def redact_text(text: str, tokens: Tokens) -> tuple[str, Counter]:
+def redact_text(text: str, tokens: Tokens, entities: list[str] = ENTITIES) -> tuple[str, Counter]:
     """Free text: find each PII span and mask it in place. Returns the text and a count per entity."""
-    hits = [_one_line(h, text) for h in analyzer().analyze(text, language="en", entities=ENTITIES,
+    hits = [_one_line(h, text) for h in analyzer().analyze(text, language="en", entities=entities,
                                                          score_threshold=MIN_SCORE)
             # a bare place ("Chennai" in a city column) is not personal data; a place inside longer text is
             if not (h.entity_type == "LOCATION" and _covers(h, text))
-            and (h.entity_type not in SHAPE or SHAPE[h.entity_type].fullmatch(text[h.start:h.end].strip()))]
+            and has_shape(h, text) and text[h.start:h.end].strip() not in tokens.keep]
     if not hits:
         return text, Counter()
     operators = {e: OperatorConfig("custom", {"lambda": lambda v, e=e: mask_value(e, v, tokens)}) for e in ENTITIES}
@@ -257,19 +286,41 @@ def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
     out = []
     for page in pages:
         # known values first, so they keep their field's token (NER would call an account number a phone)
-        text, c = redact_text(_replace_known(page, tokens), tokens)
+        text, c = redact_text(replace_known(page, tokens), tokens)
         out.append(text)
         counts += c
     # again: a name NER found only on page 2 must not stay readable on page 1
-    return [_replace_known(page, tokens) for page in out], counts
+    return [replace_known(page, tokens) for page in out], counts
 
 
-def _replace_known(text: str, tokens: Tokens) -> str:
+def redact_strings(value, tokens: Tokens, counts: Counter, entities: list[str] = FIELD_ENTITIES):
+    """Every string inside fields/headers cut from the raw text: values already hidden, then NER + rules.
+    Extractors pick fields by layout, not by PII, so a notice's authority line can hold a name and a phone."""
+    if isinstance(value, str):
+        if tokens.hidden.get(value.strip(), "").startswith("<LOCATION_"):
+            # shortcut: a name NER mistyped as a place elsewhere would stay readable as a whole field; NER on one
+            # bare word can't settle it ("Tambaram" reads as a person); record who typed a value if this shows up
+            return value  # a bare place ("Tambaram" office) stays, as in a city column
+        # places stay readable in fields (sensitivity.yaml: not personal; a home address is ADDRESS): the
+        # "Tambaram" registrar office, and NER's false places like "Guntas" (a land unit) don't spread into fields
+        text, c = redact_text(replace_known(value, tokens, skip="<LOCATION_"), tokens, entities)
+        counts.update(c)
+        return text
+    if isinstance(value, dict):
+        return {k: redact_strings(v, tokens, counts, entities) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_strings(v, tokens, counts, entities) for v in value]
+    return value
+
+
+def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:
     for value, shown in sorted(tokens.hidden.items(), key=lambda kv: -len(kv[0])):  # longest first: "Ramesh Kumar" before "Ramesh"
+        if skip and shown.startswith(skip):
+            continue
         # whole words only: a stray "Round" hit must not turn "Roundabout" into "<PERSON_3>about"
         # any whitespace between words: a value read from one line may wrap onto two in the page text
         if not value.split():
             continue  # an empty pattern would match between every character
         pattern = r"\s+".join(map(re.escape, value.split()))
-        text = re.sub(rf"(?<!\w){pattern}(?!\w)", lambda _: shown, text)
+        text = re.sub(rf"(?<!\w){pattern}(?!\w)", lambda _, shown=shown: shown, text)
     return text

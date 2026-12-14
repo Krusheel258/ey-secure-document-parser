@@ -50,8 +50,19 @@ def mask_table(df: pd.DataFrame, counts: Counter, tokens: pii.Tokens) -> list[di
             df[col] = masked
             counts.update(found)
             detected_by = "cells" if found else None
-        schema.append({"column": str(col), "pii_entity": entity, "detected_by": detected_by})
+        schema.append({"column": _header(str(col), entity, counts, tokens), "pii_entity": entity,
+                       "detected_by": detected_by})
+    df.columns = [c["column"] for c in schema]  # record keys = the redacted headers
     return schema
+
+
+def _header(name: str, entity: str | None, counts: Counter, tokens: pii.Tokens) -> str:
+    """A CSV without a header row makes its first data row the column names: a header can be PII too.
+    One that looks like its own column's values is masked like them; any other is scanned like free text."""
+    if entity and (pii.entity_from_numbers([name]) or pii.entity_from_values([name]) == entity):
+        counts[entity] += 1
+        return pii.mask_value(entity, name, tokens)
+    return pii.redact_strings(name, tokens, counts, pii.LABEL_ENTITIES)  # a name header: caught above
 
 
 def process(file_type: str, content: bytes) -> tuple[dict, dict[str, str]]:
@@ -61,7 +72,8 @@ def process(file_type: str, content: bytes) -> tuple[dict, dict[str, str]]:
     for name, df in parse(file_type, content).items():
         schema = mask_table(df, counts, tokens)
         # shortcut: masked rows live in doc.result (memory); for big files write them to the FileStore instead
-        tables.append({"name": name, "schema": schema, "records": df.to_dict(orient="records")})
+        tables.append({"name": pii.redact_strings(str(name), tokens, counts, pii.LABEL_ENTITIES), "schema": schema,  # sheet names too
+                       "records": df.to_dict(orient="records")})
     level, why = sensitivity.level(set(counts) | tokens.found, "", "STRUCTURED_DATA")
     trace = [
         {"stage": "parse", "tables": len(tables), "rows": sum(len(t["records"]) for t in tables)},
