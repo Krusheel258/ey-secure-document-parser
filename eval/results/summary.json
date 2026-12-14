@@ -12,7 +12,7 @@
       "total": 14,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 1.02,
+      "time_s": 0.79,
       "errors": 0
     },
     {
@@ -34,7 +34,7 @@
       "total": 14,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 0.74,
+      "time_s": 0.71,
       "errors": 0
     },
     {
@@ -45,7 +45,7 @@
       "total": 14,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 1.07,
+      "time_s": 1.11,
       "errors": 0
     },
     {
@@ -60,7 +60,7 @@
         "taxes"
       ],
       "punctuation_only": [],
-      "time_s": 1.8,
+      "time_s": 2.02,
       "errors": 0
     },
     {
@@ -71,7 +71,7 @@
       "total": 14,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 2.93,
+      "time_s": 3.0,
       "errors": 0
     },
     {
@@ -86,7 +86,7 @@
       "punctuation_only": [
         "property_description.extent"
       ],
-      "time_s": 1.25,
+      "time_s": 1.27,
       "redacted_pdf": true
     },
     {
@@ -97,7 +97,7 @@
       "total": 23,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 1.43,
+      "time_s": 1.42,
       "redacted_pdf": true
     },
     {
@@ -108,7 +108,7 @@
       "total": 23,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 1.36,
+      "time_s": 1.38,
       "redacted_pdf": true
     },
     {
@@ -127,7 +127,7 @@
         "buyers[0].address",
         "property_description.extent"
       ],
-      "time_s": 4.18,
+      "time_s": 4.29,
       "redacted_pdf": true
     },
     {
@@ -138,7 +138,7 @@
       "total": 5,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 0.31
+      "time_s": 0.32
     },
     {
       "doc": "Title Notice",
@@ -148,7 +148,7 @@
       "total": 5,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 0.23
+      "time_s": 0.26
     }
   ],
   "pii": {
@@ -162,10 +162,10 @@
   },
   "benchmark": {
     "pages": 5,
-    "ocr_read_s": 2.53,
-    "classify_extract_ner_s": 1.27,
-    "redact_verify_s": 2.17,
-    "total_5page_scan_s": 5.97,
+    "ocr_read_s": 2.47,
+    "classify_extract_ner_s": 1.29,
+    "redact_verify_s": 2.2,
+    "total_5page_scan_s": 5.96,
     "redacted_produced": true,
     "digital_3page_deed_s": 1.27
   }

@@ -73,7 +73,9 @@ def run_pipeline(
         tokens = pii.Tokens()
         result, originals = process_text([reader.text_of(p) for p in pages], method, tokens, doc.id, gateway,
                                          Layout.of(pages))                       # 2–6
-        if sensitivity.missing_expected(tokens.found | set(result["redaction_counts"]), result["document_type"]):
+        if result["document_type"] == DocumentType.UNKNOWN:
+            step, redacted = {"stage": "redact_document", "produced": False, "reason": "unknown_type"}, None
+        elif sensitivity.missing_expected(tokens.found | set(result["redaction_counts"]), result["document_type"]):
             step, redacted = {"stage": "redact_document", "produced": False, "reason": "expected_pii_missing"}, None
         else:
             redacted, step = document_redaction.redact(pdf, pages, tokens.hidden)  # 6. redact the file itself
@@ -173,6 +175,10 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
     extracted_fields = staged["extracted_fields"]
     redacted_text = staged["redacted_text"]
 
+    # unknown type: nothing to check the detectors against, so no readable text leaves (fields are None anyway)
+    if document_type == DocumentType.UNKNOWN:
+        warnings.append("unknown document type: no full text or redacted file, only type, level and counts")
+        redacted_text = None
     # a type that always carries a name or an ID but shows none: the detectors likely missed it, so nothing leaves
     if missing := sensitivity.missing_expected(tokens.found | set(redaction_counts), document_type):
         warnings.append(f"expected personal data not found ({', '.join(missing)}): "

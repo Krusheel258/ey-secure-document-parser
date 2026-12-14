@@ -22,7 +22,7 @@
 | [`WALKTHROUGH.md`](WALKTHROUGH.md) | Answers to the brief's six walkthrough topics, each pointing to the code |
 | [`BUILD-LOG.md`](BUILD-LOG.md) | How it was built, step by step: decisions, corrections, mistakes and fixes, in order |
 | [`diagrams/`](diagrams) | The SVG diagrams, their source-pinned JSON in `diagrams/src/`, and `architecture.drawio` (editable in diagrams.net) |
-| [`../samples/README.md`](../samples/README.md) | The 22 realistic synthetic samples, which public layout each one copies, and how they are scored |
+| [`../samples/README.md`](../samples/README.md) | The 23 realistic synthetic samples, which public layout each one copies, and how they are scored |
 
 ## Try it
 
