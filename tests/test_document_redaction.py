@@ -26,7 +26,8 @@ def test_full_text_is_redacted_not_only_the_fields():
     result, _ = run(bescom_pdf())
     text = "\n".join(result["redacted_text"])
     assert NAME not in text and ACCOUNT not in text
-    assert result["extracted_fields"]["consumer_name"] in text  # the same token as the field: "<PERSON_1>" reads consistently
+    # the same token as the field: "<PERSON_1>" reads consistently
+    assert result["extracted_fields"]["consumer_name"] in text
 
 
 def test_digital_pdf_text_is_removed_not_just_covered():

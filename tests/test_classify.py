@@ -1,6 +1,7 @@
 from app.processing import pipeline
 from app.processing.classification import classifier
 from app.processing.privacy import sensitivity
+from app.processing.text_match import words_in
 
 DEED = """SALE DEED
 This Deed of Sale is executed at Chennai on 12-03-2024.
@@ -34,7 +35,7 @@ def test_sensitivity_is_the_stricter_of_found_and_expected_data():
 
 
 def test_gazette_naming_an_officer_is_internal():
-    result = run(GAZETTE)  # names only, no private-person markers → INTERNAL: redacted before any LLM (D44)
+    result = run(GAZETTE)  # names only, no private-person markers → INTERNAL: redacted before any LLM
     assert (result["document_type"], result["sensitivity_level"]) == ("PUBLIC_NOTICE", "INTERNAL")
 
 
@@ -46,13 +47,13 @@ def test_title_verification_notice_is_a_confidential_notice_not_a_deed():
 
 def test_keywords_match_whole_words_only():
     # "lien" sits inside "client"
-    assert classifier._found(["lien"], "our client list") == set()
+    assert words_in(["lien"], "our client list") == []
     assert sensitivity.markers_in("circular to all client offices") == []
 
 
-def test_body_keywords_need_min_hits():
-    assert classifier.classify("Note\nthe vendor called")[0] == "UNKNOWN"  # one deed word is not a deed
-    assert classifier.classify("Agreement\nvendor, purchaser and sale consideration agreed")[0] == "SALE_DEED"
+def test_one_own_word_is_not_enough_three_are():
+    assert classifier.classify_text("Note\nthe vendor called").label == "UNKNOWN"  # one deed word is not a deed
+    assert classifier.classify_text("Agreement\nvendor, purchaser and sale consideration agreed").label == "SALE_DEED"
 
 
 def test_unknown_or_empty_never_goes_to_an_external_llm():
@@ -79,5 +80,4 @@ def test_deed_mentioning_bescom_is_a_deed_and_gazette_name_change_is_private():
 def test_rental_agreement_with_legal_boilerplate_is_unknown_not_a_notice():
     rental = ("RENTAL AGREEMENT\nThis agreement dated 01-04-2025 is hereby made between the owner and the tenant, "
               "as directed by the department rules. The tenant shall pay monthly rent of Rs. 15,000.")
-    doc_type, *_ = classifier.classify(rental)
-    assert doc_type == "UNKNOWN"
+    assert classifier.classify_text(rental).label == "UNKNOWN"

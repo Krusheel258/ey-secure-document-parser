@@ -1,5 +1,6 @@
 """The reply shape each LLM step may return: allow-listed fields only (extra = rejected), real types, short text.
-A reply that doesn't fit is never used (§4.5 schema-validated output; also limits what an injected instruction can do)."""
+A reply that doesn't fit is never used (brief §4.5: schema-validated output; also limits what an injected
+instruction can do)."""
 from datetime import date
 from decimal import Decimal
 

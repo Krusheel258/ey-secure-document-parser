@@ -1,0 +1,77 @@
+[
+ {
+  "name": "bescom_bill.pdf",
+  "expected": "EB_BILL",
+  "text": "            Bangalore Electricity Supply Company Limited (BESCOM)\n            ELECTRICITY BILL\n            Account ID: 7712345678\n            Name: Priya Sharma\n            Address: 12 3rd Cross, Jayanagar 4th Block, Bengaluru 560011\n            Tariff: LT-2a\n            Bill Date: 16-11-2026\n            Billing Period: 15-10-2026 to 14-11-2026\n            Due Date: 30-11-2026\n            Previous Reading: 4521\n            Present Reading: 4789\n            Units Consumed (Net Consumption): 268\n            Fixed Charges: Rs. 220.00\n            Energy Charges: Rs. 1756.00\n            Tax: Rs. 177.84\n            Net Amount Payable: Rs. 2153.84"
+ },
+ {
+  "name": "bescom_scanned.pdf",
+  "expected": "EB_BILL",
+  "text": "             Bangalore Electricity Supply Company Limited (BESCOM)\n             ELECTRICITY BILL\n             Account ID: 7712345678\n             Name: Priya Sharma\n             Address: 12 3rd Cross, Jayanagar 4th Block, Bengaluru 560011\n             Tariff: LT-2a\n             Bill Date: 16-11-2026\n             Billing Period: 15-10-2026 to 14-11-2026\n             Due Date: 30-11-2026\n             Previous Reading: 4521\n             Present Reading: 4789\n             Units Consumed (Net Consumption): 268\n             Fixed Charges: Rs. 220.00\n             Energy Charges: Rs. 1756.00\n             Tax: Rs. 177.84\n             Net Amount Payable: Rs. 2153.84"
+ },
+ {
+  "name": "msedcl_bill.pdf",
+  "expected": "EB_BILL",
+  "text": "            Maharashtra State Electricity Distribution Co. Ltd. (MSEDCL)\n            Consumer No : 170012345678\n            Consumer Name : Sneha Patil\n            Address : Flat 7, Shanti Niwas, Kothrud, Pune 411038\n            Tariff Category : LT-I Res 1-Phase\n            Bill Date : 18-Nov-2026\n            Billing Period : 17-Oct-2026 To 16-Nov-2026\n            Due Date : 08-Dec-2026\n            Current Reading : 8305\n            Previous Reading : 8120\n            Units Consumed : 185\n            Fixed Charges : 128.00\n            Energy Charges : 1424.50\n            Electricity Duty : 248.40\n            Net Bill Amount : 1800.90"
+ },
+ {
+  "name": "tangedco_bill.pdf",
+  "expected": "EB_BILL",
+  "text": "            Tamil Nadu Power Distribution Corporation Ltd (TNPDCL / TANGEDCO)\n            LT CURRENT CONSUMPTION BILL\n            Service Connection Number                                      04-512-334-781\n            Consumer Name                                                  Anil Kumar\n            Address                                                        45 Gandhi Street, T Nagar, Chennai 600017\n            Tariff                                                         LA1A\n            Assessment Date                                                05/11/2026\n            Bill Period                                                    01/09/2026 - 31/10/2026\n            Last Date for Payment                                          25/11/2026\n            Previous Reading                                               10230\n            Current Reading                                                10642\n            Units Consumed                                                 412\n            Fixed Charges                                                  120.00\n            Energy Charges                                                 1335.50\n            Electricity Tax                                                0.00\n            Net Amount                                                     1455.50"
+ },
+ {
+  "name": "tangedco_noisy_scan.pdf",
+  "expected": "EB_BILL",
+  "text": "                 Tamil Nadu Power Distribution Corporation Ltd (TNPDCL TANGEDCO)                co\n                 LT CURRENT CONSUMPTION BILL\n                 Service Connection Number                                 04-512-334-781\n                 Consumer Name,                                            Anil Kumar\n                 Address                                                   45 Gandhi Street, T Nagar, Chennai 600017\n                 Tariff                                                    LAIA\n                 Assessment Date                   7°                      05/11/2026\n                 Bill Period                                               01/09/2026 31/10/2026\n                 Last Date for Payment                                     25/11/2026\n                 Previous Reading                                          10230\n                 Current Reading                                           10642\n                 Units Consumed                                            412°                                     e\n                 Fixed Charges                                             120.00\n                 Energy Charges                                            1335.50\n                                                                           0.00\n                 Electricity Tax\n                 Net Amount                                                1455.50\n                                  e"
+ },
+ {
+  "name": "tsspdcl_grid_bill.pdf",
+  "expected": "EB_BILL",
+  "text": "          Telangana State Southern Power Distribution Company Limited (TSSPDCL)\n          BILL OF SUPPLY - LT DOMESTIC                                            Amount Payable Rs. 1,760.70\n          CONSUMER NAME                         SERVICE NO.                       TARIFF                           BILL NO.\n          Ravi Teja Reddy                       110-245-367                       LT-I(B) Domestic                 BN2612-0457\n          SERVICE ADDRESS\n          Plot 22, Road No. 5, Banjara Hills, Hyderabad 500034\n          BILL DATE                             DUE DATE                          BILL PERIOD                      UNITS CONSUMED\n          05-12-2026                            20-12-2026                        04-11-2026 to 03-12-2026         278\n          METER DETAILS\n          METER NUMBER                          PRESENT READING                   PREVIOUS READING                 MULTIPLYING FACTOR\n          TS4471029                             10456                             10178                            1\n          BILL DETAILS\n          Energy Charges                                                                            Rs. 1,512.40\n          Fixed Charges                                                                             Rs. 100.00\n          Customer Charges                                                                          Rs. 45.00\n          Fuel Adjustment Charge (FAC)                                                              Rs. 38.70\n          Electricity Duty                                                                          Rs. 72.60\n          Delayed Payment Surcharge                                                                 Rs. 12.00\n          Prompt Payment Rebate                                                                     Rs. 20.00\n          Previous Outstanding                                                                      Rs. 0.00\n          NET AMOUNT PAYABLE                                                                        Rs. 1,760.70"
+ },
+ {
+  "name": "tn_deed",
+  "expected": "SALE_DEED",
+  "text": "SALE DEED\nThis Deed of Sale is executed at Chennai on 12-03-2024 by Thiru Ramesh Kumar, S/o Murugan, aged 52, the Vendor, in favour of Tmt Lakshmi Devi, the Purchaser. Sale consideration Rs. 45,00,000. Schedule of property: S.No. 112/3, 2.5 cents. Registered before the Sub-Registrar, Tambaram."
+ },
+ {
+  "name": "ka_deed_no_title",
+  "expected": "SALE_DEED",
+  "text": "Stamp duty paid Rs 3,90,000\nThis absolute sale is made at Bengaluru between Sri Ramesh Gowda (Seller) and Smt Kavya Rao (Purchaser) for a consideration of sixty lakh rupees, together with BESCOM electricity connection. Khata No. 45, Hobli Kasaba, 1 acre 10 guntas. Boundaries East: road, West: house of Sri Nanjappa."
+ },
+ {
+  "name": "gazette",
+  "expected": "PUBLIC_NOTICE",
+  "text": "THE GAZETTE OF INDIA\nEXTRAORDINARY\nMinistry of Power\nNOTIFICATION\nNew Delhi, the 5th March, 2025\nS.O. 1021(E).- The Central Government hereby notifies the revised tariff policy for distribution licensees."
+ },
+ {
+  "name": "name_change",
+  "expected": "PUBLIC_NOTICE",
+  "text": "THE GAZETTE OF INDIA\nPART IV\nCHANGE OF NAME\nI, Ramesh Kumar, S/o Suresh Kumar, residing at 12 MG Road, Bengaluru, have changed my name to Ramesh K. Gowda."
+ },
+ {
+  "name": "circular_no_title_word",
+  "expected": "PUBLIC_NOTICE",
+  "text": "Government of Karnataka\nEnergy Department\nNo. EN 45 PSR 2025, Bengaluru, dated 02-01-2025\nSubject: Revision of guideline values for electricity duty. All ESCOMs are directed to implement the revised rates from 1 April 2025."
+ },
+ {
+  "name": "rental",
+  "expected": "UNKNOWN",
+  "text": "RENTAL AGREEMENT\nThis rent agreement is made between Mr Anil Sharma (Landlord) and Ms Priya Nair (Tenant) for the flat at Koramangala. Monthly rent Rs 25,000, security deposit Rs 1,00,000, lock-in 11 months."
+ },
+ {
+  "name": "gift_deed",
+  "expected": "UNKNOWN",
+  "text": "GIFT DEED\nThis Deed of Gift is made by Sri Venkatesh, the Donor, in favour of his daughter Smt Anitha, the Donee, out of natural love and affection, without any consideration, the schedule property at Mysuru."
+ },
+ {
+  "name": "resume",
+  "expected": "UNKNOWN",
+  "text": "Curriculum Vitae\nArjun Mehta\nFrontend developer, 4 years React and TypeScript. Experience: a retail startup in Pune.\nSkills: CSS, testing, accessibility. References on request."
+ },
+ {
+  "name": "menu",
+  "expected": "UNKNOWN",
+  "text": "Menu\nMasala Dosa 90\nIdli Vada 60\nFilter Coffee 30\nGST extra. Thank you, visit again."
+ }
+]

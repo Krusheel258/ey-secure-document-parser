@@ -28,5 +28,6 @@ def register_error_handling(app: FastAPI, max_upload_bytes: int) -> None:
         # shortcut: clients that stream without a Content-Length header still get the later size check only
         declared = request.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > max_upload_bytes + MULTIPART_OVERHEAD:
-            return JSONResponse({"detail": f"File is larger than {max_upload_bytes // (1024 * 1024)} MB"}, status_code=413)
+            limit_mb = max_upload_bytes // (1024 * 1024)
+            return JSONResponse({"detail": f"File is larger than {limit_mb} MB"}, status_code=413)
         return await call_next(request)

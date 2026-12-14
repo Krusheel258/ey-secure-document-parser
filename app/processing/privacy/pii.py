@@ -8,9 +8,8 @@ import json
 import re
 from collections import Counter
 from functools import cache
-from pathlib import Path
+from typing import Literal
 
-import yaml
 from presidio_analyzer import (
     AnalyzerEngine,
     EntityRecognizer,
@@ -24,18 +23,52 @@ from presidio_analyzer.predefined_recognizers import (
     InPanRecognizer,
 )
 from presidio_anonymizer import AnonymizerEngine, OperatorConfig
+from pydantic import Field
 
-REDACTION = yaml.safe_load((Path(__file__).parent / "redaction.yaml").read_text())
+from app.core.rules import Rules, load
+from app.domain.document import SensitivityLevel
+from app.processing.text_match import any_of
+
 REMOVED = "[REMOVED]"
+Strategy = Literal["token", "mask", "remove", "keep"]
 
 
-def strategy(entity: str, level: str | None = None) -> str:
-    by_level = (REDACTION.get("by_level") or {}).get(level) or {}
-    return by_level.get(entity) or REDACTION["by_entity"].get(entity) or REDACTION["default"]
+class LabelledRule(Rules):
+    entity: str
+    label: str  # regex, case ignored
+    value: str  # regex
+    score: float
+
+
+class PiiRules(Rules):
+    honorifics: list[str]
+    header_hints: dict[str, str]
+    person_header_words: list[str]
+    not_a_person: list[str]
+    labelled: list[LabelledRule]
+
+
+def rules() -> PiiRules:
+    return load("privacy/rules.yaml", PiiRules)
+
+
+class RedactionPolicy(Rules):
+    default: Strategy
+    by_entity: dict[str, Strategy]
+    by_level: dict[SensitivityLevel, dict[str, Strategy]] = Field(default_factory=dict)
+
+
+def redaction() -> RedactionPolicy:
+    return load("privacy/redaction.yaml", RedactionPolicy)
+
+
+def strategy(entity: str, level: SensitivityLevel | None = None) -> Strategy:
+    policy = redaction()
+    return policy.by_level.get(level, {}).get(entity) or policy.by_entity.get(entity) or policy.default
 
 
 def _mask(value: str) -> str:
-    # every letter and digit hidden (Aadhaar: no last 4, D26); the shape stays so a reader sees "an ID was here"
+    # every letter and digit hidden (Aadhaar: not even the last 4); the shape stays so a reader sees "an ID was here"
     return re.sub(r"[A-Za-z0-9]", "X", value)
 
 
@@ -76,19 +109,6 @@ FIELD_ENTITIES = [e for e in ENTITIES if e != "LOCATION"]
 # a header or sheet name is one bare word: NER guesses there ("kyc", "ifsc" as people), shaped IDs are still sure
 LABEL_ENTITIES = [e for e in FIELD_ENTITIES if e != "PERSON"]
 
-# Column header words → entity. Used after the data: to name an ID column, or when the data found nothing.
-HEADER_HINTS = {
-    "aadhaar": "IN_AADHAAR", "aadhar": "IN_AADHAAR", "uid": "IN_AADHAAR",
-    "pan": "IN_PAN",
-    "phone": "PHONE_NUMBER", "mobile": "PHONE_NUMBER", "contact": "PHONE_NUMBER",
-    "email": "EMAIL_ADDRESS", "mail": "EMAIL_ADDRESS",
-    "address": "ADDRESS", "addr": "ADDRESS",  # a home address: personal (a bare city is LOCATION)
-    "account": "ACCOUNT_NUMBER", "acct": "ACCOUNT_NUMBER", "consumer": "ACCOUNT_NUMBER",
-    "ifsc": "IFSC",
-    "pincode": "IN_PINCODE", "pin": "IN_PINCODE", "postal": "IN_PINCODE", "zip": "IN_PINCODE",
-}
-NOT_A_PERSON = {"bank", "branch", "company", "product", "file", "scheme", "board"}
-
 NUMBER_ENTITIES = {"IN_AADHAAR", "PHONE_NUMBER", "ACCOUNT_NUMBER"}  # header names that may label an ID column
 ID_DIGITS = 8  # phone 10, Aadhaar 12, account 9-18; amounts, units and pincodes (6) are shorter
 VOTE_SAMPLE = 50  # values checked per column
@@ -108,7 +128,7 @@ class LabelledValue(EntityRecognizer):
     def load(self) -> None:  # nothing to load
         pass
 
-    def analyze(self, text, entities, nlp_artifacts=None):
+    def analyze(self, text: str, entities: list[str], nlp_artifacts: object = None) -> list[RecognizerResult]:
         out = []
         for m in self.rx.finditer(text):
             raw = m.group(1)
@@ -117,19 +137,6 @@ class LabelledValue(EntityRecognizer):
             if value and not value.startswith("<"):  # "<LOCATION_1>" is our own token, already hidden
                 out.append(RecognizerResult(self.supported_entities[0], start, start + len(value), self.score))
         return out
-
-
-# label regex, value regex, score: higher than Presidio's guesses so the labelled reading wins an overlap
-LABELLED = [
-    ("IN_AADHAAR", r"\b(?:aadhaa?r|uid)\b", r"\d{4}[\s-]{0,20}\d{4}[\s-]{0,20}\d{4}\b", 0.95),  # whatever its checksum
-    # \b after the label: not "addressed to", "addressee"
-    ("ADDRESS", r"\b(?:residing at|resident of|r/o|address)\b", r"(?!\d{6}\b)[^\n;]{3,120}?(?=,?\s*-?\s*\b\d{6}\b|\n|;|$|,?\s*hereinafter)", 0.85),
-     # (?!pincode): once a token is stripped, "residing at - 560003, who…" must not read as a new address
-    ("PERSON", r"\b(?:thiru|tmt|selvi|sri|smt|shri|kumari|s/o|d/o|w/o|c/o)\.?",
-     r"(?-i:[A-Z][a-zA-Z.]*(?:\s+[A-Z][a-zA-Z.]*){0,3})", 0.85),
-    # not "S. No.": in tables that is a serial number
-    ("SURVEY_NUMBER", r"\b(?:survey|sy)\b", r"\d+(?:[/-]\d+[A-Z]?)*\b", 0.85),
-]
 
 
 # Bake-off (eval/ner_bakeoff.py, 48 Indian names + 19 traps + real govt pages): trf 96% found / 2 false alarms
@@ -147,8 +154,9 @@ def analyzer() -> AnalyzerEngine:
     engine.registry.add_recognizer(InPanRecognizer())  # off by default
     engine.registry.add_recognizer(PatternRecognizer(
         supported_entity="IFSC", patterns=[Pattern("ifsc", r"\b[A-Z]{4}0[A-Z0-9]{6}\b", 0.6)]))
-    for entity, label, value, score in LABELLED:
-        engine.registry.add_recognizer(LabelledValue(entity, label, value, score))
+    for rule in rules().labelled:
+        label = rule.label.replace("{honorifics}", any_of(rules().honorifics))
+        engine.registry.add_recognizer(LabelledValue(rule.entity, label, rule.value, rule.score))
     return engine
 
 
@@ -158,10 +166,11 @@ def _anonymizer() -> AnonymizerEngine:
 
 
 def entity_from_header(header: str) -> str | None:
+    r = rules()
     words = set(re.split(r"[^a-z]+", header.lower()))
-    if words & {"name", "person"}:  # "account_holder_name" is a person, "bank_name" is not
-        return None if words & NOT_A_PERSON else "PERSON"
-    return next((HEADER_HINTS[w] for w in words if w in HEADER_HINTS), None)
+    if words & set(r.person_header_words):
+        return None if words & set(r.not_a_person) else "PERSON"
+    return next((r.header_hints[w] for w in words if w in r.header_hints), None)
 
 
 def _sample(values: list[str]) -> list[str]:
@@ -191,7 +200,7 @@ def entity_from_values(values: list[str]) -> str | None:
     return entity if entity != "LOCATION" and count >= VOTE_SHARE * len(sample) else None
 
 
-def _covers(hit, text: str) -> bool:
+def _covers(hit: RecognizerResult, text: str) -> bool:
     return hit.end - hit.start >= 0.8 * len(text.strip())
 
 
@@ -217,7 +226,7 @@ def mask_value(entity: str, value: str, tokens: Tokens) -> str:
     return shown
 
 
-def apply_level(result: dict, tokens: Tokens, level: str) -> dict:
+def apply_level(result: dict, tokens: Tokens, level: SensitivityLevel) -> dict:
     """The level's stricter rules, once the level is known: a token whose type the level masks, removes or keeps
     is swapped everywhere in the result, and its original leaves the vault list (nothing left to rehydrate)."""
     swaps = {}
@@ -253,11 +262,11 @@ SHAPE = {
 }
 
 
-def has_shape(hit, text: str) -> bool:
+def has_shape(hit: RecognizerResult, text: str) -> bool:
     return hit.entity_type not in SHAPE or bool(SHAPE[hit.entity_type].fullmatch(text[hit.start:hit.end].strip()))
 
 
-def _one_line(hit, text: str):
+def _one_line(hit: RecognizerResult, text: str) -> RecognizerResult:
     """NER sometimes runs a name on into the next line's label ("Priya Sharma\nAddress"): stop at the line break."""
     if (cut := text.find("\n", hit.start, hit.end)) != -1:
         hit.end = cut
@@ -293,7 +302,7 @@ def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
     return [replace_known(page, tokens) for page in out], counts
 
 
-def redact_strings(value, tokens: Tokens, counts: Counter, entities: list[str] = FIELD_ENTITIES):
+def redact_strings[T](value: T, tokens: Tokens, counts: Counter, entities: list[str] = FIELD_ENTITIES) -> T:
     """Every string inside fields/headers cut from the raw text: values already hidden, then NER + rules.
     Extractors pick fields by layout, not by PII, so a notice's authority line can hold a name and a phone."""
     if isinstance(value, str):
@@ -314,7 +323,8 @@ def redact_strings(value, tokens: Tokens, counts: Counter, entities: list[str] =
 
 
 def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:
-    for value, shown in sorted(tokens.hidden.items(), key=lambda kv: -len(kv[0])):  # longest first: "Ramesh Kumar" before "Ramesh"
+    # longest first: "Ramesh Kumar" before "Ramesh"
+    for value, shown in sorted(tokens.hidden.items(), key=lambda kv: -len(kv[0])):
         if skip and shown.startswith(skip):
             continue
         # whole words only: a stray "Round" hit must not turn "Roundabout" into "<PERSON_3>about"

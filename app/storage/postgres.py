@@ -21,7 +21,8 @@ LLM_COLUMNS = ["step", "version", "provider", "model", "sensitivity", "route", "
 def connect(url: str) -> ConnectionPool:
     pool = ConnectionPool(url, min_size=1, max_size=8, kwargs={"row_factory": dict_row}, open=True)
     with pool.connection() as conn:
-        conn.execute(SCHEMA.read_text())  # shortcut: idempotent CREATE IF NOT EXISTS, no migration tool; Alembic once a column changes
+        # shortcut: idempotent CREATE IF NOT EXISTS, no migration tool; Alembic once a column changes
+        conn.execute(SCHEMA.read_text())
     return pool
 
 
@@ -86,7 +87,8 @@ class PostgresDocumentRepository:
 
 def _document(row: dict) -> Document:
     return Document(id=row["id"], file_type=row["file_type"], sha256=row["sha256"], size_bytes=row["size_bytes"],
-                    status=Status(row["status"]), result=row["result"], error=row["error"], created_at=row["created_at"])
+                    status=Status(row["status"]), result=row["result"], error=row["error"],
+                    created_at=row["created_at"])
 
 
 class PostgresVault:
