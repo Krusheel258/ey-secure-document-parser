@@ -160,13 +160,23 @@ def test_sale_deed_handles_real_world_party_variants():
 
 def test_public_notice_prefers_header_date_over_body_citation():
     text = (
-        "GOVERNMENT OF INDIA\nMinistry of Power\nNOTIFICATION\n"
-        "F. No. 11/2026-Tariff\nDated: 12-08-2026\n\n"
+        "            PUBLISHED BY AUTHORITY\n"
+        "            GOVERNMENT OF INDIA\n"
+        "            Ministry of Power\n"
+        "            NOTIFICATION\n"
+        "            F. No. 11/2026-Tariff\n"
+        "            Dated: 12-08-2026\n\n"
         "In supersession of Notification No. 4/2018 dated 01-01-2018, the Ministry hereby issues revised norms."
     )
     out, _ = notice_extractor.extract(text, pii.Tokens())
+    assert out["extracted_fields"]["issuing_authority"] == "GOVERNMENT OF INDIA"
     assert out["extracted_fields"]["date"] == "12-08-2026"
     assert out["extracted_fields"]["reference_number"] == "F. No. 11/2026-Tariff"
+
+    # Street door number "No. 22, Temple Street" must not be mistaken for a notice reference_number
+    street_text = "PUBLIC NOTICE\nMy client intends to buy No. 22, Temple Street, Bengaluru.\nDate: 10-11-2026"
+    street_out, _ = notice_extractor.extract(street_text, pii.Tokens())
+    assert street_out["extracted_fields"]["reference_number"] is None
 
 
 def test_structured_table_truncation_cap():
@@ -187,3 +197,67 @@ def test_uniform_processing_result_keys_across_all_types():
     csv_res, _ = tables.process(".csv", b"amount\n100\n")
     assert set(unknown_res.keys()) == expected_keys
     assert set(csv_res.keys()) == expected_keys
+
+
+def test_architecture_import_boundaries():
+    """Enforce brief §4.5 (no LLM SDK/HTTP client outside llm/) and pure stdlib domain/."""
+    import ast
+    import sys
+    from pathlib import Path
+
+    app_root = Path(__file__).resolve().parent.parent / "app"
+    forbidden_llm = {"openai", "anthropic", "google", "litellm", "groq", "ollama", "httpx", "requests", "urllib"}
+    for path in app_root.rglob("*.py"):
+        rel = path.relative_to(app_root)
+        tree = ast.parse(path.read_text())
+        imports = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imports.add(node.module.split(".")[0])
+        if rel.parts[0] == "domain":
+            non_stdlib = [m for m in imports if m not in sys.stdlib_module_names and m != "app"]
+            assert non_stdlib == [], f"domain file {rel} imports non-stdlib: {non_stdlib}"
+        if not (len(rel.parts) >= 2 and rel.parts[:2] == ("processing", "llm")):
+            bad = sorted(imports & forbidden_llm)
+            assert bad == [], f"LLM/HTTP module {bad} imported outside app/processing/llm in {rel}"
+
+
+def test_ocr_retries_with_backoff_on_transient_failure(monkeypatch):
+    from app.processing.reading import ocr
+    from synthetic.eb_bills import bescom_pdf, scanned
+
+    pdf = scanned(bescom_pdf())
+    attempts, sleeps = [], []
+    orig = pymupdf.Page.get_textpage_ocr
+
+    def flaky(self, *args, **kwargs):
+        attempts.append(1)
+        if len(attempts) < 2:
+            raise RuntimeError("transient tesseract failure")
+        return orig(self, *args, **kwargs)
+
+    monkeypatch.setattr(pymupdf.Page, "get_textpage_ocr", flaky)
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        words, _angle = ocr.ocr_words(doc[0], angle=0, sleep=sleeps.append)
+    assert len(attempts) == 2 and sleeps == [ocr.OCR_BACKOFF_S[0]] and words
+
+
+def test_security_headers_present_on_document_responses(tmp_path):
+    with _client(tmp_path) as client:
+        res = client.get("/documents")
+        assert res.headers["X-Content-Type-Options"] == "nosniff"
+        assert res.headers["X-Frame-Options"] == "DENY"
+        assert res.headers["Referrer-Policy"] == "no-referrer"
+        assert res.headers["Cache-Control"] == "no-store"
+
+
+def test_gateway_blocks_raw_pii_echoed_in_llm_reply():
+    class Summary(BaseModel):
+        summary: str
+
+    step = Step("s", "v1", "System.", "$document", Summary)
+    provider = MockProvider('{"summary": "Call Ramesh Kumar at 9876543210"}')
+    res, trace = LlmGateway(provider).run(step, "d1", "CONFIDENTIAL", "Call <PERSON_1> at <PHONE_NUMBER_1>")
+    assert res is None and trace["outcome"] == "blocked_response_scan"

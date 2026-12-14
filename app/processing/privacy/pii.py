@@ -320,10 +320,22 @@ def _one_line(hit: RecognizerResult, text: str) -> RecognizerResult:
     return hit
 
 
+_ORG_WORDS = {
+    "ministry", "department", "government", "authority", "commission", "board",
+    "corporation", "directorate", "company", "limited", "ltd", "court", "tribunal",
+    "council", "university", "bank", "secretariat",
+}
+
+
+def _is_org_name(hit: RecognizerResult, text: str) -> bool:
+    return hit.entity_type == "PERSON" and bool(set(re.findall(r"[a-z]+", text[hit.start:hit.end].lower())) & _ORG_WORDS)
+
+
 def _filter_hits(hits: list[RecognizerResult], text: str, tokens: Tokens) -> list[RecognizerResult]:
     return [
         _one_line(h, text) for h in hits
         if not (h.entity_type == "LOCATION" and _covers(h, text))
+        and not _is_org_name(h, text)
         and has_shape(h, text) and text[h.start:h.end].strip() not in tokens.keep
     ]
 

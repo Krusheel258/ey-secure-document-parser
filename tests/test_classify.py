@@ -14,7 +14,7 @@ Ministry of Power
 NOTIFICATION
 New Delhi, the 5th March, 2025
 S.O. 1021(E).- The Central Government hereby notifies the revised tariff policy.
-F. No. 23/2/2024-R&R  Joint Secretary"""
+F. No. 23/2/2024-R&R  Sanjay G. Karndhar, Joint Secretary"""
 
 TITLE_NOTICE = """PUBLIC NOTICE
 Notice is hereby given that my client intends to purchase the property described below from Sri Mahesh Rao,

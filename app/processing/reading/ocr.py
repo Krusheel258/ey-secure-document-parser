@@ -1,24 +1,39 @@
 """OCR for pages without a text layer: straighten the page (projection profile), then Tesseract through PyMuPDF."""
+import time
+from collections.abc import Callable
+
 import numpy as np
 import pymupdf
 
 OCR_DPI = 300  # Tesseract's sweet spot for printed text; lower loses small digits
-MAX_OCR_PX = 4000  # longest side of the OCR render: a photo's page is as many points as it has pixels, so 300 dpi
-                   # of a 4096 px photo would be ~17000 px (~500 MB); uploads are untrusted, so cap the memory
+MAX_OCR_PX = 4000  # longest side of the OCR render: uploads are untrusted, so cap decoded memory
 SKEW_ANGLES = [a / 4 for a in range(-12, 13)]  # -3° … +3° in quarter degrees: phone and flatbed scans
 PROFILE_DPI = 40  # small render, enough to see text rows
+OCR_BACKOFF_S = (0.2, 0.5)  # retries with backoff for transient OCR/Tesseract failures (brief §5)
 
 
-def ocr_words(page: pymupdf.Page, angle: float | None = None) -> tuple[list[tuple], float]:
+def _ocr_textpage(upright: pymupdf.Page, dpi: int, sleep: Callable[[float], None] = time.sleep):
+    for wait in (*OCR_BACKOFF_S, None):
+        try:
+            # shortcut: English only; regional bills need Tesseract's tam/kan/mar packs and a language guess
+            return upright.get_textpage_ocr(dpi=dpi, full=True, language="eng")
+        except (RuntimeError, OSError):
+            if wait is None:
+                raise
+            sleep(wait)
+    raise RuntimeError("OCR unreachable")
+
+
+def ocr_words(page: pymupdf.Page, angle: float | None = None,
+              sleep: Callable[[float], None] = time.sleep) -> tuple[list[tuple], float]:
     """Straighten the page (or use the given angle), then OCR it. Words come back with positions on the
     straightened page."""
     if angle is None:
         angle = max(SKEW_ANGLES, key=lambda a: _row_sharpness(page, a))
     with pymupdf.open() as fixed:
         upright = upright_page(fixed, page, angle)
-        # shortcut: English only; regional bills need Tesseract's tam/kan/mar packs and a language guess
         dpi = min(OCR_DPI, int(MAX_OCR_PX * 72 / max(upright.rect.width, upright.rect.height)))
-        words = upright.get_text("words", textpage=upright.get_textpage_ocr(dpi=dpi, full=True, language="eng"))
+        words = upright.get_text("words", textpage=_ocr_textpage(upright, dpi, sleep=sleep))
     # dust and specks come back as "°", ":", "." alone
     return [w for w in words if any(c.isalnum() for c in w[4])], angle
 

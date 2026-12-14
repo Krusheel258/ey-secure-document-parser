@@ -123,7 +123,13 @@ class LlmGateway:
                 return self._done(None, trace, doc_id, "provider_error")
             trace |= {"attempts": attempt, "latency_ms": round((time.perf_counter() - start) * 1000), **usage}
             try:
-                return self._done(step.schema.model_validate_json(reply), trace, doc_id, "ok")
+                validated = step.schema.model_validate_json(reply)
+                if route != "raw" and (out_findings := presend_scan.findings(
+                    reply, entities=presend_scan.raw_checked_entities(),
+                )):
+                    trace["response_findings"] = out_findings
+                    return self._done(None, trace, doc_id, "blocked_response_scan")
+                return self._done(validated, trace, doc_id, "ok")
             except ValidationError as e:
                 # where and what kind of error only: no input values go back (they could be anything the model wrote)
                 problems = "; ".join(f"{'.'.join(map(str, err['loc'])) or 'reply'}: {err['type']}"

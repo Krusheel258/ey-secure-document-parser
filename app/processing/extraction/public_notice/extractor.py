@@ -11,7 +11,11 @@ DATE = (r"\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b"
         r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+\d{4}\b"
         r"|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}\b")
 LABELED_DATE = rf"(?:Dated|Date)\s*[:\-]?\s*({DATE})"
-REFERENCE = r"((?:S\.O\.|G\.S\.R\.)\s*\d+\s*\(E\)|(?:F\.\s*No\.|Ref\.?\s*No\.?|No\.)\s*[:\-]?\s*[\w/().-]*\d[\w/().-]*)"
+REFERENCE = (
+    r"((?:S\.O\.|G\.S\.R\.)\s*\d+\s*\(E\)"
+    r"|(?:F\.\s*No\.|Ref\.?\s*No\.?|Notification\s+No\.|Order\s+No\.|Circular\s+No\.|O\.M\.\s+No\.)"
+    r"\s*[:\-]?\s*[\w/().-]*\d[\w/().-]*)"
+)
 HEADER_LINES = 20
 
 
@@ -29,9 +33,9 @@ def rules() -> NoticeRules:
 @cache
 def _patterns() -> tuple[str, str]:
     r = rules()
-    title = rf"^\s*({any_of(r.titles)})\b.*$"
-    # a numbered sentence ("2. This issues with the approval of competent authority") is never the authority
-    authority = (rf"^\s*(?!{any_of(r.not_authority)}|\d|\()({any_of(r.authority_starts)}[^\n]*"
+    title = rf"^[ \t]*({any_of(r.titles)})\b.*$"
+    # Check negative lookahead at line start before leading spaces so regex backtracking cannot bypass it.
+    authority = (rf"^(?![ \t]*(?:{any_of(r.not_authority)}|\d|\())[ \t]*({any_of(r.authority_starts)}[^\n]*"
                  rf"|[^\n]*{any_of(r.authority_contains)}[^\n]*)$")
     return title, authority
 

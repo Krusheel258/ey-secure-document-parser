@@ -82,6 +82,11 @@ def register_error_handling(app: FastAPI, max_upload_bytes: int) -> None:
             except _BodyTooLarge:
                 return JSONResponse({"detail": f"File is larger than {limit_mb} MB"}, status_code=413)
             response.headers["X-Request-ID"] = req_id
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            if request.url.path.startswith("/documents"):
+                response.headers["Cache-Control"] = "no-store"
             return response
         finally:
             request_id_ctx.reset(token)
