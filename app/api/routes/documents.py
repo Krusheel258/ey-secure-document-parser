@@ -4,12 +4,12 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
 
-from app.api.auth import DELETE_ROLES, REHYDRATOR, caller
+from app.api.auth import REHYDRATOR, caller
 from app.api.schemas import DocumentSummary, DocumentView, UploadResponse
 from app.domain.document import Status
 from app.services.document_service import DocumentService
 
-router = APIRouter(dependencies=[Depends(caller)])  # every route here needs a known key
+router = APIRouter(dependencies=[Depends(caller)])
 audit = logging.getLogger("audit")
 
 
@@ -27,7 +27,7 @@ def upload(file: UploadFile, request: Request) -> UploadResponse:
     """
     svc = service(request)
     # Read one byte past max_bytes so oversized uploads fail before buffering more.
-    content = file.file.read(svc.max_bytes + 1)  # one byte past the limit is enough to know it's too big
+    content = file.file.read(svc.max_bytes + 1)
     doc = svc.upload(file.filename or "", content)
     return UploadResponse(document_id=doc.id, status=doc.status)
 
@@ -64,17 +64,6 @@ def retry_document(document_id: str, request: Request) -> UploadResponse:
     actor = f"{request.state.role}:{request.state.key_id}"
     doc = service(request).retry(document_id, actor=actor)
     return UploadResponse(document_id=doc.id, status=doc.status)
-
-
-@router.delete("/documents/{document_id}", status_code=204)
-def delete_document(document_id: str, request: Request) -> Response:
-    """Permanently delete a document's files, vault keys, and database record."""
-    if request.state.role not in DELETE_ROLES:
-        raise HTTPException(403, "This key may not delete documents")
-    actor = f"{request.state.role}:{request.state.key_id}"
-    service(request).delete_document(document_id, actor=actor)
-    audit.info("document %s deleted by %s", document_id, actor)
-    return Response(status_code=204)
 
 
 @router.get("/documents/{document_id}/redacted")

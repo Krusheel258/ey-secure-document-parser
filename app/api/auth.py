@@ -6,7 +6,6 @@ import secrets
 from fastapi import Header, HTTPException, Request
 
 REHYDRATOR = "rehydrator"  # may see original values; any other role sees redacted results only
-DELETE_ROLES = {REHYDRATOR, "admin"}
 
 
 def caller(request: Request, x_api_key: str | None = Header(default=None)) -> None:
@@ -16,6 +15,6 @@ def caller(request: Request, x_api_key: str | None = Header(default=None)) -> No
         if x_api_key and key and secrets.compare_digest(x_api_key.encode(), key.encode()):
             request.state.role = role
             # Store only a truncated SHA-256 prefix for audit logs, never the raw secret.
-            request.state.key_id = hashlib.sha256(key.encode()).hexdigest()[:12]  # audit names the key, never stores it
+            request.state.key_id = hashlib.sha256(key.encode()).hexdigest()[:12]
             return
     raise HTTPException(401, "Missing or unknown X-API-Key")

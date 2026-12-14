@@ -29,7 +29,7 @@ class LocalFileStore:
         """Encrypt and atomically write ``content`` under ``key``."""
         tmp = self._path(key).with_name(key + ".tmp")
         tmp.write_bytes(seal(self._aead, content, "file:" + key))
-        os.replace(tmp, self._path(key))  # atomic rename: a reader never sees a half-written file
+        os.replace(tmp, self._path(key))
 
     def get(self, key: str) -> bytes:
         """Read, authenticate, and decrypt the object stored at ``key``."""
@@ -41,6 +41,6 @@ class LocalFileStore:
 
     def _path(self, key: str) -> Path:
         path = self._root / key
-        if path.parent != self._root:  # a key like "../../etc/passwd" must not escape the folder
+        if path.parent != self._root:
             raise ValueError("invalid storage key")
         return path

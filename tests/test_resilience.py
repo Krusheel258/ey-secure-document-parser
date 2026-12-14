@@ -75,9 +75,6 @@ def test_list_retry_delete_routes_and_request_id(tmp_path):
             time.sleep(0.02)
 
         assert client.post(f"/documents/{doc_id}/retry").status_code == 409
-        assert client.delete(f"/documents/{doc_id}").status_code == 403
-        assert client.delete(f"/documents/{doc_id}", headers={"X-API-Key": "k-rehydrate"}).status_code == 204
-        assert client.get(f"/documents/{doc_id}").status_code == 404
 
 
 def test_sale_deed_and_public_notice_edge_cases():
@@ -320,3 +317,16 @@ def test_phase_refinements_across_reading_tables_deed_notice_and_llm(monkeypatch
     monkeypatch.setattr(chat_completions._OPENER, "open", lambda req, timeout=60: _RawResp(b'{"error": "oops"}'))
     with pytest.raises(chat_completions.ProviderError, match="invalid response shape"):
         p.complete("sys", "usr", {"type": "object"}, {})
+
+
+def test_retry_is_a_compare_and_set_so_two_callers_queue_once():
+    from app.domain.document import Document, Status
+    from app.storage.memory import InMemoryDocumentRepository
+
+    repo = InMemoryDocumentRepository()
+    doc = repo.add(Document("d1", ".pdf", "sha", 1))
+    assert not repo.requeue_failed("d1")  # QUEUED, not FAILED
+    doc.status = Status.FAILED
+    repo.update(doc)
+    assert repo.requeue_failed("d1") and not repo.requeue_failed("d1")
+    assert repo.get("d1").status == Status.QUEUED

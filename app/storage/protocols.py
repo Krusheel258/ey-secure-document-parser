@@ -10,7 +10,7 @@ class Job(NamedTuple):
     """A single document processing lease claimed by a worker."""
 
     doc_id: str
-    attempt: int  # 1 on the first try; the worker decides when to give up (retry policy is not the queue's job)
+    attempt: int
 
 
 class DocumentRepository(Protocol):
@@ -30,6 +30,10 @@ class DocumentRepository(Protocol):
 
     def update(self, doc: Document) -> None:
         """Persist updated status, result, and error fields for an existing document."""
+        ...
+
+    def requeue_failed(self, doc_id: str) -> bool:
+        """Atomically move ``doc_id`` from FAILED to QUEUED; False if it was not FAILED."""
         ...
 
     def record_llm_calls(self, doc_id: str, calls: list[dict]) -> None:

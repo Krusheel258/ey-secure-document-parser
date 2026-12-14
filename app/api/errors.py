@@ -4,7 +4,7 @@ import contextvars
 import logging
 from uuid import uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.domain.errors import (
@@ -39,12 +39,42 @@ class RequestIdFilter(logging.Filter):
         return True
 
 
-class _BodyTooLarge(Exception):
-    pass
+class BodyLimit:
+    """Pure ASGI middleware: refuse a request body over ``max_bytes`` while it streams in, chunked or not."""
+
+    def __init__(self, app, max_bytes: int) -> None:
+        self.app, self.max_bytes = app, max_bytes
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        declared = dict(scope["headers"]).get(b"content-length")
+        if declared is not None and not declared.isdigit():
+            return await JSONResponse({"detail": "Invalid Content-Length header"}, 400)(scope, receive, send)
+        if declared is not None and int(declared) > self.max_bytes:
+            return await self._too_large(scope, receive, send)
+        seen = 0
+
+        async def bounded_receive():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > self.max_bytes:
+                raise HTTPException(413, self._message())  # FastAPI passes HTTPException through form parsing
+            return message
+
+        await self.app(scope, bounded_receive, send)
+
+    def _message(self) -> str:
+        return f"File is larger than {(self.max_bytes - MULTIPART_OVERHEAD) // (1024 * 1024)} MB"
+
+    async def _too_large(self, scope, receive, send) -> None:
+        await JSONResponse({"detail": self._message()}, 413)(scope, receive, send)
 
 
 def register_error_handling(app: FastAPI, max_upload_bytes: int) -> None:
-    """Attach domain error mapping, sanitized 500 handling, request IDs, and body caps."""
+    """Attach domain error mapping, sanitized 500 handling, request IDs, security headers and the body cap."""
+    app.add_middleware(BodyLimit, max_bytes=max_upload_bytes + MULTIPART_OVERHEAD)
 
     @app.exception_handler(DomainError)
     async def domain_error(request: Request, e: DomainError) -> JSONResponse:
@@ -57,39 +87,12 @@ def register_error_handling(app: FastAPI, max_upload_bytes: int) -> None:
         return JSONResponse({"detail": "Internal server error"}, status_code=500)
 
     @app.middleware("http")
-    async def request_context_and_limits(request: Request, call_next):
+    async def request_context_and_headers(request: Request, call_next):
         req_id = request.headers.get("x-request-id") or uuid4().hex[:12]
         request.state.request_id = req_id
         token = request_id_ctx.set(req_id)
-        limit = max_upload_bytes + MULTIPART_OVERHEAD
-        limit_mb = max_upload_bytes // (1024 * 1024)
         try:
-            declared = request.headers.get("content-length")
-            if declared is not None:
-                if not declared.isdigit():
-                    return JSONResponse({"detail": "Invalid Content-Length header"}, status_code=400)
-                if int(declared) > limit:
-                    return JSONResponse({"detail": f"File is larger than {limit_mb} MB"}, status_code=413)
-            elif request.method in ("POST", "PUT", "PATCH"):
-                # Chunked uploads omit Content-Length: cap the stream before Starlette spools it to disk.
-                orig_receive = request._receive
-                seen = 0
-
-                async def bounded_receive():
-                    nonlocal seen
-                    message = await orig_receive()
-                    if message.get("type") == "http.request":
-                        seen += len(message.get("body", b""))
-                        if seen > limit:
-                            raise _BodyTooLarge()
-                    return message
-
-                request._receive = bounded_receive
-
-            try:
-                response = await call_next(request)
-            except _BodyTooLarge:
-                return JSONResponse({"detail": f"File is larger than {limit_mb} MB"}, status_code=413)
+            response = await call_next(request)
             response.headers["X-Request-ID"] = req_id
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["X-Frame-Options"] = "DENY"

@@ -61,11 +61,20 @@ class PostgresDocumentRepository:
                 (doc.status, Jsonb(doc.result) if doc.result is not None else None, doc.error, doc.id),
             )
 
+    def requeue_failed(self, doc_id: str) -> bool:
+        """Conditional UPDATE: only a row still FAILED flips to QUEUED."""
+        with self._pool.connection() as conn:
+            cur = conn.execute(
+                "UPDATE documents SET status = %s, error = NULL WHERE id = %s AND status = %s",
+                (Status.QUEUED, doc_id, Status.FAILED),
+            )
+            return cur.rowcount == 1
+
     def record_llm_calls(self, doc_id: str, calls: list[dict]) -> None:
         """Atomically replace LLM telemetry rows for ``doc_id``."""
         with self._pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             # Replace telemetry on retry so stale failed-run rows do not accumulate.
-            cur.execute("DELETE FROM llm_calls WHERE doc_id = %s", (doc_id,))  # a re-run job replaces, not adds
+            cur.execute("DELETE FROM llm_calls WHERE doc_id = %s", (doc_id,))
             if calls:
                 cols = ", ".join(LLM_COLUMNS)
                 placeholders = ", ".join(["%s"] * len(LLM_COLUMNS))

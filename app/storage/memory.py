@@ -50,6 +50,15 @@ class InMemoryDocumentRepository:
         with self._lock:
             self._by_id[doc.id] = doc
 
+    def requeue_failed(self, doc_id: str) -> bool:
+        """Move a FAILED document back to QUEUED under the store lock."""
+        with self._lock:
+            doc = self._by_id.get(doc_id)
+            if doc is None or doc.status != Status.FAILED:
+                return False
+            doc.status, doc.error = Status.QUEUED, None
+            return True
+
     def record_llm_calls(self, doc_id: str, calls: list[dict]) -> None:
         """Replace prior LLM call records for ``doc_id`` with ``calls``."""
         with self._lock:
@@ -88,7 +97,7 @@ class InMemoryDocumentRepository:
             "documents_by_sensitivity": dict(Counter(r.get("sensitivity_level") for r in results)),
             "redaction_counts": dict(redactions),
             "llm_calls_by_outcome": dict(Counter(c["outcome"] for c in calls)),
-            "jobs_waiting": None,  # an in-memory queue has no count worth reporting
+            "jobs_waiting": None,
             "jobs_dead": None,
         }
 
@@ -100,7 +109,7 @@ class InMemoryVault:
         """Initialize the vault with an AES-256 master key and retention TTL."""
         self._master = AESGCM(master_key)
         self._retention = retention
-        self._keys: dict[str, tuple[bytes, datetime]] = {}  # doc id → (wrapped data key, expires_at)
+        self._keys: dict[str, tuple[bytes, datetime]] = {}
         self._ciphertexts: dict[str, bytes] = {}
         self._lock = threading.Lock()
 

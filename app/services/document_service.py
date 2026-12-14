@@ -6,7 +6,6 @@ import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Lock
 from uuid import uuid4
 
 from app.domain.document import Document, Status
@@ -69,7 +68,6 @@ class DocumentService:
         self._files = files
         self._jobs = jobs
         self.max_bytes = max_bytes
-        self._retry_lock = Lock()
 
     def upload(self, filename: str, content: bytes) -> Document:
         """Validate, store, deduplicate by SHA-256, and queue a document."""
@@ -92,14 +90,9 @@ class DocumentService:
         doc = self._repo.add(new_doc)
         if doc is not new_doc:  # same bytes uploaded before: keep the old document, drop our extra copy
             self._files.delete(new_doc.id)
-            if doc.status == Status.FAILED:  # re-uploading a failed document is one way to retry it (or POST /retry)
-                with self._retry_lock:
-                    current = self._repo.get(doc.id)
-                    if current and current.status == Status.FAILED:
-                        current.status, current.error = Status.QUEUED, None
-                        self._repo.update(current)
-                        self._jobs.enqueue(current.id)
-                        return current
+            if self._repo.requeue_failed(doc.id):  # re-uploading a failed document retries it
+                self._jobs.enqueue(doc.id)
+                return self.get(doc.id)
             return doc
         try:
             self._jobs.enqueue(doc.id)
@@ -125,16 +118,14 @@ class DocumentService:
 
     def retry(self, doc_id: str, actor: str | None = None) -> Document:
         """Re-queue a ``FAILED`` document and record an audit event."""
-        with self._retry_lock:
-            doc = self.get(doc_id)
-            if doc.status != Status.FAILED:
-                raise InvalidStateError(f"Only FAILED documents can be retried (current status: {doc.status})")
-            doc.status, doc.error = Status.QUEUED, None
-            self._repo.update(doc)
-            self._jobs.enqueue(doc.id)
-            if actor:
-                self._repo.audit("retry", doc.id, actor)
-            return doc
+        doc = self.get(doc_id)
+        # compare-and-set in the store: two API replicas retrying at once queue the job only once
+        if not self._repo.requeue_failed(doc_id):
+            raise InvalidStateError(f"Only FAILED documents can be retried (current status: {doc.status})")
+        self._jobs.enqueue(doc_id)
+        if actor:
+            self._repo.audit("retry", doc_id, actor)
+        return self.get(doc_id)
 
     def redacted_file(self, doc_id: str) -> bytes:
         """Load the redacted PDF artifact for a completed document."""
@@ -160,15 +151,6 @@ class DocumentService:
         if actor:
             self._repo.audit("rehydrate", doc_id, actor)
         return replace(doc, result=pii.restore_tokens(doc.result, originals))
-
-    def delete_document(self, doc_id: str, actor: str | None = None) -> None:
-        """Delete files, vault key material, and metadata for ``doc_id``."""
-        self.get(doc_id)
-        self._files.delete(doc_id)
-        self._files.delete(redacted_key(doc_id))
-        self._vault.delete(doc_id)
-        self._repo.delete(doc_id)
-        self._repo.audit("delete", doc_id, actor or "system")
 
     def delete_expired(self, retention: timedelta, now: datetime | None = None) -> int:
         """Delete documents older than ``retention`` and purge expired vault keys."""

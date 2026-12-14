@@ -189,3 +189,16 @@ def test_a_name_running_into_an_office_line_is_cut_not_dropped():
     hit = RecognizerResult("PERSON", 0, len(text), 0.85)
     kept = filter_hits([hit], text, Tokens())
     assert [text[h.start:h.end] for h in kept] == ["Ramesh Kumar"]
+
+
+def test_the_shared_analyzer_gives_the_same_hits_under_concurrent_threads():
+    import concurrent.futures as cf
+
+    texts = [f"Sri Ramesh Kumar, residing at {i} Gandhi Street, phone 98765432{i:02d}" for i in range(12)]
+
+    def hits(t):
+        return sorted((h.entity_type, h.start, h.end) for h in pii.analyzer().analyze(t, language="en", entities=pii.ENTITIES))
+
+    alone = [hits(t) for t in texts]
+    with cf.ThreadPoolExecutor(4) as ex:
+        assert list(ex.map(hits, texts)) == alone
