@@ -91,6 +91,28 @@ Basic: 24,000.00   HRA: 9,600.00   Special Allowance: 6,400.00
 PF: 2,880.00   Professional Tax: 200.00
 Net Pay: 36,920.00"""
 
+# two label/value columns per line, like HR-system payslips: NER misses a name sandwiched between columns
+PAYSLIP_TABLE = """                    Meridian Softworks Private Limited
+                    Pay Slip for the Month of October 2026
+EMPCODE         20031477                 UAN NO          100938475612
+EMPNAME         Nikhil Raghavendra Bhat  STD DAYS        31.00
+DESIGNATION     Senior Engineer          WRKDAYS         31.00
+DOJ             11/03/2022               LOP DAYS        0.00
+PAN             BHKPB4471M               BANK NAME       Axis Bank
+DEPARTMENT      Platform                 ACCOUNT NO      918010044127365
+LOCATION        Pune                     IFSC CODE       UTIB0000123
+Basic Pay       62,000.00                Provident fund  7,440.00
+GROSS EARNINGS  1,48,600.00              GROSS DEDUCTION 29,315.00
+NET PAY : 1,19,285.00"""
+
+
+def _mono_pdf(text: str) -> bytes:
+    import pymupdf
+    doc = pymupdf.open()
+    doc.new_page().insert_text((40, 60), text, fontname="cour", fontsize=8.5)
+    return doc.tobytes()
+
+
 KYC_ROWS = [
     ("customer_name", "mobile", "email", "pan", "aadhaar_no", "city", "risk_category"),
     ("Arvind Menon", "9447012345", "arvind.menon@example.com", "AQWPM4471K", "3321 7765 0918", "Kochi", "LOW"),
@@ -147,6 +169,7 @@ GENERATORS = {
     "branch_directory.csv": lambda: _csv(BRANCH_ROWS),
     "property_tax_receipt_negative.pdf": lambda: notice_pdf(PROPERTY_TAX_RECEIPT),
     "salary_slip_negative.pdf": lambda: notice_pdf(SALARY_SLIP),
+    "payslip_table_negative.pdf": lambda: _mono_pdf(PAYSLIP_TABLE),
 }
 
 AADHAARS = [p[6] for d in (AP_DEED, MH_DEED) for p in d["sellers"] + d["buyers"]] + [r[4] for r in KYC_ROWS[1:]]

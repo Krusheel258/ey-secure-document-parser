@@ -565,5 +565,16 @@
    "50100277341892",
    "101722349981"
   ]
+ },
+ "payslip_table_negative.pdf": {
+  "document_type": "UNKNOWN",
+  "sensitivity_level": "RESTRICTED",
+  "fields": {},
+  "pii": [
+   "Nikhil Raghavendra Bhat",
+   "BHKPB4471M",
+   "918010044127365",
+   "100938475612"
+  ]
  }
 }
