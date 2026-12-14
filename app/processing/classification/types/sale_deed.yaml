@@ -1,7 +1,7 @@
 id: SALE_DEED
 description: Registered sale deed (conveyance of immovable property), any Indian state
 min_score: 3.0
-min_evidence: 3
+min_evidence: 3  # a deed that names its BESCOM connection and meter number is still a deed
 signals:
   strong_anchors:
     weight: 3.0

@@ -1,5 +1,4 @@
-"""Brief §7.5: the integration proof. Real documents go in through the API; a spy provider records EVERY prompt the
-gateway sends; no sensitive value from any document may appear in any of them."""
+"""End-to-end integration test verifying no raw PII ever reaches outgoing LLM prompts."""
 import json
 import re
 from functools import partial

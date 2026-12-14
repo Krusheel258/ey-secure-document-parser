@@ -1,0 +1,172 @@
+{
+  "classification": {
+    "correct": 15,
+    "total": 15
+  },
+  "extraction": [
+    {
+      "doc": "BESCOM (digital)",
+      "type": "EB_BILL",
+      "level": "CONFIDENTIAL",
+      "matched": 14,
+      "total": 14,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 0.75,
+      "errors": 0
+    },
+    {
+      "doc": "TANGEDCO (digital)",
+      "type": "EB_BILL",
+      "level": "CONFIDENTIAL",
+      "matched": 14,
+      "total": 14,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 0.7,
+      "errors": 0
+    },
+    {
+      "doc": "MSEDCL (digital)",
+      "type": "EB_BILL",
+      "level": "CONFIDENTIAL",
+      "matched": 14,
+      "total": 14,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 0.76,
+      "errors": 0
+    },
+    {
+      "doc": "TSSPDCL (grid)",
+      "type": "EB_BILL",
+      "level": "CONFIDENTIAL",
+      "matched": 14,
+      "total": 14,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 1.11,
+      "errors": 0
+    },
+    {
+      "doc": "TANGEDCO (noisy scan)",
+      "type": "EB_BILL",
+      "level": "CONFIDENTIAL",
+      "matched": 11,
+      "total": 14,
+      "misses": [
+        "bill_date",
+        "tariff_category",
+        "taxes"
+      ],
+      "punctuation_only": [],
+      "time_s": 1.8,
+      "errors": 0
+    },
+    {
+      "doc": "TSSPDCL (photo PNG)",
+      "type": "EB_BILL",
+      "level": "CONFIDENTIAL",
+      "matched": 14,
+      "total": 14,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 2.94,
+      "errors": 0
+    },
+    {
+      "doc": "TN Sale Deed (digital)",
+      "type": "SALE_DEED",
+      "level": "RESTRICTED",
+      "matched": 19,
+      "total": 20,
+      "misses": [
+        "property_description.extent"
+      ],
+      "punctuation_only": [
+        "property_description.extent"
+      ],
+      "time_s": 1.26,
+      "redacted_pdf": true
+    },
+    {
+      "doc": "KA Sale Deed (digital)",
+      "type": "SALE_DEED",
+      "level": "RESTRICTED",
+      "matched": 23,
+      "total": 23,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 1.44,
+      "redacted_pdf": true
+    },
+    {
+      "doc": "KA Sale Deed (DOCX)",
+      "type": "SALE_DEED",
+      "level": "RESTRICTED",
+      "matched": 23,
+      "total": 23,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 1.37,
+      "redacted_pdf": true
+    },
+    {
+      "doc": "TN Sale Deed (scanned)",
+      "type": "SALE_DEED",
+      "level": "RESTRICTED",
+      "matched": 17,
+      "total": 20,
+      "misses": [
+        "sellers[0].address",
+        "buyers[0].address",
+        "property_description.extent"
+      ],
+      "punctuation_only": [
+        "sellers[0].address",
+        "buyers[0].address",
+        "property_description.extent"
+      ],
+      "time_s": 4.17,
+      "redacted_pdf": true
+    },
+    {
+      "doc": "Gazette Notification",
+      "type": "PUBLIC_NOTICE",
+      "level": "PUBLIC",
+      "matched": 5,
+      "total": 5,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 0.31
+    },
+    {
+      "doc": "Title Notice",
+      "type": "PUBLIC_NOTICE",
+      "level": "CONFIDENTIAL",
+      "matched": 5,
+      "total": 5,
+      "misses": [],
+      "punctuation_only": [],
+      "time_s": 0.23
+    }
+  ],
+  "pii": {
+    "person_tp": 46,
+    "person_fn": 2,
+    "person_trap_fp": 1,
+    "person_precision": 0.9787,
+    "person_recall": 0.9583,
+    "id_checks_passed": 7,
+    "id_checks_total": 7
+  },
+  "benchmark": {
+    "pages": 5,
+    "ocr_read_s": 2.5,
+    "classify_extract_ner_s": 1.52,
+    "redact_verify_s": 2.15,
+    "total_5page_scan_s": 6.16,
+    "redacted_produced": true,
+    "digital_3page_deed_s": 1.24
+  }
+}

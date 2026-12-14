@@ -3,7 +3,8 @@ from datetime import timedelta
 import pytest
 from cryptography.exceptions import InvalidTag
 
-from app.storage.vault import AESGCM, InMemoryVault
+from app.storage.crypto import AESGCM
+from app.storage.memory import InMemoryVault
 
 ORIGINALS = {"<PERSON_1>": "Priya Sharma", "<PHONE_NUMBER_1>": "9876543210"}
 

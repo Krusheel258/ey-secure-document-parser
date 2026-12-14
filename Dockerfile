@@ -10,6 +10,6 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY app ./app
 RUN useradd --create-home parser && mkdir -p /data && chown parser /data
 USER parser
-ENV PATH="/app/.venv/bin:$PATH" STORAGE_DIR=/data
+ENV PATH="/app/.venv/bin:$PATH" STORAGE_DIR=/data PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "30"]

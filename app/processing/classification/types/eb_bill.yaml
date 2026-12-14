@@ -1,8 +1,8 @@
 id: EB_BILL
-description: Electricity bill from an Indian distribution company (any board in extraction/electricity_bill/boards)
+description: Electricity bill from an Indian distribution company (configured in extraction/electricity_bill/rules.yaml)
 min_score: 5.0
 min_evidence: 3            # a deed that names its BESCOM connection and meter number is still a deed
-include_board_names: true  # "BESCOM", "TANGEDCO"… count as anchors, so a new board needs no edit here
+include_board_names: true  # board match_any names from electricity_bill/rules.yaml count as anchors
 signals:
   strong_anchors:
     weight: 3.0

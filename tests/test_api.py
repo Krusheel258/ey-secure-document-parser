@@ -77,7 +77,10 @@ def test_same_file_twice_gives_same_id_and_one_stored_file(client, tmp_path):
 
 
 def test_different_files_give_different_ids(client):
-    assert upload(client, content=b"a").json()["document_id"] != upload(client, content=b"b").json()["document_id"]
+    assert (
+        upload(client, content=b"%PDF-1.4\na").json()["document_id"]
+        != upload(client, content=b"%PDF-1.4\nb").json()["document_id"]
+    )
 
 
 @pytest.mark.parametrize("name", ["virus.exe", "notes.txt", "noextension"])
@@ -222,3 +225,10 @@ def test_every_documents_route_needs_a_key_but_probes_dont(tmp_path):
         assert client.post("/documents", files={"file": ("b.pdf", BILL)}, headers=anonymous).status_code == 401
         assert client.get("/health", headers=anonymous).status_code == 200
         assert client.get("/ready", headers=anonymous).status_code == 200
+
+
+def test_ui_page_and_swagger_with_api_key_auth(client):
+    assert "Secure Document Parser" in client.get("/").text
+    spec = client.get("/openapi.json").json()
+    assert "X-API-Key" in str(spec["components"]["securitySchemes"])
+    assert "delete" not in spec["paths"]["/documents/{document_id}"]

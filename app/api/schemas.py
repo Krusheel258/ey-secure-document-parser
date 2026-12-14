@@ -1,3 +1,5 @@
+"""Pydantic API response models separating public views from internal domain fields."""
+
 from datetime import datetime
 
 from pydantic import BaseModel
@@ -6,13 +8,37 @@ from app.domain.document import Document, Status
 
 
 class UploadResponse(BaseModel):
+    """Response returned when a document is accepted or queued for processing."""
+
     document_id: str
     status: Status
 
 
+class DocumentSummary(BaseModel):
+    """Compact document metadata returned by paginated list endpoints."""
+
+    document_id: str
+    file_type: str
+    size_bytes: int
+    status: Status
+    error: str | None
+    created_at: datetime
+
+    @classmethod
+    def of(cls, doc: Document) -> DocumentSummary:
+        """Build a ``DocumentSummary`` from a domain ``Document``."""
+        return cls(
+            document_id=doc.id,
+            file_type=doc.file_type,
+            size_bytes=doc.size_bytes,
+            status=doc.status,
+            error=doc.error,
+            created_at=doc.created_at,
+        )
+
+
 class DocumentView(BaseModel):
-    """What a client sees about a document. Built from the domain object, so internal fields
-    (hash, storage key) never leak by accident."""
+    """Full client representation of a document excluding internal hashes."""
 
     document_id: str
     file_type: str
@@ -24,7 +50,13 @@ class DocumentView(BaseModel):
 
     @classmethod
     def of(cls, doc: Document) -> DocumentView:
+        """Build a ``DocumentView`` from a domain ``Document``."""
         return cls(
-            document_id=doc.id, file_type=doc.file_type, size_bytes=doc.size_bytes, status=doc.status,
-            result=doc.result, error=doc.error, created_at=doc.created_at,
+            document_id=doc.id,
+            file_type=doc.file_type,
+            size_bytes=doc.size_bytes,
+            status=doc.status,
+            result=doc.result,
+            error=doc.error,
+            created_at=doc.created_at,
         )

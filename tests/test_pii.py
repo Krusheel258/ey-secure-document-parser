@@ -3,9 +3,12 @@ import json
 from collections import Counter
 
 import pandas as pd
+from presidio_analyzer import RecognizerResult
 
 from app.processing.extraction import tables
 from app.processing.privacy import pii
+from app.processing.privacy.engine import filter_hits
+from app.processing.privacy.tokens import Tokens
 
 VALID_AADHAAR = "9999 4105 7058"  # UIDAI sandbox test number: passes Verhoeff, belongs to no real person
 FAILING_AADHAAR = "4991 1866 5247"  # last digit changed: fails Verhoeff, like the synthetic test data must
@@ -18,7 +21,7 @@ def entities_in(text):
 def test_aadhaar_needs_the_checksum_or_its_label():
     assert "IN_AADHAAR" in entities_in(f"ID {VALID_AADHAAR}")
     assert "IN_AADHAAR" not in entities_in(f"ID {FAILING_AADHAAR}")  # a bare 12-digit number: checksum decides
-    assert "IN_AADHAAR" in entities_in(f"Aadhaar {FAILING_AADHAAR}")  # labelled: the brief's own fake data still counts
+    assert "IN_AADHAAR" in entities_in(f"Aadhaar {FAILING_AADHAAR}")  # Labelled fake Aadhaar still matches.
 
 
 def test_indian_mobile_is_a_phone_not_a_uk_nhs_number():
@@ -179,3 +182,23 @@ def test_an_address_column_is_personal_data():
 def test_a_name_with_one_ocr_slip_is_still_a_name_but_a_code_is_not():
     shape = pii.SHAPE["PERSON"]
     assert shape.fullmatch("Ramesh Ku1karni") and not shape.fullmatch("SBIN0001234") and not shape.fullmatch("7712345678")
+
+
+def test_a_name_running_into_an_office_line_is_cut_not_dropped():
+    text = "Ramesh Kumar\nBoard Office"
+    hit = RecognizerResult("PERSON", 0, len(text), 0.85)
+    kept = filter_hits([hit], text, Tokens())
+    assert [text[h.start:h.end] for h in kept] == ["Ramesh Kumar"]
+
+
+def test_the_shared_analyzer_gives_the_same_hits_under_concurrent_threads():
+    import concurrent.futures as cf
+
+    texts = [f"Sri Ramesh Kumar, residing at {i} Gandhi Street, phone 98765432{i:02d}" for i in range(12)]
+
+    def hits(t):
+        return sorted((h.entity_type, h.start, h.end) for h in pii.analyzer().analyze(t, language="en", entities=pii.ENTITIES))
+
+    alone = [hits(t) for t in texts]
+    with cf.ThreadPoolExecutor(4) as ex:
+        assert list(ex.map(hits, texts)) == alone

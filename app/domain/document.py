@@ -1,9 +1,13 @@
+"""Core document domain entity and classification/lifecycle enums."""
+
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 
 
 class Status(StrEnum):
+    """Processing lifecycle state of an uploaded document."""
+
     QUEUED = "QUEUED"
     PROCESSING = "PROCESSING"
     DONE = "DONE"
@@ -11,7 +15,8 @@ class Status(StrEnum):
 
 
 class DocumentType(StrEnum):
-    """Decides which fields are extracted (classification), never how sensitive the document is."""
+    """Recognized document family used to select extraction rules."""
+
     EB_BILL = "EB_BILL"
     SALE_DEED = "SALE_DEED"
     PUBLIC_NOTICE = "PUBLIC_NOTICE"
@@ -20,7 +25,8 @@ class DocumentType(StrEnum):
 
 
 class SensitivityLevel(StrEnum):
-    """Least to most sensitive: the order matters, the strictest level that applies wins."""
+    """Ordered sensitivity tiers from least to most restrictive."""
+
     PUBLIC = "PUBLIC"
     INTERNAL = "INTERNAL"
     CONFIDENTIAL = "CONFIDENTIAL"
@@ -28,15 +34,20 @@ class SensitivityLevel(StrEnum):
 
     @property
     def rank(self) -> int:
+        """Numeric ordering index used when taking the strictest level."""
         return list(SensitivityLevel).index(self)
 
 
 @dataclass
 class Document:
-    """Metadata about one upload. The file's bytes live in the FileStore, not here."""
+    """Metadata and redacted processing outcome for a single upload.
+
+    Raw file bytes reside in ``FileStore`` rather than the entity; original
+    filenames are intentionally excluded to avoid storing PII in metadata.
+    """
 
     id: str
-    file_type: str  # ".pdf", ".csv"...; the filename itself is not kept, it can hold PII ("Ramesh_Aadhaar.pdf")
+    file_type: str
     sha256: str
     size_bytes: int
     status: Status = Status.QUEUED

@@ -1,23 +1,27 @@
 """The worker loop on its own, driven by a scripted queue: no threads, no sleeps."""
 from datetime import timedelta
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 from app.domain.document import Document, Status
 from app.processing.worker import ProcessingWorker
-from app.queueing.job_queue import Job
-from app.storage.document_repository import InMemoryDocumentRepository
 from app.storage.file_store import LocalFileStore
-from app.storage.vault import AESGCM, InMemoryVault
+from app.storage.memory import InMemoryDocumentRepository, InMemoryVault
+from app.storage.protocols import Job
 
 
 class ScriptedQueue:
     def __init__(self, *jobs):
-        self.jobs, self.acked = list(jobs), []
+        self.jobs, self.acked, self.nacked = list(jobs), [], []
 
     def dequeue(self):
         return self.jobs.pop(0) if self.jobs else None
 
     def done(self, doc_id):
         self.acked.append(doc_id)
+
+    def nack(self, doc_id, delay_s=0.0):
+        self.nacked.append((doc_id, delay_s))
 
     def enqueue(self, doc_id): ...
     def close(self): ...

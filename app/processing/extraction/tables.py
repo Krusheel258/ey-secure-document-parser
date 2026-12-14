@@ -1,92 +1,130 @@
-"""Structured files (CSV / XLSX / JSON) → tables → PII columns masked. Deterministic, no LLM (brief §4.3)."""
+"""Deterministic tabular ingestion and PII masking for CSV, XLSX, and JSON."""
 
 import io
 import json
+import zipfile
 from collections import Counter
 
 import pandas as pd
 
 from app.domain.document import DocumentType
+from app.processing.models import FieldConfidence, ProcessingResult
 from app.processing.privacy import pii, sensitivity
 
 STRUCTURED_TYPES = {".csv", ".xlsx", ".json"}
+MAX_INLINE_ROWS = 5000
+MAX_XLSX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+
+
+class BadStructuredFile(ValueError):
+    """Raised when a CSV, XLSX, or JSON payload is malformed or unsafe."""
+
+
+def _check_xlsx_budget(content: bytes) -> None:
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        declared = sum(info.file_size for info in z.infolist())
+        if declared > MAX_XLSX_UNCOMPRESSED_BYTES:
+            raise BadStructuredFile("XlsxTooLarge")
+        total = 0
+        for info in z.infolist():
+            with z.open(info) as entry:
+                while chunk := entry.read(65536):
+                    total += len(chunk)
+                    if total > MAX_XLSX_UNCOMPRESSED_BYTES:
+                        raise BadStructuredFile("XlsxTooLarge")
 
 
 def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
-    """Every format becomes {table name: DataFrame of strings}.
-    str keeps leading zeros and stops 9876543210 → 9.87e9."""
-    if file_type == ".csv":
-        return {"csv": pd.read_csv(io.BytesIO(content), dtype=str, keep_default_na=False)}
-    if file_type == ".xlsx":
-        return pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=str, keep_default_na=False)
-    # else a missing field turns 9876543210 into "9876543210.0"
-    data = json.loads(content, parse_int=str, parse_float=str)
-    # shortcut: nested objects flatten to "address.city" columns; lists stay one text cell and get the cell scan
-    return {"json": pd.json_normalize(data if isinstance(data, list) else [data]).fillna("").astype(str)}
+    """Parse structured bytes into a mapping of table name to stringified DataFrame."""
+    try:
+        if file_type == ".csv":
+            return {"csv": pd.read_csv(io.BytesIO(content), dtype=str, keep_default_na=False)}
+        if file_type == ".xlsx":
+            _check_xlsx_budget(content)
+            return pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=str, keep_default_na=False)
+        # numbers as strings: else a missing field turns 9876543210 into "9876543210.0"
+        data = json.loads(content.decode("utf-8-sig"), parse_int=str, parse_float=str)
+        rows = data if isinstance(data, list) else [data]
+        # shortcut: nested objects flatten to "address.city" columns; lists stay one text cell and get the cell scan
+        return {"json": pd.json_normalize(rows).fillna("").astype(str)}
+    except BadStructuredFile:
+        raise
+    except Exception as e:  # noqa: BLE001 Never leak raw file fragments in parser errors.
+        raise BadStructuredFile(type(e).__name__) from None
 
 
 def mask_table(df: pd.DataFrame, counts: Counter, tokens: pii.Tokens) -> list[dict]:
-    """The data decides, cheapest check first: long numbers → value vote (model) → header as a last resort.
-    Any of those masks the whole column (catching cells the model missed); otherwise each cell is scanned."""
+    """Detect and redact PII across columns and cells of ``df`` in place."""
     schema = []
     for col in df.columns:
         values = df[col].tolist()
-        hint = pii.entity_from_header(str(col))  # only names or backs up what the data says: a header can lie
+        hint = pii.entity_from_header(str(col))
         entity, detected_by = pii.entity_from_numbers(values), "numbers"
         if entity and hint in pii.NUMBER_ENTITIES:
-            entity = hint  # data says "ID column", header says which kind: Aadhaar gets every digit masked, not a token
+            entity = hint
         if entity is None:
             entity, detected_by = pii.entity_from_values(values), "values"
         if entity is None and hint:
-            entity, detected_by = hint, "header"  # data found nothing: addresses, pincodes, an empty column
+            entity, detected_by = hint, "header"
         if entity:
             df[col] = [pii.mask_value(entity, v, tokens) for v in values]
             counts[entity] += sum(1 for v in values if v.strip())
         else:
-            # shortcut: NER on every cell is slow for 100k-row files; batch it (BatchAnalyzerEngine) at the scale step
-            found = Counter()
-            masked = []
-            for v in values:
-                text, c = pii.redact_text(v, tokens) if v.strip() else (v, Counter())
-                masked.append(text)
-                found += c
+            masked, found = pii.redact_texts(values, tokens)
             df[col] = masked
             counts.update(found)
             detected_by = "cells" if found else None
         schema.append({"column": _header(str(col), entity, counts, tokens), "pii_entity": entity,
                        "detected_by": detected_by})
-    df.columns = [c["column"] for c in schema]  # record keys = the redacted headers
+    df.columns = [c["column"] for c in schema]
     return schema
 
 
 def _header(name: str, entity: str | None, counts: Counter, tokens: pii.Tokens) -> str:
-    """A CSV without a header row makes its first data row the column names: a header can be PII too.
-    One that looks like its own column's values is masked like them; any other is scanned like free text."""
     if entity and (pii.entity_from_numbers([name]) or pii.entity_from_values([name]) == entity):
         counts[entity] += 1
         return pii.mask_value(entity, name, tokens)
-    return pii.redact_strings(name, tokens, counts, pii.LABEL_ENTITIES)  # a name header: caught above
+    return pii.redact_strings(name, tokens, counts, pii.LABEL_ENTITIES)
 
 
-def process(file_type: str, content: bytes) -> tuple[dict, dict[str, str]]:
-    """Returns (result with tokens, token → original for the vault)."""
+def process(file_type: str, content: bytes, max_inline_rows: int = MAX_INLINE_ROWS) -> tuple[dict, dict[str, str]]:
+    """Parse, mask PII, score sensitivity, and serialize a structured dataset."""
     counts, tokens = Counter(), pii.Tokens()
     tables = []
+    warnings: list[str] = []
+    total_rows = 0
     for name, df in parse(file_type, content).items():
         schema = mask_table(df, counts, tokens)
-        # shortcut: masked rows live in doc.result (memory); for big files write them to the FileStore instead
-        # sheet names too
-        tables.append({"name": pii.redact_strings(str(name), tokens, counts, pii.LABEL_ENTITIES), "schema": schema,
-                       "records": df.to_dict(orient="records")})
+        row_count = len(df)
+        total_rows += row_count
+        truncated = row_count > max_inline_rows
+        if truncated:
+            warnings.append(f"table truncated to {max_inline_rows} of {row_count} rows")
+        shown_df = df.iloc[:max_inline_rows] if truncated else df
+        table_entry = {
+            "name": pii.redact_strings(str(name), tokens, counts, pii.LABEL_ENTITIES),
+            "schema": schema,
+            "records": shown_df.to_dict(orient="records"),
+        }
+        if truncated:
+            table_entry["truncated"] = True
+            table_entry["total_rows"] = row_count
+        tables.append(table_entry)
+
     level, why = sensitivity.level(set(counts) | tokens.found, "", DocumentType.STRUCTURED_DATA)
     trace = [
-        {"stage": "parse", "tables": len(tables), "rows": sum(len(t["records"]) for t in tables)},
+        {"stage": "parse", "tables": len(tables), "rows": total_rows},
         {"stage": "detect_pii", "entities": dict(counts)},
         {"stage": "tokenize", "tokens": len(tokens.originals)},
         {"stage": "sensitivity", "level": level, "rule": why},
     ]
-    result = {"document_type": DocumentType.STRUCTURED_DATA, "sensitivity_level": level,
-              "extracted_fields": {"tables": tables},
-              "field_confidence": {"tables": {"confidence": 1.0, "source": "deterministic"}},  # parsed, not guessed
-              "redaction_counts": dict(counts), "processing_trace": trace}
-    return pii.apply_level(result, tokens, level), tokens.originals  # the level's redaction rules, as for PDFs
+    result = ProcessingResult(
+        document_type=DocumentType.STRUCTURED_DATA,
+        sensitivity_level=level,
+        extracted_fields={"tables": tables},
+        field_confidence={"tables": FieldConfidence(confidence=1.0, source="deterministic")},
+        warnings=warnings,
+        redaction_counts=dict(counts),
+        processing_trace=trace,
+    ).model_dump(mode="json")
+    return pii.apply_level(result, tokens, level), tokens.originals

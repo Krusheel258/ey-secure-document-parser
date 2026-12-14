@@ -28,7 +28,12 @@ header_hints:
   zip: IN_PINCODE
 person_header_words: [name, person]  # "account_holder_name" is a person…
 not_a_person: [bank, branch, company, product, file, scheme, board]  # …"bank_name" is not
+# NER often tags an office name as PERSON ("Electricity Board"); a PERSON hit holding one of these words is dropped.
+org_words: [ministry, department, government, authority, commission, board, corporation, directorate,
+            company, limited, ltd, court, tribunal, council, university, bank, secretariat]
 
+# Context rules match values immediately following labels to catch IDs with non-standard checksums,
+# street addresses, and honorific-prefixed Indian names with higher priority than generic NER.
 # Context rules: a value right after its label ("Aadhaar No. 2345 …", "residing at …", "Thiru Ramesh"). Only the
 # value is reported, so the label stays readable. They catch what patterns and NER miss: invalid-checksum Aadhaars
 # (the brief's own fake data), street addresses, names after Indian honorifics. The score beats Presidio's guesses,
