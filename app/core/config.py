@@ -25,3 +25,6 @@ class Settings(BaseSettings):
     llm_base_url: str = ""   # overrides the preset: self-hosted vLLM, Azure, a proxy…
     llm_extra_body: dict = {}  # vendor-specific request fields as JSON, e.g. {"reasoning_effort": "low"}
     api_keys: dict[str, str] = {}  # API key → role; env API_KEYS as JSON: {"k-123": "rehydrator"}
+    run_worker: bool = True  # set False on API-only replicas when running `python -m app.worker` separately
+    worker_concurrency: int = 1  # number of worker threads when run_worker is True
+    max_inline_table_rows: int = 5000  # cap rows returned in JSONB result for massive spreadsheets

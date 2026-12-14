@@ -77,7 +77,7 @@ def main() -> None:
         return smoke(files)
     env = {**os.environ, "API_KEYS": json.dumps({KEY: "rehydrator"}), "STORAGE_DIR": tempfile.mkdtemp(),
            "VAULT_MASTER_KEY": base64.b64encode(os.urandom(32)).decode()}
-    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT)],
+    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--port", str(PORT)],
                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(100):  # spaCy loads on first use, the server itself starts in about a second

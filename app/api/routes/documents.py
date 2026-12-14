@@ -1,9 +1,10 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
 
 from app.api.auth import REHYDRATOR, caller
-from app.api.schemas import DocumentView, UploadResponse
+from app.api.schemas import DocumentSummary, DocumentView, UploadResponse
+from app.domain.document import Status
 from app.services.document_service import DocumentService
 
 router = APIRouter(dependencies=[Depends(caller)])  # every route here needs a known key
@@ -24,17 +25,43 @@ def upload(file: UploadFile, request: Request) -> UploadResponse:
     return UploadResponse(document_id=doc.id, status=doc.status)
 
 
+@router.get("/documents")
+def list_documents(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    status: Status | None = None,
+) -> list[DocumentSummary]:
+    return [DocumentSummary.of(d) for d in service(request).list_documents(limit=limit, offset=offset, status=status)]
+
+
 @router.get("/documents/{document_id}")
 def get_document(document_id: str, request: Request, rehydrate: bool = False) -> DocumentView:
+    svc = service(request)
     if not rehydrate:
-        return DocumentView.of(service(request).get(document_id))
+        return DocumentView.of(svc.get(document_id))
     if request.state.role != REHYDRATOR:
         raise HTTPException(403, "This key may not see original values")
-    doc = service(request).rehydrated(document_id)  # first: a 404 must not be audited as "seen"
     actor = f"{request.state.role}:{request.state.key_id}"  # which key saw raw PII, never the values
-    audit.info("document %s rehydrated by %s", document_id, actor)
-    request.app.state.repo.audit("rehydrate", document_id, actor)
+    doc = svc.rehydrated(document_id, actor=actor)
+    if doc.status == Status.DONE:
+        audit.info("document %s rehydrated by %s", document_id, actor)
     return DocumentView.of(doc)
+
+
+@router.post("/documents/{document_id}/retry", status_code=202)
+def retry_document(document_id: str, request: Request) -> UploadResponse:
+    actor = f"{request.state.role}:{request.state.key_id}"
+    doc = service(request).retry(document_id, actor=actor)
+    return UploadResponse(document_id=doc.id, status=doc.status)
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+def delete_document(document_id: str, request: Request) -> Response:
+    actor = f"{request.state.role}:{request.state.key_id}"
+    service(request).delete_document(document_id, actor=actor)
+    audit.info("document %s deleted by %s", document_id, actor)
+    return Response(status_code=204)
 
 
 @router.get("/documents/{document_id}/redacted")
@@ -43,4 +70,3 @@ def get_redacted_file(document_id: str, request: Request) -> Response:
     content = service(request).redacted_file(document_id)
     return Response(content, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{document_id}-redacted.pdf"'})
-

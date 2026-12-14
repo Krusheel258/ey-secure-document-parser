@@ -2,6 +2,7 @@
 main.py picks this when DATABASE_URL is set. One connection pool, shared by the API threads and the worker."""
 import json
 import threading
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -46,17 +47,36 @@ class PostgresDocumentRepository:
             row = conn.execute("SELECT * FROM documents WHERE id = %s", (doc_id,)).fetchone()
         return _document(row) if row else None
 
+    def list(self, limit: int = 50, offset: int = 0, status: Status | None = None) -> list[Document]:
+        with self._pool.connection() as conn:
+            if status is not None:
+                rows = conn.execute(
+                    "SELECT * FROM documents WHERE status = %s ORDER BY created_at DESC LIMIT %s OFFSET %s",
+                    (status, limit, offset),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM documents ORDER BY created_at DESC LIMIT %s OFFSET %s",
+                    (limit, offset),
+                ).fetchall()
+        return [_document(r) for r in rows]
+
     def update(self, doc: Document) -> None:
         with self._pool.connection() as conn:
             conn.execute("UPDATE documents SET status = %s, result = %s, error = %s WHERE id = %s",
                          (doc.status, Jsonb(doc.result) if doc.result is not None else None, doc.error, doc.id))
 
     def record_llm_calls(self, doc_id: str, calls: list[dict]) -> None:
-        with self._pool.connection() as conn, conn.cursor() as cur:
+        with self._pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             cur.execute("DELETE FROM llm_calls WHERE doc_id = %s", (doc_id,))  # a re-run job replaces, not adds
-            cur.executemany(f"INSERT INTO llm_calls (doc_id, {', '.join(LLM_COLUMNS)})"
-                            f" VALUES (%s, {', '.join(['%s'] * len(LLM_COLUMNS))})",
-                            [(doc_id, *(c.get(k) for k in LLM_COLUMNS)) for c in calls])
+            if calls:
+                cols = ", ".join(LLM_COLUMNS)
+                placeholders = ", ".join(["%s"] * len(LLM_COLUMNS))
+                # LLM_COLUMNS is a module constant, not user input.
+                cur.executemany(  # noqa: S608
+                    f"INSERT INTO llm_calls (doc_id, {cols}) VALUES (%s, {placeholders})",
+                    [(doc_id, *(c.get(k) for k in LLM_COLUMNS)) for c in calls],
+                )
 
     def audit(self, event: str, doc_id: str | None, actor: str | None) -> None:
         with self._pool.connection() as conn:
@@ -67,21 +87,31 @@ class PostgresDocumentRepository:
             return [r["id"] for r in conn.execute("SELECT id FROM documents WHERE created_at < %s", (cutoff,))]
 
     def delete(self, doc_id: str) -> None:
-        with self._pool.connection() as conn:
+        with self._pool.connection() as conn, conn.transaction():
             conn.execute("DELETE FROM documents WHERE id = %s", (doc_id,))
             conn.execute("DELETE FROM jobs WHERE doc_id = %s", (doc_id,))
 
     def stats(self) -> dict:
         with self._pool.connection() as conn:
-            q = lambda sql: {r["k"]: r["n"] for r in conn.execute(sql)}
+            def q(sql: str) -> dict:
+                return {r["k"]: r["n"] for r in conn.execute(sql)}
+
+            redactions: Counter[str] = Counter()
+            for r in conn.execute("SELECT result->'redaction_counts' AS rc FROM documents"
+                                  " WHERE result IS NOT NULL AND result ? 'redaction_counts'"):
+                for k, v in (r["rc"] or {}).items():
+                    redactions[k] += int(v)
             return {
                 "documents_by_status": q("SELECT status AS k, count(*) AS n FROM documents GROUP BY 1"),
                 "documents_by_type": q("SELECT result->>'document_type' AS k, count(*) AS n FROM documents"
                                        " WHERE result IS NOT NULL GROUP BY 1"),
                 "documents_by_sensitivity": q("SELECT result->>'sensitivity_level' AS k, count(*) AS n FROM documents"
                                               " WHERE result IS NOT NULL GROUP BY 1"),
+                "redaction_counts": dict(redactions),
                 "llm_calls_by_outcome": q("SELECT outcome AS k, count(*) AS n FROM llm_calls GROUP BY 1"),
                 "jobs_waiting": conn.execute("SELECT count(*) AS n FROM jobs WHERE claimed_at IS NULL").fetchone()["n"],
+                "jobs_dead": conn.execute("SELECT count(*) AS n FROM documents WHERE status = %s",
+                                          (Status.FAILED,)).fetchone()["n"],
             }
 
 
@@ -101,7 +131,7 @@ class PostgresVault:
         data_key = AESGCM.generate_key(bit_length=256)
         blob = seal(AESGCM(data_key), json.dumps(originals).encode(), doc_id)
         wrapped = seal(self._master, data_key, doc_id)
-        with self._pool.connection() as conn:
+        with self._pool.connection() as conn, conn.transaction():
             conn.execute("INSERT INTO vault_ciphertexts VALUES (%s, %s) ON CONFLICT (doc_id) DO UPDATE"
                          " SET ciphertext = EXCLUDED.ciphertext", (doc_id, blob))
             conn.execute("INSERT INTO vault_keys VALUES (%s, %s, %s) ON CONFLICT (doc_id) DO UPDATE"
@@ -119,9 +149,18 @@ class PostgresVault:
         return json.loads(unseal(AESGCM(data_key), row["ciphertext"], doc_id))
 
     def delete(self, doc_id: str) -> None:
-        with self._pool.connection() as conn:
+        with self._pool.connection() as conn, conn.transaction():
             conn.execute("DELETE FROM vault_keys WHERE doc_id = %s", (doc_id,))  # the key is what matters
             conn.execute("DELETE FROM vault_ciphertexts WHERE doc_id = %s", (doc_id,))
+
+    def purge_expired(self, now: datetime | None = None) -> int:
+        cutoff = now or datetime.now(UTC)
+        with self._pool.connection() as conn, conn.transaction():
+            rows = conn.execute("DELETE FROM vault_keys WHERE expires_at <= %s RETURNING doc_id", (cutoff,)).fetchall()
+            if rows:
+                ids = [r["doc_id"] for r in rows]
+                conn.execute("DELETE FROM vault_ciphertexts WHERE doc_id = ANY(%s)", (ids,))
+            return len(rows)
 
 
 class PostgresJobQueue:

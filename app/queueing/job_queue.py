@@ -27,7 +27,10 @@ class InMemoryJobQueue:
 
     def dequeue(self) -> Job | None:
         doc_id = self._queue.get()
-        return Job(doc_id, 1) if doc_id is not None else None
+        if doc_id is None:
+            self._queue.put(None)  # wake any other waiting worker threads on shutdown
+            return None
+        return Job(doc_id, 1)
 
     def done(self, doc_id: str) -> None:
         pass  # nothing to re-pick: a crash loses the whole in-memory queue anyway

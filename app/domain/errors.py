@@ -20,3 +20,7 @@ class DocumentNotFound(DomainError):
 
 class VaultEntryGone(DomainError):
     """Retention ran out or the document was deleted: the originals are shredded."""
+
+
+class InvalidStateError(DomainError):
+    """Operation not allowed in the document's current lifecycle state."""

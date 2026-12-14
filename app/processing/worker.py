@@ -15,32 +15,38 @@ Pipeline = Callable[[Document, bytes], tuple[dict, dict[str, str], bytes | None]
 
 
 class ProcessingWorker:
-    """Background consumer: takes document ids off the JobQueue, loads the file, runs the pipeline,
-    and records the outcome. One thread, one document at a time (scaling out: docs/SCALING-AND-FUTURE.md)."""
+    """Background consumer pool: claims document ids off the JobQueue, loads the file, runs the pipeline,
+    and records the outcome. Supports configurable thread concurrency; scale across processes via `python -m app.worker`."""
     MAX_ATTEMPTS = 3  # a job claimed this often crashed the worker every time (OOM, kill): fail it, don't loop
     BACKOFF_S = 2.0   # after an infrastructure error (DB down), before trying again
 
     def __init__(self, repo: DocumentRepository, files: FileStore, jobs: JobQueue, vault: Vault,
-                 pipeline: Pipeline) -> None:
+                 pipeline: Pipeline, concurrency: int = 1) -> None:
         self._repo = repo
         self._vault = vault
         self._files = files
         self._jobs = jobs
         self._pipeline = pipeline
+        self._concurrency = max(1, concurrency)
         self._stopping = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="processing-worker", daemon=True)
+        self._threads = [
+            threading.Thread(target=self._run, name=f"processing-worker-{i}", daemon=True)
+            for i in range(self._concurrency)
+        ]
 
     @property
     def alive(self) -> bool:
-        return self._thread.is_alive()
+        return any(t.is_alive() for t in self._threads)
 
     def start(self) -> None:
-        self._thread.start()
+        for t in self._threads:
+            t.start()
 
     def stop(self) -> None:
         self._stopping.set()
         self._jobs.close()
-        self._thread.join(timeout=5)
+        for t in self._threads:
+            t.join(timeout=5)
 
     def _run(self) -> None:
         while not self._stopping.is_set():
@@ -62,7 +68,7 @@ class ProcessingWorker:
     def _process(self, doc_id: str) -> None:
         doc = self._repo.get(doc_id)
         if doc is None:
-            return  # deleted (retention) while it waited
+            return  # deleted (retention or user erasure) while it waited
         doc.status = Status.PROCESSING
         self._repo.update(doc)
         try:
@@ -73,6 +79,8 @@ class ProcessingWorker:
             doc.status, doc.error = Status.FAILED, type(e).__name__
             self._repo.update(doc)
             return
+        if self._repo.get(doc_id) is None:
+            return  # deleted during processing: do not re-create orphaned vault/file artifacts
         self._vault.put(doc_id, originals)  # before DONE: a DONE document can always be rehydrated
         if redacted is not None:
             self._files.put(redacted_key(doc_id), redacted)

@@ -1,4 +1,5 @@
 import base64
+import binascii
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -7,7 +8,7 @@ from functools import partial
 
 from fastapi import FastAPI
 
-from app.api.errors import register_error_handling
+from app.api.errors import RequestIdFilter, register_error_handling
 from app.api.routes import documents, health
 from app.core.config import Settings
 from app.processing.classification import classifier
@@ -25,17 +26,38 @@ from app.services.document_service import DocumentService
 from app.storage import postgres
 from app.storage.document_repository import InMemoryDocumentRepository
 from app.storage.file_store import LocalFileStore
-from app.storage.vault import AESGCM, InMemoryVault
+from app.storage.vault import AESGCM, InMemoryVault, derive_subkey
+
+
+def _configure_logging() -> None:
+    root = logging.getLogger()
+    if not root.handlers:
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s %(levelname)s [req=%(request_id)s] %(name)s: %(message)s",
+        )
+    filt = RequestIdFilter()
+    for handler in root.handlers:
+        if not any(isinstance(f, RequestIdFilter) for f in handler.filters):
+            handler.addFilter(filt)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.worker.start()  # the worker runs for the app's whole life
+    pii.warmup()
+    app.state.models_ready = True
     stop = threading.Event()
-    threading.Thread(target=_sweep, args=(app, stop), name="retention-sweeper", daemon=True).start()
-    yield
-    stop.set()
-    app.state.worker.stop()
+    if app.state.settings.run_worker:
+        app.state.worker.start()
+        threading.Thread(target=_sweep, args=(app, stop), name="retention-sweeper", daemon=True).start()
+    try:
+        yield
+    finally:
+        stop.set()
+        if app.state.settings.run_worker:
+            app.state.worker.stop()
+        if getattr(app.state, "pool", None) is not None:
+            app.state.pool.close()
 
 
 def _sweep(app: FastAPI, stop: threading.Event) -> None:
@@ -52,27 +74,33 @@ def _sweep(app: FastAPI, stop: threading.Event) -> None:
 
 def create_app(settings: Settings | None = None, pipeline: Pipeline | None = None) -> FastAPI:
     """Wiring only: build each piece once and hand it to whoever needs it.
-    Swapping in Postgres/S3 later means changing the lines below, nothing else.
-    Bad config (rule files, LLM provider, missing master key) fails here, at startup, not on the first document."""
+    Bad config (rule files, LLM provider, missing/invalid master key) fails here at startup."""
+    _configure_logging()
     settings = settings or Settings()
     _check_rule_files()
     master_key = _master_key(settings)
+    file_key = derive_subkey(master_key, "file-store")
+    vault_key = derive_subkey(master_key, "vault")
+
     pipeline = pipeline or partial(run_pipeline, gateway=LlmGateway(from_settings(settings)))
-    files = LocalFileStore(settings.storage_dir, master_key)
+    files = LocalFileStore(settings.storage_dir, file_key)
     retention = timedelta(days=settings.retention_days)
+    pool = None
     if settings.database_url:
         pool = postgres.connect(settings.database_url)
         repo, jobs = postgres.PostgresDocumentRepository(pool), postgres.PostgresJobQueue(pool)
-        vault = postgres.PostgresVault(pool, master_key, retention)
+        vault = postgres.PostgresVault(pool, vault_key, retention)
     else:
         logging.getLogger(__name__).warning("DATABASE_URL not set: records, vault and queue live in memory (dev only)")
-        repo, jobs, vault = InMemoryDocumentRepository(), InMemoryJobQueue(), InMemoryVault(master_key, retention)
+        repo, jobs, vault = InMemoryDocumentRepository(), InMemoryJobQueue(), InMemoryVault(vault_key, retention)
 
     app = FastAPI(title="EY Secure Document Parser", lifespan=lifespan)
     max_bytes = settings.max_upload_mb * 1024 * 1024
     app.state.document_service = DocumentService(repo, files, jobs, vault, max_bytes=max_bytes)
-    app.state.worker = ProcessingWorker(repo, files, jobs, vault, pipeline)
+    app.state.worker = ProcessingWorker(repo, files, jobs, vault, pipeline, concurrency=settings.worker_concurrency)
     app.state.jobs = jobs
+    app.state.pool = pool
+    app.state.models_ready = False
     app.state.api_keys = settings.api_keys
     if not settings.api_keys:
         logging.getLogger(__name__).warning(
@@ -95,13 +123,15 @@ def _check_rule_files() -> None:
 
 def _master_key(settings: Settings) -> bytes:
     if settings.vault_master_key:
-        return base64.b64decode(settings.vault_master_key)
+        try:
+            key = base64.b64decode(settings.vault_master_key, validate=True)
+        except (ValueError, binascii.Error) as e:
+            raise ValueError("VAULT_MASTER_KEY must be valid base64") from e
+        if len(key) != 32:
+            raise ValueError(f"VAULT_MASTER_KEY must decode to 32 bytes for AES-256 (got {len(key)})")
+        return key
     if settings.database_url:  # durable records with a random key = every stored file unreadable after a restart
         raise ValueError("VAULT_MASTER_KEY is required when DATABASE_URL is set (base64 of 32 random bytes)")
     logging.getLogger(__name__).warning(
         "VAULT_MASTER_KEY not set: using a random key, the vault and stored files won't survive a restart")
     return AESGCM.generate_key(bit_length=256)
-
-
-logging.basicConfig(level=logging.INFO)  # else Python drops INFO lines, including the rehydrate audit trail
-app = create_app()

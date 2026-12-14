@@ -3,7 +3,7 @@ from datetime import datetime
 from threading import Lock
 from typing import Protocol
 
-from app.domain.document import Document
+from app.domain.document import Document, Status
 
 
 class DocumentRepository(Protocol):
@@ -12,6 +12,7 @@ class DocumentRepository(Protocol):
 
     def add(self, doc: Document) -> Document: ...
     def get(self, doc_id: str) -> Document | None: ...
+    def list(self, limit: int = 50, offset: int = 0, status: Status | None = None) -> list[Document]: ...
     def update(self, doc: Document) -> None: ...
     def record_llm_calls(self, doc_id: str, calls: list[dict]) -> None: ...
     def audit(self, event: str, doc_id: str | None, actor: str | None) -> None: ...
@@ -40,20 +41,32 @@ class InMemoryDocumentRepository:
             return doc
 
     def get(self, doc_id: str) -> Document | None:
-        return self._by_id.get(doc_id)
+        with self._lock:
+            return self._by_id.get(doc_id)
+
+    def list(self, limit: int = 50, offset: int = 0, status: Status | None = None) -> list[Document]:
+        with self._lock:
+            docs = sorted(self._by_id.values(), key=lambda d: d.created_at, reverse=True)
+            if status is not None:
+                docs = [d for d in docs if d.status == status]
+            return docs[offset:offset + limit]
 
     def update(self, doc: Document) -> None:
         with self._lock:
             self._by_id[doc.id] = doc
 
     def record_llm_calls(self, doc_id: str, calls: list[dict]) -> None:
-        self.llm_calls += [{"doc_id": doc_id, **c} for c in calls]
+        with self._lock:
+            self.llm_calls = [c for c in self.llm_calls if c.get("doc_id") != doc_id]
+            self.llm_calls += [{"doc_id": doc_id, **c} for c in calls]
 
     def audit(self, event: str, doc_id: str | None, actor: str | None) -> None:
-        self.audit_events.append((event, doc_id, actor))
+        with self._lock:
+            self.audit_events.append((event, doc_id, actor))
 
     def created_before(self, cutoff: datetime) -> list[str]:
-        return [d.id for d in list(self._by_id.values()) if d.created_at < cutoff]
+        with self._lock:
+            return [d.id for d in self._by_id.values() if d.created_at < cutoff]
 
     def delete(self, doc_id: str) -> None:
         with self._lock:
@@ -61,12 +74,20 @@ class InMemoryDocumentRepository:
                 self._id_by_hash.pop(doc.sha256, None)
 
     def stats(self) -> dict:
-        docs = list(self._by_id.values())
+        with self._lock:
+            docs = list(self._by_id.values())
+            calls = list(self.llm_calls)
         results = [d.result for d in docs if d.result]
+        redactions: Counter[str] = Counter()
+        for r in results:
+            for k, v in (r.get("redaction_counts") or {}).items():
+                redactions[k] += int(v)
         return {
             "documents_by_status": dict(Counter(str(d.status) for d in docs)),
             "documents_by_type": dict(Counter(r.get("document_type") for r in results)),
             "documents_by_sensitivity": dict(Counter(r.get("sensitivity_level") for r in results)),
-            "llm_calls_by_outcome": dict(Counter(c["outcome"] for c in self.llm_calls)),
+            "redaction_counts": dict(redactions),
+            "llm_calls_by_outcome": dict(Counter(c["outcome"] for c in calls)),
             "jobs_waiting": None,  # an in-memory queue has no count worth reporting
+            "jobs_dead": None,
         }

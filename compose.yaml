@@ -22,6 +22,7 @@ services:
     environment:
       DATABASE_URL: postgresql://parser:${POSTGRES_PASSWORD:-parser}@db:5432/parser
       STORAGE_DIR: /data
+      RUN_WORKER: ${RUN_WORKER:-true}
     volumes: [files:/data]
     ports: ["8000:8000"]
     depends_on:
@@ -29,6 +30,20 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
       interval: 10s
+
+  worker:
+    build: .
+    profiles: ["scaled"]
+    command: ["python", "-m", "app.worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://parser:${POSTGRES_PASSWORD:-parser}@db:5432/parser
+      STORAGE_DIR: /data
+    volumes: [files:/data]
+    depends_on:
+      db: {condition: service_healthy}
 
 volumes:
   pgdata:
