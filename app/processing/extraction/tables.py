@@ -62,7 +62,7 @@ def _header(name: str, entity: str | None, counts: Counter, tokens: pii.Tokens) 
     if entity and (pii.entity_from_numbers([name]) or pii.entity_from_values([name]) == entity):
         counts[entity] += 1
         return pii.mask_value(entity, name, tokens)
-    return pii.redact_strings(name, tokens, counts)
+    return pii.redact_strings(name, tokens, counts, pii.LABEL_ENTITIES)  # a name header: caught above
 
 
 def process(file_type: str, content: bytes) -> tuple[dict, dict[str, str]]:
@@ -72,7 +72,7 @@ def process(file_type: str, content: bytes) -> tuple[dict, dict[str, str]]:
     for name, df in parse(file_type, content).items():
         schema = mask_table(df, counts, tokens)
         # shortcut: masked rows live in doc.result (memory); for big files write them to the FileStore instead
-        tables.append({"name": pii.redact_strings(str(name), tokens, counts), "schema": schema,  # sheet names too
+        tables.append({"name": pii.redact_strings(str(name), tokens, counts, pii.LABEL_ENTITIES), "schema": schema,  # sheet names too
                        "records": df.to_dict(orient="records")})
     level, why = sensitivity.level(set(counts) | tokens.found, "", "STRUCTURED_DATA")
     trace = [

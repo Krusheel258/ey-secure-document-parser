@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
     "cryptography>=50.0.2",
-    "en-core-web-lg",
+    "en-core-web-trf",  # PERSON model: chosen by the bake-off (eval/ner_bakeoff.py, D61)
     "fastapi>=0.168.0",
     "numpy>=2.4.6",
     "openpyxl>=3.1.5",
@@ -25,7 +25,7 @@ dev = [
     "pytest>=9.2.0",
 ]
 eval = [
-    "en-core-web-trf",
+    "en-core-web-lg",  # the old model, kept for the bake-off only
     "gliner>=0.2.30",
 ]
 

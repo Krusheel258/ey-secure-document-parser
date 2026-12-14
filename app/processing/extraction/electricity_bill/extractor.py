@@ -116,7 +116,8 @@ def find_values(text: str) -> list[dict]:
     entities = [*{r.supported_entities[0] for r in VALUE_RECOGNIZERS}, "PERSON"]
     line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
     values, boundary = [], {}  # boundary: line → where the last typed value on it ended
-    for hit in sorted(_engine().analyze(text, language="en", entities=entities), key=lambda h: h.start):
+    hits = [h for h in _engine().analyze(text, language="en", entities=entities) if pii.has_shape(h, text)]
+    for hit in sorted(hits, key=lambda h: h.start):
         line = next(i for i in range(len(line_starts) - 1, -1, -1) if line_starts[i] <= hit.start)
         found = text[hit.start:hit.end].split("\n")[0]  # a value never runs onto the next line
         start = hit.start + len(found) - len(found.lstrip())
@@ -130,12 +131,16 @@ def find_values(text: str) -> list[dict]:
     return values
 
 
-def _label_score(labels: list[str], value: dict, lines: list[str]) -> float:
-    """Same line: the label between the previous value and this one. Line above: a label in the same columns
-    (grid layouts: "BILL DATE" printed over "05-12-2026"); a label elsewhere on that line belongs to another value."""
+def _label_score(labels: list[str], value: dict, lines: list[str], starts: list[int] = ()) -> float:
+    """Same line: the label between the previous value and this one, with no other candidate after it (a label
+    belongs to the nearest value: in a grid header "CONSUMER NAME  SERVICE NO.  BILL NO.", not to "BILL NO.").
+    Line above: a label in the same columns (grid layouts: "BILL DATE" printed over "05-12-2026");
+    a label elsewhere on that line belongs to another value. `starts` = where the line's other candidates begin."""
     pattern = re.compile("|".join(rf"(?<!\w){re.escape(lab)}(?!\w)" for lab in labels), re.IGNORECASE)
-    if pattern.search(value["before"]):
-        return SAME_LINE
+    offset = value["start"] - len(value["before"])
+    for m in pattern.finditer(value["before"]):
+        if not any(offset + m.end() <= s < value["start"] for s in starts):
+            return SAME_LINE
     left, right = value["col"], value["col"] + len(value["text"])
     # the nearest line above with text in these columns: other columns' rows (a name, an address) may sit between
     for above in reversed(lines[max(0, value["line"] - LOOK_UP_LINES):value["line"]]):
@@ -144,16 +149,24 @@ def _label_score(labels: list[str], value: dict, lines: list[str]) -> float:
     return 0.0
 
 
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
 def assign_fields(text: str, template: dict) -> tuple[dict[str, list[dict]], list[dict]]:
     """Each field takes the best-scoring value of its type that carries its label; each value is used once.
     A value with no label of the field nearby is never taken: '1756.00' is an amount, but not yet *which* amount.
     Returns (field → its values, every value found)."""
     lines = text.split("\n")
-    values = find_values(text)
+    # a label is never a value: in a grid, "SERVICE NO" sits beside "CONSUMER NAME" and has a name's shape
+    label_words = {_norm(lab) for labels in template["labels"].values() for lab in labels}
+    found = find_values(text)
+    values = [v for v in found if _norm(v["text"]) not in label_words]
     pairs = []
     for value in values:
+        starts = [v["start"] for v in found if v["line"] == value["line"]]  # labels too: they sit between values
         for field, labels in template["labels"].items():
-            if FIELD_TYPES[field] == value["type"] and (label := _label_score(labels, value, lines)):
+            if FIELD_TYPES[field] == value["type"] and (label := _label_score(labels, value, lines, starts)):
                 pairs.append((label + value["score"], field, value))
     taken, used = {}, set()
     for score, field, value in sorted(pairs, key=lambda p: -p[0]):
@@ -248,6 +261,7 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
         return {"extracted_fields": None, "validation_errors": [],
                 "warnings": ["electricity bill from an unconfigured board: add boards/<board>.yaml"],
                 "redaction_counts": {}}, [{"stage": "extract_fields", "found": 0, "reason": "no board template"}]
+    tokens.keep.update(template["match_any"])  # the board's own name ("BESCOM") is an organisation, never a person
     values, warnings = extract_fields(text, template)
     trace = [{"stage": "extract_fields", "method": "value first (Presidio recognizers) + label context",
               "llm_used": False, "found": sum(v is not None for k, v in values.items() if k != "other_charges"),

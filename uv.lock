@@ -541,7 +541,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "cryptography" },
-    { name = "en-core-web-lg" },
+    { name = "en-core-web-trf" },
     { name = "fastapi" },
     { name = "numpy" },
     { name = "openpyxl" },
@@ -562,14 +562,14 @@ dev = [
     { name = "pytest" },
 ]
 eval = [
-    { name = "en-core-web-trf" },
+    { name = "en-core-web-lg" },
     { name = "gliner" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "cryptography", specifier = ">=50.0.2" },
-    { name = "en-core-web-lg", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" },
+    { name = "en-core-web-trf", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_trf-3.8.0/en_core_web_trf-3.8.0-py3-none-any.whl" },
     { name = "fastapi", specifier = ">=0.168.0" },
     { name = "numpy", specifier = ">=2.4.6" },
     { name = "openpyxl", specifier = ">=3.1.5" },
@@ -590,7 +590,7 @@ dev = [
     { name = "pytest", specifier = ">=9.2.0" },
 ]
 eval = [
-    { name = "en-core-web-trf", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_trf-3.8.0/en_core_web_trf-3.8.0-py3-none-any.whl" },
+    { name = "en-core-web-lg", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" },
     { name = "gliner", specifier = ">=0.2.30" },
 ]
 
