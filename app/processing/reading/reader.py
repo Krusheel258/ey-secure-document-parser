@@ -27,6 +27,14 @@ def extract(content: bytes, file_type: str = ".pdf") -> tuple[list[str], str]:
     return [text_of(p) for p in pages], method
 
 
+MAX_IMAGE_PIXELS = 50_000_000  # a 48 MP phone photo fits; a 12000 x 12000 PNG (165 KB, 1.4 GB decoded) doesn't
+MAX_PAGES = 100                # OCR ~2.5 s/page: 100 pages stays well inside the queue's 10-min visibility
+
+
+class TooLarge(ValueError):
+    """The file is valid but too big to process safely (memory or time). The type name is the stored error."""
+
+
 def to_pdf(content: bytes, file_type: str) -> bytes:
     """An image becomes a one-page PDF, so it takes the same path as a scanned PDF. MuPDF applies the photo's EXIF
     orientation (checked 12-14: a sideways phone photo OCRs fine), and later steps re-render pixels, so EXIF
@@ -37,6 +45,9 @@ def to_pdf(content: bytes, file_type: str) -> bytes:
         return docx.to_pdf(content)
     if file_type in IMAGE_TYPES:
         with pymupdf.open(stream=content, filetype=file_type.lstrip(".")) as img:
+            info = img[0].get_image_info()  # read from the header: nothing decoded yet
+            if info and info[0]["width"] * info[0]["height"] > MAX_IMAGE_PIXELS:
+                raise TooLarge("image pixels")
             return img.convert_to_pdf()
     with pymupdf.open(stream=content, filetype="pdf") as doc:
         if not any(page.rotation for page in doc):
@@ -52,6 +63,8 @@ def read(pdf: bytes) -> tuple[list[PageWords], str]:
     whatever that OCR missed is still printed in the pixels, so we read (and later redact) the pixels."""
     pages, methods = [], set()
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        if doc.page_count > MAX_PAGES:
+            raise TooLarge("pages")
         for page in doc:
             words, angle = page.get_text("words"), None
             if sum(len(w[4]) for w in words) < MIN_TEXT_CHARS or _is_scan(page):

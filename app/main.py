@@ -3,12 +3,15 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from functools import partial
 
 from fastapi import FastAPI
 
 from app.api.errors import register_error_handling
 from app.api.routes import documents, health
 from app.core.config import Settings
+from app.processing.llm.gateway import LlmGateway
+from app.processing.llm.providers import from_settings
 from app.processing.pipeline import run_pipeline
 from app.processing.worker import Pipeline, ProcessingWorker
 from app.queueing.job_queue import InMemoryJobQueue
@@ -35,17 +38,19 @@ def _sweep(app: FastAPI, stop: threading.Event) -> None:
     while True:
         try:
             app.state.document_service.delete_expired(timedelta(days=settings.retention_days))
-        except Exception as e:  # a failed sweep must not kill the thread: the next one retries
+        except Exception as e:  # noqa: BLE001 a failed sweep must not kill the thread: the next one retries
             logging.getLogger(__name__).error("retention sweep failed: %s", type(e).__name__)
         if stop.wait(settings.retention_sweep_minutes * 60):
             return
 
 
-def create_app(settings: Settings | None = None, pipeline: Pipeline = run_pipeline) -> FastAPI:
+def create_app(settings: Settings | None = None, pipeline: Pipeline | None = None) -> FastAPI:
     """Wiring only: build each piece once and hand it to whoever needs it.
-    Swapping in Postgres/S3 later means changing the lines below, nothing else."""
+    Swapping in Postgres/S3 later means changing the lines below, nothing else.
+    Bad config (LLM provider, missing master key) fails here, at startup, not on the first document."""
     settings = settings or Settings()
     master_key = _master_key(settings)
+    pipeline = pipeline or partial(run_pipeline, gateway=LlmGateway(from_settings(settings)))
     files = LocalFileStore(settings.storage_dir, master_key)
     retention = timedelta(days=settings.retention_days)
     if settings.database_url:
@@ -60,6 +65,7 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline = run_pipeli
     max_bytes = settings.max_upload_mb * 1024 * 1024
     app.state.document_service = DocumentService(repo, files, jobs, vault, max_bytes=max_bytes)
     app.state.worker = ProcessingWorker(repo, files, jobs, vault, pipeline)
+    app.state.jobs = jobs
     app.state.api_keys = settings.api_keys
     app.state.repo, app.state.settings = repo, settings
     register_error_handling(app, max_bytes)
@@ -71,6 +77,8 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline = run_pipeli
 def _master_key(settings: Settings) -> bytes:
     if settings.vault_master_key:
         return base64.b64decode(settings.vault_master_key)
+    if settings.database_url:  # durable records with a random key = every stored file unreadable after a restart
+        raise ValueError("VAULT_MASTER_KEY is required when DATABASE_URL is set (base64 of 32 random bytes)")
     logging.getLogger(__name__).warning("VAULT_MASTER_KEY not set: using a random key, the vault and stored files won't survive a restart")
     return AESGCM.generate_key(bit_length=256)
 

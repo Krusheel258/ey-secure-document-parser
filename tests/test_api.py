@@ -186,3 +186,27 @@ def test_metrics_count_and_retention_deletes_everything(client):
     assert client.get(f"/documents/{doc_id}").status_code == 404
     assert client.get(f"/documents/{doc_id}/redacted").status_code == 404
     assert client.app.state.repo.audit_events[-1] == ("retention_delete", doc_id, "system")
+
+
+def test_ready_is_503_when_the_worker_is_dead(tmp_path):
+    with make_client(tmp_path) as client:
+        client.app.state.worker.stop()
+        res = client.get("/ready")
+    assert res.status_code == 503 and res.json()["worker"] is False
+
+
+def test_bad_config_fails_at_startup_not_on_the_first_document(tmp_path):
+    with pytest.raises(ValueError):
+        create_app(Settings(storage_dir=tmp_path, llm_provider="gemini", llm_model="", _env_file=None))
+    with pytest.raises(ValueError):
+        create_app(Settings(storage_dir=tmp_path, database_url="postgresql://x/y", vault_master_key="",
+                            _env_file=None))
+
+
+def test_a_decompression_bomb_image_is_refused_before_decoding():
+    import pymupdf
+
+    from app.processing.reading import reader
+    pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.IRect(0, 0, 8000, 8000), False)  # 64 MP, tiny as a PNG
+    with pytest.raises(reader.TooLarge):
+        reader.to_pdf(pix.tobytes("png"), ".png")

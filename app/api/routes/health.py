@@ -1,11 +1,26 @@
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 
 router = APIRouter()
 
 
 @router.get("/health")
 def health() -> dict:
+    """Liveness: the process answers. Restart it only if this fails."""
     return {"status": "ok"}
+
+
+@router.get("/ready")
+def ready(request: Request) -> JSONResponse:
+    """Readiness: the database answers and the worker thread is running. A dead worker means uploads would
+    queue forever, so this goes 503 and the container's healthcheck reports it."""
+    checks = {"worker": request.app.state.worker.alive}
+    try:
+        request.app.state.repo.get("-")  # cheapest real query: a lookup that finds nothing
+        checks["database"] = True
+    except Exception:  # noqa: BLE001 any driver error = not ready; the type doesn't matter here
+        checks["database"] = False
+    return JSONResponse({"ready": all(checks.values()), **checks}, status_code=200 if all(checks.values()) else 503)
 
 
 @router.get("/metrics")

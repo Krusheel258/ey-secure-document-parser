@@ -1,16 +1,18 @@
 import queue
-from typing import Protocol
+from typing import NamedTuple, Protocol
+
+
+class Job(NamedTuple):
+    doc_id: str
+    attempt: int  # 1 on the first try; the worker decides when to give up (retry policy is not the queue's job)
 
 
 class JobQueue(Protocol):
     """Document ids waiting to be processed. In memory, or Postgres (SKIP LOCKED, app/storage/postgres.py)."""
 
     def enqueue(self, doc_id: str) -> None: ...
-    def dequeue(self) -> str | None: ...  # blocks until a job arrives; None means the queue was closed
+    def dequeue(self) -> Job | None: ...  # blocks until a job arrives; None means the queue was closed
     def done(self, doc_id: str) -> None: ...  # acknowledge: until then a crashed worker's job is picked up again
-    def done(self, doc_id: str) -> None:
-        pass  # nothing to re-pick: a crash loses the whole in-memory queue anyway
-
     def close(self) -> None: ...
 
 
@@ -23,8 +25,9 @@ class InMemoryJobQueue:
     def enqueue(self, doc_id: str) -> None:
         self._queue.put(doc_id)
 
-    def dequeue(self) -> str | None:
-        return self._queue.get()
+    def dequeue(self) -> Job | None:
+        doc_id = self._queue.get()
+        return Job(doc_id, 1) if doc_id is not None else None
 
     def done(self, doc_id: str) -> None:
         pass  # nothing to re-pick: a crash loses the whole in-memory queue anyway

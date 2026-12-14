@@ -2,6 +2,7 @@
 gateway sends; no sensitive value from any document may appear in any of them."""
 import json
 import re
+from functools import partial
 
 from app.processing import pipeline
 from app.processing.llm.gateway import LlmGateway
@@ -18,13 +19,12 @@ SENSITIVE = ([BESCOM_BILL["name"], BESCOM_BILL["account_id"], BESCOM_BILL["addre
              + [v for d in (TN_DEED, KA_DEED) for p in d["sellers"] + d["buyers"] for v in p[1:2] + p[3:4] + p[5:7]])
 
 
-def test_every_outgoing_prompt_is_free_of_pii(tmp_path, monkeypatch):
+def test_every_outgoing_prompt_is_free_of_pii(tmp_path):
     spy = MockProvider(SUMMARY)
-    monkeypatch.setattr(pipeline, "default_gateway", lambda: LlmGateway(spy))
     bill_missing_due_date = bescom_pdf(BESCOM_BILL | {"due_date": ""})  # a gap → the bill-fill step runs
     docs = {"bill": bill_missing_due_date, "tn_deed": deed_pdf(TN_DEED), "ka_deed": deed_pdf(KA_DEED),
             "gazette": notice_pdf(GAZETTE), "title_notice": notice_pdf(TITLE_NOTICE)}
-    with make_client(tmp_path) as client:
+    with make_client(tmp_path, pipeline=partial(pipeline.run_pipeline, gateway=LlmGateway(spy))) as client:
         results = {name: wait_until_finished(client, upload(client, f"{name}.pdf", pdf).json()["document_id"],
                                              timeout=30)["result"] for name, pdf in docs.items()}
 

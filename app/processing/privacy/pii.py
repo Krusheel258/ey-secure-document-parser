@@ -11,11 +11,18 @@ from functools import cache
 from pathlib import Path
 
 import yaml
-
-from presidio_analyzer import AnalyzerEngine, EntityRecognizer, Pattern, PatternRecognizer, RecognizerResult
-from presidio_analyzer.predefined_recognizers import InAadhaarRecognizer, InPanRecognizer
+from presidio_analyzer import (
+    AnalyzerEngine,
+    EntityRecognizer,
+    Pattern,
+    PatternRecognizer,
+    RecognizerResult,
+)
+from presidio_analyzer.predefined_recognizers import (
+    InAadhaarRecognizer,
+    InPanRecognizer,
+)
 from presidio_anonymizer import AnonymizerEngine, OperatorConfig
-
 
 REDACTION = yaml.safe_load((Path(__file__).parent / "redaction.yaml").read_text())
 REMOVED = "[REMOVED]"
@@ -292,5 +299,5 @@ def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:
         if not value.split():
             continue  # an empty pattern would match between every character
         pattern = r"\s+".join(map(re.escape, value.split()))
-        text = re.sub(rf"(?<!\w){pattern}(?!\w)", lambda _: shown, text)
+        text = re.sub(rf"(?<!\w){pattern}(?!\w)", lambda _, shown=shown: shown, text)
     return text
