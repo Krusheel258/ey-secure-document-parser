@@ -22,6 +22,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from app.processing.llm import injection, policy, presend_scan
+from app.processing.llm.providers.openai_compatible import ProviderError
 from app.processing.llm.schemas import SCHEMAS
 
 LLM_DIR = Path(__file__).parent
@@ -89,8 +90,11 @@ class LlmGateway:
         for attempt in (1, 2):
             try:
                 reply, usage = self._provider.complete(step.system, user, schema, step.params)
+            except ProviderError as e:
+                trace["error"] = str(e)  # our adapters' messages never carry the prompt (status / reason only)
+                return self._done(None, trace, doc_id, "provider_error")
             except Exception as e:
-                trace["error"] = type(e).__name__  # only the type: messages can echo the prompt
+                trace["error"] = type(e).__name__  # only the type: other messages can echo the prompt
                 return self._done(None, trace, doc_id, "provider_error")
             trace |= {"attempts": attempt, "latency_ms": round((time.perf_counter() - start) * 1000), **usage}
             try:

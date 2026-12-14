@@ -17,9 +17,10 @@ class ProviderError(Exception):
 
 
 class OpenAICompatibleProvider:
-    def __init__(self, name: str, base_url: str, api_key: str, model: str, timeout_s: float = 60,
-                 sleep=time.sleep) -> None:
+    def __init__(self, name: str, base_url: str, api_key: str, model: str, extra_body: dict | None = None,
+                 timeout_s: float = 60, sleep=time.sleep) -> None:
         self.name, self.model, self._timeout, self._sleep = name, model, timeout_s, sleep
+        self._extra = extra_body or {}  # vendor knobs from config, e.g. {"reasoning_effort": "low"}
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._headers = {"Content-Type": "application/json"} | ({"Authorization": f"Bearer {api_key}"} if api_key else {})
 
@@ -32,8 +33,11 @@ class OpenAICompatibleProvider:
             "response_format": {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}},
             "temperature": params.get("temperature", 0.0),
             "max_tokens": params.get("max_tokens", 800),
-        }
+        } | self._extra
         data = self._post(json.dumps(body).encode())
+        if data["choices"][0].get("finish_reason") == "length":
+            # a thinking model can spend max_tokens before it answers: say so, not "invalid JSON"
+            raise ProviderError("reply cut off at max_tokens")
         usage = data.get("usage") or {}
         return data["choices"][0]["message"]["content"] or "", {"input_tokens": usage.get("prompt_tokens", 0),
                                                                 "output_tokens": usage.get("completion_tokens", 0)}

@@ -79,3 +79,13 @@ def test_the_provider_comes_from_config_not_code():
     assert (groq._url, own._url) == ("https://api.groq.com/openai/v1/chat/completions", "http://gpu:8000/v1/chat/completions")
     with pytest.raises(ValueError):
         from_settings(s(llm_provider="unknown-vendor", llm_model="m"))
+
+
+def test_a_reply_cut_off_by_max_tokens_is_reported_as_such():
+    from app.processing.llm.providers.openai_compatible import OpenAICompatibleProvider
+    provider = OpenAICompatibleProvider("x", "http://x", "", "m", {"reasoning_effort": "low"})
+    sent = []
+    provider._post = lambda body: sent.append(body) or {"choices": [{"message": {"content": '{"summ'}, "finish_reason": "length"}]}
+    _, trace = LlmGateway(provider).run(load_step("notice-summary"), "d", "PUBLIC", "a notice", raw_text="a notice")
+    assert (trace["outcome"], trace["error"]) == ("provider_error", "reply cut off at max_tokens")
+    assert b'"reasoning_effort": "low"' in sent[0]  # config knobs reach the request

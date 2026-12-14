@@ -20,4 +20,5 @@ class Settings(BaseSettings):
     llm_model: str = ""      # the vendor's model id, e.g. gemini-3.8-flash
     llm_api_key: str = ""
     llm_base_url: str = ""   # overrides the preset: self-hosted vLLM, Azure, a proxy…
+    llm_extra_body: dict = {}  # vendor-specific request fields as JSON, e.g. {"reasoning_effort": "low"}
     api_keys: dict[str, str] = {}  # API key → role; env API_KEYS as JSON: {"k-123": "rehydrator"}

@@ -25,4 +25,4 @@ def from_settings(settings):
         # fail loud at startup, not silently on the first document
         raise ValueError(f"LLM_PROVIDER={name!r} needs LLM_MODEL and a known name or LLM_BASE_URL "
                          f"(known: {', '.join(BASE_URLS)})")
-    return OpenAICompatibleProvider(name, base_url, settings.llm_api_key, settings.llm_model)
+    return OpenAICompatibleProvider(name, base_url, settings.llm_api_key, settings.llm_model, settings.llm_extra_body)
