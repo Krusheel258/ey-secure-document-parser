@@ -81,7 +81,8 @@ def test_ifsc_and_pincode_are_counted_not_masked():
 def test_json_and_xlsx_become_tables():
     rows = [{"name": "Priya Sharma", "contact": {"mobile": 9876543210}, "units": 42}, {"name": "Anil Kumar"}]
     result, originals = tables.process(".json", json.dumps(rows).encode())
-    assert result["extracted_fields"]["tables"][0]["records"] == [  # numbers stay as written even when a record lacks the field
+    # numbers stay as written even when a record lacks the field
+    assert result["extracted_fields"]["tables"][0]["records"] == [
         {"name": "<PERSON_1>", "contact.mobile": "<PHONE_NUMBER_1>", "units": "42"},
         {"name": "<PERSON_2>", "contact.mobile": "", "units": ""},
     ]
@@ -93,7 +94,8 @@ def test_json_and_xlsx_become_tables():
         pd.DataFrame({"amount": ["100"]}).to_excel(w, sheet_name="totals", index=False)
     result, _ = tables.process(".xlsx", buf.getvalue())
     assert [t["name"] for t in result["extracted_fields"]["tables"]] == ["kyc", "totals"]
-    assert result["extracted_fields"]["tables"][0]["records"] == [{"pan": "XXXXXXXXXX"}]  # RESTRICTED → PAN masked (redaction.yaml by_level)
+    # RESTRICTED → PAN masked (redaction.yaml by_level)
+    assert result["extracted_fields"]["tables"][0]["records"] == [{"pan": "XXXXXXXXXX"}]
 
 
 def test_same_value_same_token_and_aadhaar_is_never_vaulted():
@@ -122,7 +124,7 @@ def test_labelled_values_catch_what_patterns_and_ner_miss():
         assert raw not in out
     assert "XXXX XXXX XXXX" in out  # an invalid-checksum Aadhaar is still an Aadhaar: masked, never vaulted
     assert "4991 1866 5247" not in tokens.originals.values()
-    assert "560041" in out  # pincode kept (D24)
+    assert "560041" in out  # pincode kept (not identifying on its own)
 
 
 def test_labelled_rules_leave_plain_numbers_alone():

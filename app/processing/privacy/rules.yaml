@@ -1,0 +1,53 @@
+# PII vocabulary: words that tell us what a value is. How a found value is hidden: redaction.yaml.
+# How sensitive a document is: sensitivity.yaml. Regexes are single-quoted so a backslash stays literal.
+
+# Indian honorifics: a capitalised name follows (the labelled PERSON rule below, and sale-deed parties).
+honorifics: [Thiru, Tmt, Selvi, Sri, Smt, Shri, Kumari]
+
+# Spreadsheet column headers. A header word → its entity; used after the data, to name an ID column or when the
+# values alone found nothing.
+header_hints:
+  aadhaar: IN_AADHAAR
+  aadhar: IN_AADHAAR
+  uid: IN_AADHAAR
+  pan: IN_PAN
+  phone: PHONE_NUMBER
+  mobile: PHONE_NUMBER
+  contact: PHONE_NUMBER
+  email: EMAIL_ADDRESS
+  mail: EMAIL_ADDRESS
+  address: ADDRESS        # a home address is personal (a bare city is LOCATION)
+  addr: ADDRESS
+  account: ACCOUNT_NUMBER
+  acct: ACCOUNT_NUMBER
+  consumer: ACCOUNT_NUMBER
+  ifsc: IFSC
+  pincode: IN_PINCODE
+  pin: IN_PINCODE
+  postal: IN_PINCODE
+  zip: IN_PINCODE
+person_header_words: [name, person]  # "account_holder_name" is a person…
+not_a_person: [bank, branch, company, product, file, scheme, board]  # …"bank_name" is not
+
+# Context rules: a value right after its label ("Aadhaar No. 2345 …", "residing at …", "Thiru Ramesh"). Only the
+# value is reported, so the label stays readable. They catch what patterns and NER miss: invalid-checksum Aadhaars
+# (the brief's own fake data), street addresses, names after Indian honorifics. The score beats Presidio's guesses,
+# so the labelled reading wins an overlap. {honorifics} = the list above.
+labelled:
+  - entity: IN_AADHAAR  # whatever its checksum
+    label: '\b(?:aadhaa?r|uid)\b'
+    value: '\d{4}[\s-]{0,20}\d{4}[\s-]{0,20}\d{4}\b'
+    score: 0.95
+  - entity: ADDRESS  # \b after the label: not "addressed to", "addressee"; (?!pincode): once a token is stripped,
+                     # "residing at - 560003, who…" must not read as a new address
+    label: '\b(?:residing at|resident of|r/o|address)\b'
+    value: '(?!\d{6}\b)[^\n;]{3,120}?(?=,?\s*-?\s*\b\d{6}\b|\n|;|$|,?\s*hereinafter)'
+    score: 0.85
+  - entity: PERSON
+    label: '\b(?:{honorifics}|s/o|d/o|w/o|c/o)\.?'
+    value: '(?-i:[A-Z][a-zA-Z.]*(?:\s+[A-Z][a-zA-Z.]*){0,3})'
+    score: 0.85
+  - entity: SURVEY_NUMBER  # not "S. No.": in tables that is a serial number
+    label: '\b(?:survey|sy)\b'
+    value: '\d+(?:[/-]\d+[A-Z]?)*\b'
+    score: 0.85

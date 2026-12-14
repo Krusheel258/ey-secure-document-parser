@@ -3,7 +3,7 @@
     uv run --group eval python -m eval.ner_bakeoff [real.pdf ...]
 
 Test set: eval/ner_cases.json (48 names to find, 19 trap texts with none). Each model alone, then with our
-honorific rules (pii.LABELLED: Thiru/Sri/S/o …) added, which is what the product runs. Optional real PDFs (local
+honorific rules (privacy/rules.yaml `labelled`: Thiru/Sri/S/o …) added, which is what the product runs. Optional real PDFs (local
 only): PERSON hits on their first pages = false alarms on public text (officer names aside). Results: eval/results/."""
 import json
 import re
@@ -101,7 +101,7 @@ def main():
             t = time.perf_counter()
             find = load()
             load_s = time.perf_counter() - t
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 an optional model may be missing: report it, bake off the rest
             print(f"{label}: could not load ({type(e).__name__}: {str(e)[:120]})", flush=True)
             continue
         t = time.perf_counter()
@@ -111,7 +111,7 @@ def main():
         real_hits = [find(text) for text in real]
         per_page_ms = (time.perf_counter() - t) / max(len(real), 1) * 1000
         for th in (THRESHOLDS if label.startswith("GLiNER") else (None,)):
-            keep = lambda spans: [(s, e) for s, e, sc in spans if th is None or sc >= th]
+            keep = lambda spans, th=th: [(s, e) for s, e, sc in spans if th is None or sc >= th]
             alone = score([keep(s) for s in raw])
             with_rules = score([keep(s) + [(a, b) for a, b, _ in rules(c["text"])] for s, c in zip(raw, CASES)])
             row = {"model": label + (f" @ {th}" if th else ""), "alone": alone, "with_rules": with_rules,

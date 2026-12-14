@@ -1,20 +1,19 @@
 """EB bills, value first: find every value in the text (Presidio recognizers, each with a score) → decide which
 field each value is, using the label words near it as context → typed + checked → PII fields tokenized.
-No LLM: rules are exact, free and keep PII local (REQUIREMENTS §4.3). The label context is the §4.4 context rule."""
+No LLM: rules are exact, free and keep PII local (brief §4.3). The label context is the brief's §4.4 context rule."""
 
 import re
 from datetime import date, datetime
 from decimal import Decimal
 from functools import cache
-from pathlib import Path
 
-import yaml
 from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
+from app.core.rules import Rules, load, load_dir
 from app.processing.privacy import pii
+from app.processing.text_match import any_of
 
-TEMPLATES_DIR = Path(__file__).parent / "boards"
 TOTAL_TOLERANCE = Decimal("1.00")  # boards round the payable amount to the rupee
 DATE_FORMATS = ["%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%d-%b-%Y", "%d/%b/%Y", "%d %b %Y"]  # India writes day first
 
@@ -33,13 +32,14 @@ VALUE_RECOGNIZERS = [
         Pattern("LT/HT code", r"\b(?:LT|HT|LA|LTIP)[- ]?[0-9IVX][\w()-]*(?: [\w()-]+)*", 0.4)]),
     PatternRecognizer("ADDRESS_LINE", patterns=[  # text up to a 6-digit pincode, after a ':' or a column gap
         # no ":" and no column gap (2+ spaces) inside, so it never swallows the label in front of it
-        Pattern("ends in pincode", r"(?:(?<=:)|(?<=\s\s))(?:(?! {2})[^:\n])*?[A-Za-z](?:(?! {2})[^:\n])*?\b[1-9]\d{5}\b",
-                0.5)]),
+        Pattern("ends in pincode",
+                r"(?:(?<=:)|(?<=\s\s))(?:(?! {2})[^:\n])*?[A-Za-z](?:(?! {2})[^:\n])*?\b[1-9]\d{5}\b", 0.5)]),
     # spaCy misses names in padded table cells ("Consumer Name      Anil Kumar"); a name-shaped value still counts,
     # just with a lower score than an NER hit, so the label context has to back it up
     # Its own entity name: registered on the shared engine, a "PERSON" rule would also change CSV cell scans.
     PatternRecognizer("NAME_SHAPE", patterns=[
-        Pattern("2-4 capitalised words", r"\b[A-Z][a-z]+(?: [A-Z][a-z]+){1,3}\b", 0.3)]),  # one space: 2+ is a column gap
+        # one space: 2+ is a column gap
+        Pattern("2-4 capitalised words", r"\b[A-Z][a-z]+(?: [A-Z][a-z]+){1,3}\b", 0.3)]),
 ]
 
 # Step 2: which kind of value each field takes. PERSON comes from spaCy NER (the same engine as every other stage).
@@ -53,14 +53,43 @@ LOOK_UP_LINES = 3  # how far up a column label may sit above its value
 SAME_LINE, LINE_ABOVE = 1.0, 0.5  # label right before the value beats a label above it in the same column
 BOUNDARY_TYPES = {"AMOUNT", "DATE_VALUE", "COUNT", "SERVICE_NUMBER"}  # a same-line label is searched after these
 PERIOD_JOIN = re.compile(r"^\s*(?:to|-|–|—)?\s*$", re.IGNORECASE)  # "15-10-2026 to 14-11-2026"; OCR may drop the dash
-# A leftover amount whose label has one of these words is a charge line: surcharges, FAC, rebates, arrears…
-CHARGE_WORDS = re.compile(r"charge|duty|adjustment|\bfac\b|rebate|discount|cess|rent|wheeling|arrear|outstanding|"
-                          r"interest|subsidy", re.IGNORECASE)
 RATE_TAIL = re.compile(r"(?:@|\bof|\bper|/)\s*$", re.IGNORECASE)
 MAX_CHARGE_LABEL = 40
-SUBTOTAL_WORDS = re.compile(r"\b(?:total|net|payable)\b", re.IGNORECASE)  # "Total Current Charges" sums the parts: not one more
-CREDIT_WORDS = re.compile(r"rebate|discount|subsidy", re.IGNORECASE)  # printed without a minus but taken off the bill
-PII_FIELDS = {"consumer_number": "ACCOUNT_NUMBER", "consumer_name": "PERSON", "service_address": "ADDRESS"}
+
+
+def _known_fields(labels: dict[str, list[str]]) -> dict[str, list[str]]:
+    if unknown := set(labels) - set(FIELD_TYPES):
+        raise ValueError(f"unknown bill fields {sorted(unknown)}, expected some of {sorted(FIELD_TYPES)}")
+    return labels
+
+
+class Board(Rules):
+    """boards/<board>.yaml: one electricity board's names and its own label words. A new board = a new file."""
+    board: str
+    state: str
+    match_any: list[str]
+    labels: dict[str, list[str]]  # field → label words: context that decides WHICH field a value is
+
+    _check = field_validator("labels")(_known_fields)
+
+
+class BillRules(Rules):
+    charge_words: list[str]
+    subtotal_words: list[str]
+    credit_words: list[str]
+    pii_fields: dict[str, str]
+    common_labels: dict[str, list[str]]
+
+    _check = field_validator("common_labels")(_known_fields)
+
+
+def rules() -> BillRules:
+    return load("extraction/electricity_bill/rules.yaml", BillRules)
+
+
+@cache
+def _words(*words: str) -> re.Pattern:
+    return re.compile(any_of(words, regex=True), re.IGNORECASE)
 
 
 class OtherCharge(BaseModel):
@@ -69,7 +98,7 @@ class OtherCharge(BaseModel):
 
 
 class EbBill(BaseModel):
-    """The validated output (REQUIREMENTS §4.3 minimum fields). None = not found on the bill."""
+    """The validated output (brief §4.3 minimum fields). None = not found on the bill."""
 
     board_name: str
     state: str
@@ -92,8 +121,13 @@ class EbBill(BaseModel):
 
 
 @cache
-def templates() -> list[dict]:
-    return [yaml.safe_load(p.read_text()) for p in sorted(TEMPLATES_DIR.glob("*.yaml"))]
+def templates() -> list[Board]:
+    """Every board, its own labels first, then the labels every board prints."""
+    common = rules().common_labels
+    return [board.model_copy(update={"labels": {
+        field: list(dict.fromkeys([*board.labels.get(field, []), *common.get(field, [])]))
+        for field in board.labels.keys() | common.keys()}})
+        for board in load_dir("extraction/electricity_bill/boards", Board)]
 
 
 @cache
@@ -106,9 +140,9 @@ def _engine() -> AnalyzerEngine:
     return engine
 
 
-def match_template(text: str) -> dict | None:
+def match_template(text: str) -> Board | None:
     lowered = text.lower()
-    return next((t for t in templates() if any(k.lower() in lowered for k in t["match_any"])), None)
+    return next((t for t in templates() if any(k.lower() in lowered for k in t.match_any)), None)
 
 
 def find_values(text: str) -> list[dict]:
@@ -153,19 +187,19 @@ def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
 
 
-def assign_fields(text: str, template: dict) -> tuple[dict[str, list[dict]], list[dict]]:
+def assign_fields(text: str, template: Board) -> tuple[dict[str, list[dict]], list[dict]]:
     """Each field takes the best-scoring value of its type that carries its label; each value is used once.
     A value with no label of the field nearby is never taken: '1756.00' is an amount, but not yet *which* amount.
     Returns (field → its values, every value found)."""
     lines = text.split("\n")
     # a label is never a value: in a grid, "SERVICE NO" sits beside "CONSUMER NAME" and has a name's shape
-    label_words = {_norm(lab) for labels in template["labels"].values() for lab in labels}
+    label_words = {_norm(lab) for labels in template.labels.values() for lab in labels}
     found = find_values(text)
     values = [v for v in found if _norm(v["text"]) not in label_words]
     pairs = []
     for value in values:
         starts = [v["start"] for v in found if v["line"] == value["line"]]  # labels too: they sit between values
-        for field, labels in template["labels"].items():
+        for field, labels in template.labels.items():
             if FIELD_TYPES[field] == value["type"] and (label := _label_score(labels, value, lines, starts)):
                 pairs.append((label + value["score"], field, value))
     taken, used = {}, set()
@@ -194,7 +228,7 @@ def _date(raw: str) -> date | None:
     return None
 
 
-def extract_fields(text: str, template: dict) -> tuple[dict, list[str]]:
+def extract_fields(text: str, template: Board) -> tuple[dict, list[str]]:
     """Assigned values → typed values. Returns (values, warnings). Warnings never quote the text: it may be PII."""
     values, warnings = {}, []
     taken, leftover = assign_fields(text, template)
@@ -209,7 +243,7 @@ def extract_fields(text: str, template: dict) -> tuple[dict, list[str]]:
             values[field] = Decimal(raw[0].replace(",", ""))
         else:
             values[field] = raw[0]
-    for field in template["labels"]:
+    for field in template.labels:
         keys = ("billing_period_start", "billing_period_end") if field == "billing_period" else (field,)
         if any(values.get(k) is None for k in keys):  # "is None": a tax of 0.00 is a real value
             warnings.append(f"{field}: not found")
@@ -220,6 +254,8 @@ def extract_fields(text: str, template: dict) -> tuple[dict, list[str]]:
 def other_charges(leftover: list[dict]) -> list[dict]:
     """Amounts no field took whose own label is a charge (FAC, surcharge, rebate…). The label is only the text
     just before the amount (after the last column gap), never the rest of the line, so no name or address leaks."""
+    r = rules()
+    charge, subtotal, credit = _words(*r.charge_words), _words(*r.subtotal_words), _words(*r.credit_words)
     charges = []
     for value in leftover:
         if value["type"] != "AMOUNT":
@@ -227,10 +263,10 @@ def other_charges(leftover: list[dict]) -> list[dict]:
         before = re.sub(r"[:₹]|\bRs\.?|\bINR\b", "", value["before"]).strip()  # currency first, then the last cell
         label = re.split(r"\s{2,}", before)[-1]
         # "FAC @ 0.50" is a rate and "discount of 0.25" a percentage, not amounts; a 40+ char "label" is a sentence
-        if (CHARGE_WORDS.search(label) and len(label) <= MAX_CHARGE_LABEL and not RATE_TAIL.search(label)
-                and not SUBTOTAL_WORDS.search(label)):
+        if (charge.search(label) and len(label) <= MAX_CHARGE_LABEL and not RATE_TAIL.search(label)
+                and not subtotal.search(label)):
             amount = Decimal(value["text"].replace(",", ""))
-            charges.append({"label": label, "amount": -abs(amount) if CREDIT_WORDS.search(label) else amount})
+            charges.append({"label": label, "amount": -abs(amount) if credit.search(label) else amount})
     return charges
 
 
@@ -261,7 +297,7 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
         return {"extracted_fields": None, "validation_errors": [],
                 "warnings": ["electricity bill from an unconfigured board: add boards/<board>.yaml"],
                 "redaction_counts": {}}, [{"stage": "extract_fields", "found": 0, "reason": "no board template"}]
-    tokens.keep.update(template["match_any"])  # the board's own name ("BESCOM") is an organisation, never a person
+    tokens.keep.update(template.match_any)  # the board's own name ("BESCOM") is an organisation, never a person
     values, warnings = extract_fields(text, template)
     trace = [{"stage": "extract_fields", "method": "value first (Presidio recognizers) + label context",
               "llm_used": False, "found": sum(v is not None for k, v in values.items() if k != "other_charges"),
@@ -269,13 +305,13 @@ def extract(text: str, tokens: pii.Tokens) -> tuple[dict, list[dict]]:
               "other_charges": len(values["other_charges"])}]
 
     counts = {}
-    for field, entity in PII_FIELDS.items():
+    for field, entity in rules().pii_fields.items():
         if values.get(field):
             values[field] = tokens(entity, values[field])
             counts[entity] = counts.get(entity, 0) + 1
     trace.append({"stage": "tokenize_fields", "tokens": len(tokens.originals)})
 
-    bill = EbBill(board_name=template["board"], state=template["state"], **values)
+    bill = EbBill(board_name=template.board, state=template.state, **values)
     errors, date_warnings = check(bill)
     trace.append({"stage": "validate", "errors": len(errors)})
     return {"extracted_fields": bill.model_dump(mode="json"), "validation_errors": errors,

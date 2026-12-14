@@ -1,12 +1,14 @@
 """Words with positions → text that keeps the page's columns.
 
 A word printed at x points starts at text column x / CHAR_PT. So in a grid ("BILL DATE" over "05-12-2026") a label
-and the value under it share columns, which is how the electricity-bill extractor tells which label a value belongs to."""
+and the value under it share columns, which is how the electricity-bill extractor tells which label a value
+belongs to."""
 
 A4_WIDTH_PT = 595.0  # every page is scaled to this width first, so the point sizes below mean the same everywhere
 CHAR_PT = 4.0  # page points per text column
 SAME_LINE_PT = 3.0  # words whose baselines differ by less than this are on one line
-WORD_GAP_PT = 10.0  # a smaller gap is the space inside a phrase ("Fixed Charges"; OCR spaces words loosely), a bigger one is a column gap
+# a smaller gap is the space inside a phrase ("Fixed Charges"; OCR spaces words loosely), a bigger one is a column gap
+WORD_GAP_PT = 10.0
 
 
 def layout(words: list[tuple]) -> str:

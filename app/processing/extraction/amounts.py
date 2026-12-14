@@ -1,5 +1,5 @@
 """Indian money amounts: "₹12,34,567.00" ↔ 1234567.00 and "Twelve Lakh Thirty-Four Thousand …" ↔ 1234000.
-Words → number has only stale libraries (take-home/ey-sale-deed-research.md), so ~30 lines of our own, tested."""
+Words → number has only stale libraries, so ~30 lines of our own, tested."""
 import re
 from decimal import Decimal, InvalidOperation
 

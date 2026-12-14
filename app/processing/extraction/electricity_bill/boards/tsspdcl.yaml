@@ -2,18 +2,13 @@
 board: TSSPDCL
 state: Telangana
 match_any: ["TSSPDCL", "Telangana State Southern Power Distribution", "TGSPDCL"]
-labels:  # context words: they decide WHICH field a found value is, never what the value is
-  consumer_number: ["Service No.", "Service No", "USC No.", "Consumer No."]
+labels:  # this board's own label words, on top of common_labels in ../rules.yaml
+  consumer_number: ["Service No.", "Service No", "USC No."]
   consumer_name: ["Consumer Name", "Name"]
-  service_address: ["Service Address", "Address"]
-  tariff_category: ["Tariff", "Category"]
-  bill_date: ["Bill Date"]
-  billing_period: ["Bill Period", "Billing Period"]
-  due_date: ["Due Date"]
-  previous_reading: ["Previous Reading"]
+  service_address: ["Service Address"]
+  tariff_category: ["Category"]
+  billing_period: ["Billing Period"]
   current_reading: ["Present Reading", "Current Reading"]
-  units_consumed: ["Units Consumed", "Units (kWh)"]
-  fixed_charges: ["Fixed Charges"]
-  energy_charges: ["Energy Charges"]
+  units_consumed: ["Units (kWh)"]
   taxes: ["Electricity Duty", "Tax"]
   total_amount: ["Net Amount Payable", "Amount Payable"]

@@ -3,9 +3,10 @@ result and the rehydrated one, stop the server.
 
     uv run python -m synthetic.try_samples            # all samples
     uv run python -m synthetic.try_samples bescom     # only files whose name contains "bescom"
+    uv run python -m synthetic.try_samples --smoke    # one line per file, fails if a known synthetic PII value
+                                                      # is in any result
     BASE_URL=http://localhost:8000 REHYDRATE_KEY=… uv run python -m synthetic.try_samples --smoke
-                                                      # against a running stack (docker compose up): one line per
-                                                      # file, fails if a known synthetic PII value is in any result
+                                                      # the same, against a running stack (docker compose up)
 """
 
 import base64
@@ -43,7 +44,8 @@ def upload(file: Path) -> str:
 
 
 def wait(doc_id: str) -> dict:
-    for _ in range(600):  # a scanned deed takes a while on a cold container
+    deadline = time.time() + 300  # a live LLM backing off a rate limit can take minutes
+    while time.time() < deadline:
         doc = call(f"/documents/{doc_id}")
         if doc["status"] in ("DONE", "FAILED"):
             return doc
@@ -71,8 +73,8 @@ def smoke(files: list[Path]) -> None:
 def main() -> None:
     args = [a for a in sys.argv[1:] if a != "--smoke"]
     files = [f for f in sorted(SAMPLES.iterdir()) if not args or args[0] in f.name]
-    if os.environ.get("BASE_URL"):
-        return smoke(files) if "--smoke" in sys.argv else None
+    if os.environ.get("BASE_URL"):  # a running stack: only the smoke check makes sense
+        return smoke(files)
     env = {**os.environ, "API_KEYS": json.dumps({KEY: "rehydrator"}), "STORAGE_DIR": tempfile.mkdtemp(),
            "VAULT_MASTER_KEY": base64.b64encode(os.urandom(32)).decode()}
     server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT)],
@@ -84,6 +86,8 @@ def main() -> None:
                 break
             except OSError:
                 time.sleep(0.2)
+        if "--smoke" in sys.argv:
+            return smoke(files)
         for file in files:
             doc = wait(upload(file))
             print(f"\n=== {file.name}: {doc['status']} {doc['error'] or ''}")

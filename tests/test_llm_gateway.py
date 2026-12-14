@@ -1,8 +1,7 @@
-import yaml
 from pydantic import BaseModel
 
 from app.processing.llm import presend_scan
-from app.processing.llm.gateway import LLM_DIR, LlmGateway, Step, load_step
+from app.processing.llm.gateway import LlmGateway, Step, load_step, steps
 from app.processing.llm.providers.mock import MockProvider
 
 AADHAAR = "9999 4105 7058"  # UIDAI sandbox test number (valid Verhoeff, not a real person)
@@ -35,7 +34,8 @@ def test_no_raw_pii_reaches_the_provider():
 def test_policy_and_failures_degrade_to_no_result():
     provider = MockProvider("not json")
     gateway = LlmGateway(provider)
-    for level in ("RESTRICTED", "UNKNOWN_LEVEL"):  # RESTRICTED: local model or no LLM (§4.5); we have no local model
+    # RESTRICTED: local model or no LLM (brief §4.5); we have no local model
+    for level in ("RESTRICTED", "UNKNOWN_LEVEL"):
         assert gateway.run(STEP, "d", level, REDACTED)[1]["outcome"] == "blocked_by_policy"
     assert gateway.run(STEP, "d", "CONFIDENTIAL", REDACTED)[1]["outcome"] == "invalid_output"
     _, trace = gateway.run(STEP, "d", "PUBLIC", REDACTED, raw_text="Gazette notification on tariffs.")
@@ -62,7 +62,7 @@ def test_registry_steps_retry_once_and_injection_is_flagged_and_boxed():
 
 def test_every_prompt_passes_the_presend_scan_itself():
     # our own instructions must never trip the scan ("XXXX" alone reads as a name), or every call is blocked
-    for name in yaml.safe_load((LLM_DIR / "steps.yaml").read_text()):
+    for name in steps():
         step = load_step(name)
         assert presend_scan.findings(f"{step.system}\n{step.render('Text.', fields='due_date')}") == [], name
 

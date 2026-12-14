@@ -2,18 +2,13 @@
 board: TANGEDCO
 state: Tamil Nadu
 match_any: ["TANGEDCO", "TNPDCL", "Tamil Nadu Power Distribution", "Tamil Nadu Generation and Distribution"]
-labels:  # context words: they decide WHICH field a found value is, never what the value is
-  consumer_number: ["Service Connection Number", "SC No.", "Consumer No."]
+labels:  # this board's own label words, on top of common_labels in ../rules.yaml
+  consumer_number: ["Service Connection Number", "SC No."]
   consumer_name: ["Consumer Name", "Name of Consumer"]
-  service_address: ["Address"]
-  tariff_category: ["Tariff"]
-  bill_date: ["Assessment Date", "Bill Date"]
-  billing_period: ["Bill Period", "Billing Period"]
-  due_date: ["Last Date for Payment", "Due Date"]
-  previous_reading: ["Previous Reading"]
+  bill_date: ["Assessment Date"]
+  billing_period: ["Billing Period"]
+  due_date: ["Last Date for Payment"]
   current_reading: ["Current Reading", "Present Reading"]
-  units_consumed: ["Units Consumed", "Consumption", "Net Consumption"]
-  fixed_charges: ["Fixed Charges"]
-  energy_charges: ["Energy Charges"]
+  units_consumed: ["Consumption", "Net Consumption"]
   taxes: ["Electricity Tax", "Tax"]
   total_amount: ["Net Amount Payable", "Grand Total Payable", "Net Amount"]

@@ -40,7 +40,8 @@ class DocumentService:
         # shortcut: type checked by extension only; the ingest stage will check the real bytes (magic numbers)
         file_type = Path(filename).suffix.lower()
         if file_type not in ALLOWED_TYPES:
-            raise UnsupportedFileType(f"Unsupported file type '{file_type or 'none'}'. Allowed: {sorted(ALLOWED_TYPES)}")
+            raise UnsupportedFileType(
+                f"Unsupported file type '{file_type or 'none'}'. Allowed: {sorted(ALLOWED_TYPES)}")
         if len(content) > self.max_bytes:
             raise FileTooLarge(f"File is larger than {self.max_bytes // (1024 * 1024)} MB")
         if not content:

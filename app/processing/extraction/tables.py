@@ -1,4 +1,4 @@
-"""Structured files (CSV / XLSX / JSON) → tables → PII columns masked. Deterministic, no LLM (REQUIREMENTS §4.3)."""
+"""Structured files (CSV / XLSX / JSON) → tables → PII columns masked. Deterministic, no LLM (brief §4.3)."""
 
 import io
 import json
@@ -6,18 +6,21 @@ from collections import Counter
 
 import pandas as pd
 
+from app.domain.document import DocumentType
 from app.processing.privacy import pii, sensitivity
 
 STRUCTURED_TYPES = {".csv", ".xlsx", ".json"}
 
 
 def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
-    """Every format becomes {table name: DataFrame of strings}. str keeps leading zeros and stops 9876543210 → 9.87e9."""
+    """Every format becomes {table name: DataFrame of strings}.
+    str keeps leading zeros and stops 9876543210 → 9.87e9."""
     if file_type == ".csv":
         return {"csv": pd.read_csv(io.BytesIO(content), dtype=str, keep_default_na=False)}
     if file_type == ".xlsx":
         return pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=str, keep_default_na=False)
-    data = json.loads(content, parse_int=str, parse_float=str)  # else a missing field turns 9876543210 into "9876543210.0"
+    # else a missing field turns 9876543210 into "9876543210.0"
+    data = json.loads(content, parse_int=str, parse_float=str)
     # shortcut: nested objects flatten to "address.city" columns; lists stay one text cell and get the cell scan
     return {"json": pd.json_normalize(data if isinstance(data, list) else [data]).fillna("").astype(str)}
 
@@ -72,16 +75,18 @@ def process(file_type: str, content: bytes) -> tuple[dict, dict[str, str]]:
     for name, df in parse(file_type, content).items():
         schema = mask_table(df, counts, tokens)
         # shortcut: masked rows live in doc.result (memory); for big files write them to the FileStore instead
-        tables.append({"name": pii.redact_strings(str(name), tokens, counts, pii.LABEL_ENTITIES), "schema": schema,  # sheet names too
+        # sheet names too
+        tables.append({"name": pii.redact_strings(str(name), tokens, counts, pii.LABEL_ENTITIES), "schema": schema,
                        "records": df.to_dict(orient="records")})
-    level, why = sensitivity.level(set(counts) | tokens.found, "", "STRUCTURED_DATA")
+    level, why = sensitivity.level(set(counts) | tokens.found, "", DocumentType.STRUCTURED_DATA)
     trace = [
         {"stage": "parse", "tables": len(tables), "rows": sum(len(t["records"]) for t in tables)},
         {"stage": "detect_pii", "entities": dict(counts)},
         {"stage": "tokenize", "tokens": len(tokens.originals)},
         {"stage": "sensitivity", "level": level, "rule": why},
     ]
-    result = {"document_type": "STRUCTURED_DATA", "sensitivity_level": level, "extracted_fields": {"tables": tables},
+    result = {"document_type": DocumentType.STRUCTURED_DATA, "sensitivity_level": level,
+              "extracted_fields": {"tables": tables},
               "field_confidence": {"tables": {"confidence": 1.0, "source": "deterministic"}},  # parsed, not guessed
               "redaction_counts": dict(counts), "processing_trace": trace}
     return pii.apply_level(result, tokens, level), tokens.originals  # the level's redaction rules, as for PDFs
