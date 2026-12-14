@@ -1,6 +1,6 @@
 # Documentation
 
-![Architecture](architecture.svg)
+![Architecture](diagrams/1-system-containers.svg)
 
 ## The brief's deliverables (repository root)
 
@@ -15,13 +15,13 @@
 
 | Document | What it answers |
 |---|---|
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Diagrams: system, request sequence, where PII lives, sensitivity routing, classification, job states, data model, code map |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | HLD (system containers, trust boundary) and LLD (worker components, document sequence, class diagrams of the contracts and strategies, PII zones, job states, data model), code map |
 | [`DECISIONS.md`](DECISIONS.md) | 34 design decisions: what we chose, why, what we rejected |
 | [`ASSUMPTIONS.md`](ASSUMPTIONS.md) | How we read the ambiguous parts of the brief; known limitations, measured |
 | [`RESEARCH.md`](RESEARCH.md) | Prior art and real-document study behind each choice (bill layouts, deeds, masking rules, OCR, gateway, NER bake-off) |
 | [`WALKTHROUGH.md`](WALKTHROUGH.md) | Answers to the brief's six walkthrough topics, each pointing to the code |
 | [`BUILD-LOG.md`](BUILD-LOG.md) | How it was built, step by step: decisions, corrections, mistakes and fixes, in order |
-| [`architecture.drawio`](architecture.drawio) | Editable diagrams (diagrams.net or the VS Code Draw.io extension): system architecture, request flow |
+| [`diagrams/`](diagrams) | The SVG diagrams, their source-pinned JSON in `diagrams/src/`, and `architecture.drawio` (editable in diagrams.net) |
 | [`../samples/README.md`](../samples/README.md) | The 12 realistic synthetic samples and which public layout each one copies |
 
 ## Try it

@@ -1,0 +1,298 @@
+{
+ "schema_version": 1,
+ "diagram_type": "class",
+ "meta": {
+  "title": "Service and storage contracts",
+  "output": ".archify/class-storage-20261214-1945/class-storage.html",
+  "quality_profile": "showcase",
+  "locale": "en",
+  "repository": {
+   "url": "https://github.com/Krusheel258/ey-secure-document-parser.git",
+   "provider": "github",
+   "link_mode": "local-only",
+   "revision": "aaf2bf40e5f84a7256eaf3f548fb5b4db2ddbac9"
+  }
+ },
+ "layout": {
+  "mode": "grid"
+ },
+ "types": [
+  {
+   "id": "svc",
+   "label": "DocumentService",
+   "kind": "class",
+   "sublabel": "API use cases",
+   "row": 0,
+   "col": 1.5,
+   "methods": [
+    {
+     "name": "upload",
+     "parameters": "name, bytes",
+     "returns": "Document"
+    },
+    {
+     "name": "retry",
+     "parameters": "id, actor",
+     "returns": "Document"
+    },
+    {
+     "name": "rehydrated",
+     "parameters": "id, actor",
+     "returns": "Document"
+    },
+    {
+     "name": "delete_expired",
+     "parameters": "retention",
+     "returns": "int"
+    }
+   ],
+   "sources": [
+    {
+     "path": "app/services/document_service.py",
+     "line": 61,
+     "end_line": 172
+    }
+   ]
+  },
+  {
+   "id": "worker",
+   "label": "ProcessingWorker",
+   "kind": "class",
+   "sublabel": "claims and processes jobs",
+   "row": 2,
+   "col": 1.5,
+   "methods": [
+    {
+     "name": "start",
+     "returns": "None"
+    },
+    {
+     "name": "_process",
+     "parameters": "doc_id",
+     "returns": "None",
+     "visibility": "private"
+    }
+   ],
+   "sources": [
+    {
+     "path": "app/processing/worker.py",
+     "line": 17,
+     "end_line": 113
+    }
+   ]
+  },
+  {
+   "id": "repo",
+   "label": "DocumentRepository",
+   "kind": "interface",
+   "row": 1,
+   "col": 0,
+   "methods": [
+    {
+     "name": "add",
+     "parameters": "doc",
+     "returns": "Document",
+     "abstract": true
+    },
+    {
+     "name": "update",
+     "parameters": "doc",
+     "returns": "None",
+     "abstract": true
+    },
+    {
+     "name": "requeue_failed",
+     "parameters": "id",
+     "returns": "bool",
+     "abstract": true
+    },
+    {
+     "name": "audit",
+     "parameters": "event, id, actor",
+     "returns": "None",
+     "abstract": true
+    }
+   ],
+   "sources": [
+    {
+     "path": "app/storage/protocols.py",
+     "line": 16,
+     "end_line": 57
+    },
+    {
+     "path": "app/storage/postgres/repository.py",
+     "line": 16,
+     "end_line": 136
+    }
+   ],
+   "sublabel": "Postgres: conditional UPDATE retry"
+  },
+  {
+   "id": "queue",
+   "label": "JobQueue",
+   "kind": "interface",
+   "row": 1,
+   "col": 1,
+   "methods": [
+    {
+     "name": "enqueue",
+     "parameters": "id",
+     "returns": "None",
+     "abstract": true
+    },
+    {
+     "name": "dequeue",
+     "returns": "Job",
+     "abstract": true
+    },
+    {
+     "name": "nack",
+     "parameters": "id, delay",
+     "returns": "None",
+     "abstract": true
+    }
+   ],
+   "sources": [
+    {
+     "path": "app/storage/protocols.py",
+     "line": 96,
+     "end_line": 117
+    },
+    {
+     "path": "app/storage/postgres/queue.py",
+     "line": 18,
+     "end_line": 120
+    }
+   ],
+   "sublabel": "Postgres: SKIP LOCKED \u00b7 backoff"
+  },
+  {
+   "id": "vault",
+   "label": "Vault",
+   "kind": "interface",
+   "row": 1,
+   "col": 2,
+   "methods": [
+    {
+     "name": "put",
+     "parameters": "id, originals",
+     "returns": "None",
+     "abstract": true
+    },
+    {
+     "name": "get",
+     "parameters": "id",
+     "returns": "dict",
+     "abstract": true
+    },
+    {
+     "name": "purge_expired",
+     "returns": "int",
+     "abstract": true
+    }
+   ],
+   "sources": [
+    {
+     "path": "app/storage/protocols.py",
+     "line": 76,
+     "end_line": 94
+    },
+    {
+     "path": "app/storage/postgres/vault.py",
+     "line": 11,
+     "end_line": 63
+    }
+   ],
+   "sublabel": "Postgres: wrapped per-doc key"
+  },
+  {
+   "id": "files",
+   "label": "FileStore",
+   "kind": "interface",
+   "row": 1,
+   "col": 3,
+   "methods": [
+    {
+     "name": "put",
+     "parameters": "key, bytes",
+     "returns": "None",
+     "abstract": true
+    },
+    {
+     "name": "get",
+     "parameters": "key",
+     "returns": "bytes",
+     "abstract": true
+    }
+   ],
+   "sources": [
+    {
+     "path": "app/storage/protocols.py",
+     "line": 60,
+     "end_line": 73
+    },
+    {
+     "path": "app/storage/file_store.py",
+     "line": 14,
+     "end_line": 46
+    }
+   ],
+   "sublabel": "Local: AES-256-GCM, AAD id"
+  }
+ ],
+ "relationships": [
+  {
+   "from": "svc",
+   "to": "repo",
+   "kind": "dependency"
+  },
+  {
+   "from": "svc",
+   "to": "queue",
+   "kind": "dependency"
+  },
+  {
+   "from": "svc",
+   "to": "vault",
+   "kind": "dependency",
+   "label": "rehydrate"
+  },
+  {
+   "from": "svc",
+   "to": "files",
+   "kind": "dependency"
+  },
+  {
+   "from": "worker",
+   "to": "queue",
+   "kind": "dependency",
+   "label": "claim"
+  },
+  {
+   "from": "worker",
+   "to": "vault",
+   "kind": "dependency",
+   "label": "put"
+  },
+  {
+   "from": "worker",
+   "to": "files",
+   "kind": "dependency"
+  },
+  {
+   "from": "worker",
+   "to": "repo",
+   "kind": "dependency"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Two adapter sets",
+   "items": [
+    "Repository, queue and vault: Postgres adapters, or InMemory* when DATABASE_URL is unset (tests, local runs)",
+    "Files always go to LocalFileStore, encrypted"
+   ]
+  }
+ ]
+}

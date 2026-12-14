@@ -87,6 +87,19 @@ Measured on a 5-page 150 DPI skewed scanned PDF (Apple Silicon CPU, Tesseract `e
 | **Total 5-page scanned PDF** | **6.16 s** | **100%** | **~1.23 s / page** |
 | **Baseline: 3-page digital Sale Deed PDF** | **1.24 s** | — | Text layer |
 
+- **Image-level redaction, before and after (`docs/images/`):** a synthetic BESCOM bill scanned at 150 dpi, tilted 1.5° with
+  specks. The page is straightened, the account number, name and address are blacked out (with their tokens), and the PIN
+  code stays readable by design.
+
+  | Before | After |
+  |---|---|
+  | ![scanned bill before redaction](docs/images/scan-before.png) | ![scanned bill after redaction](docs/images/scan-after.png) |
+
+- **A missed detector fails closed (`tests/test_pii.py::test_a_bill_whose_name_was_missed_never_reaches_the_llm`):** an
+  EB bill always carries a name, an address and a consumer number. If no detector finds one of them, the detectors most
+  likely missed it, so the document gets **no LLM call and no redacted file**, and a warning names what is missing. This
+  check was added after the spot-bill photo below showed that OCR splitting a label from its value let the name through.
+
 ---
 
 ## 6. Realistic samples modelled on real documents (`samples/`, `eval/local_real_eval.py samples`)
@@ -113,6 +126,10 @@ labels, ISO dates for every type). After the fixes: **156 / 179 (87%)**.
 | `tnpdcl_bimonthly_style.pdf` | `EB_BILL` | `CONFIDENTIAL` | **16/18** | `service_address`, `bill_date` |
 | `ts_sale_deed_realistic.pdf` | `SALE_DEED` | `RESTRICTED` | **22/22** | — |
 | `tsspdcl_spot_bill_photo.png` | `EB_BILL` | `CONFIDENTIAL` | **7/18** | `consumer_number`, `consumer_name`, `service_address`, `billing_period_start`, `billing_period_end`, `bill_date`, `due_date`, `current_reading`, `fixed_charges`, `energy_charges`, `total_amount` |
+
+**Redacted files withheld (fail closed):** `aeml_grid_style.pdf` and `tsspdcl_spot_bill_photo.png`. No detector found the
+consumer's name or address on these two layouts, so no redacted copy is produced and no LLM call is made (field scores
+unchanged). Before this check, the photo's redacted copy still showed the name: the reason the check exists.
 
 Remaining misses: the spot-bill photo is limited by OCR (tilted thermal print: "1819.50" read for "819.50", "USC No" split
 over two lines); multi-line addresses in two-column bill layouts; a few judgement calls (Gazette Part IV week-range date).

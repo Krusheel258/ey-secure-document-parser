@@ -23,11 +23,14 @@ Short answers to the six walkthrough topics in the brief, each pointing to the c
 What happens: the value stays in the text as plain text. How the damage is limited, layer by layer:
 1. **The level comes from the type as well as the findings.** A deed or a bill keeps its expected level, so a miss does not
    lower it to PUBLIC.
-2. **RESTRICTED never leaves.** For deeds and unknown types, a miss stays inside the trusted zone.
-3. **The pre-send scan** runs the detectors again on the final prompt and blocks the call on a hit.
-4. **Only token text goes out** for INTERNAL and CONFIDENTIAL documents. An unknown ID would go out only if nothing near it
+2. **A type's expected PII that no detector found blocks the document.** A bill with no detected name or address gets
+   no LLM call and no redacted file, plus a warning (`sensitivity.missing_expected`). Found on a tilted spot-bill photo,
+   where OCR split "Name" from its value.
+3. **RESTRICTED never leaves.** For deeds and unknown types, a miss stays inside the trusted zone.
+4. **The pre-send scan** runs the detectors again on the final prompt and blocks the call on a hit.
+5. **Only token text goes out** for INTERNAL and CONFIDENTIAL documents. An unknown ID would go out only if nothing near it
    was detected.
-5. **The fix:** add one recognizer (a regex plus context words in `privacy/rules.yaml`), add a test case, and re-run the
+6. **The fix:** add one recognizer (a regex plus context words in `privacy/rules.yaml`), add a test case, and re-run the
    eval. To find misses without reading documents, watch the fields that come back empty (see topic 6).
 
 ## 3. Pseudonymization or a self-hosted model for a new document type?

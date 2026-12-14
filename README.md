@@ -4,7 +4,7 @@ Privacy-aware document ingestion, classification, extraction, PII redaction/pseu
 
 > **LLM Provider Notice:** By default (`LLM_PROVIDER=""`), the service runs against the offline `MockProvider`. Any OpenAI-compatible external or self-hosted endpoint (`gemini`, `openai`, `groq`, `openrouter`, `mistral`, `ollama`, or custom `LLM_BASE_URL`) can be enabled strictly via environment variables — no code changes required.
 
-![Architecture](docs/architecture.svg)
+![Architecture](docs/diagrams/1-system-containers.svg)
 
 **Documentation:** [design](DESIGN.md) · [evaluation](EVALUATION.md) · [submission](SUBMISSION.md) · [all docs](docs/README.md) (architecture diagrams, decisions, assumptions, research, walkthrough, build log).
 

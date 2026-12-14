@@ -30,6 +30,8 @@ assumptions, and then the limitations we know about and measured.
 - **Street addresses in free text** are caught after cue words ("residing at", "r/o", "address") or as part of a deed party.
   A bare address with no cue keeps its house number and street; only the place names are tokenized.
 - **A place name that fills a whole field** (a city or district column) stays readable on purpose; it is not personal data on its own.
+- **Layouts where OCR splits a label from its value** can hide a name from every detector. The expected-PII check then
+  withholds the redacted file and the LLM call (2 of the 12 realistic samples), so the cost is a missing file, not a leak.
 - **Noisy OCR** can over-redact ordinary words as names. That errs on the safe side, but the redacted file can fail
   closed when a junk value cannot be located on the page.
 

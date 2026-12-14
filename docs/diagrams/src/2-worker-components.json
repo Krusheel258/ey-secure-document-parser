@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Worker components: one document, start to finish",
+    "output": ".archify/architecture-worker-20261214-1925/worker.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {"url": "https://github.com/Krusheel258/ey-secure-document-parser.git", "provider": "github", "link_mode": "local-only", "revision": "aaf2bf40e5f84a7256eaf3f548fb5b4db2ddbac9"}
+  },
+  "components": [
+    {"id": "repo", "type": "database", "label": "Documents DB", "sublabel": "status · result · llm_calls", "pos": [40, 90], "size": [200, 64],
+     "sources": [{"path": "app/storage/postgres/repository.py", "line": 56, "end_line": 86}]},
+    {"id": "vault", "type": "security", "label": "Token vault", "sublabel": "originals, encrypted", "pos": [40, 205], "size": [200, 64],
+     "sources": [{"path": "app/storage/postgres/vault.py", "line": 18, "end_line": 34}]},
+    {"id": "files", "type": "database", "label": "Encrypted file store", "sublabel": "original · redacted PDF", "pos": [40, 320], "size": [200, 64],
+     "sources": [{"path": "app/storage/file_store.py", "line": 14, "end_line": 46}]},
+    {"id": "worker", "type": "backend", "label": "ProcessingWorker", "sublabel": "claim · process · save", "tag": "FAILED keeps type name only", "pos": [440, 170], "size": [200, 140],
+     "sources": [{"path": "app/processing/worker.py", "line": 63, "end_line": 113}]},
+    {"id": "pipeline", "type": "backend", "label": "pipeline.py", "sublabel": "run_pipeline · process_text", "tag": "TYPES registry", "pos": [770, 170], "size": [210, 140],
+     "sources": [{"path": "app/processing/pipeline.py", "line": 40, "end_line": 79}, {"path": "app/processing/pipeline.py", "line": 127, "end_line": 193}]},
+    {"id": "gateway", "type": "security", "label": "LlmGateway", "sublabel": "policy · spotlight · scans", "pos": [1110, 170], "size": [200, 140],
+     "sources": [{"path": "app/processing/llm/gateway.py", "line": 91, "end_line": 155}, {"path": "app/processing/llm/policy.py", "line": 1, "end_line": 17}, {"path": "app/processing/llm/presend_scan.py", "line": 13, "end_line": 28}]},
+    {"id": "provider", "type": "backend", "label": "Provider", "sublabel": "chat completions · mock", "pos": [1440, 170], "size": [190, 140],
+     "sources": [{"path": "app/processing/llm/providers/__init__.py", "line": 17, "end_line": 26}, {"path": "app/processing/llm/providers/chat_completions.py", "line": 31, "end_line": 90}, {"path": "app/processing/llm/providers/mock.py", "line": 4, "end_line": 17}]},
+    {"id": "reading", "type": "backend", "label": "reading/", "sublabel": "text layer · OCR · deskew", "pos": [330, 440], "size": [165, 64],
+     "sources": [{"path": "app/processing/reading/reader.py", "line": 38, "end_line": 86}, {"path": "app/processing/reading/ocr.py", "line": 1, "end_line": 54}]},
+    {"id": "classify", "type": "backend", "label": "classification/", "sublabel": "signals → score → margin", "pos": [519, 440], "size": [165, 64],
+     "sources": [{"path": "app/processing/classification/classifier.py", "line": 25, "end_line": 81}, {"path": "app/processing/classification/signals.py", "line": 12, "end_line": 78}]},
+    {"id": "extract", "type": "backend", "label": "extraction/", "sublabel": "bill · deed · notice", "pos": [708, 440], "size": [165, 64],
+     "sources": [{"path": "app/processing/pipeline.py", "line": 40, "end_line": 58}, {"path": "app/processing/extraction/electricity_bill/rules.yaml"}]},
+    {"id": "pii", "type": "security", "label": "privacy/pii", "sublabel": "detect · tokenize", "pos": [897, 440], "size": [165, 64],
+     "sources": [{"path": "app/processing/privacy/pii.py", "line": 1, "end_line": 81}, {"path": "app/processing/privacy/tokens.py", "line": 20, "end_line": 57}]},
+    {"id": "sensitivity", "type": "security", "label": "sensitivity", "sublabel": "max(found, expected)", "pos": [1086, 440], "size": [165, 64],
+     "sources": [{"path": "app/processing/privacy/sensitivity.py", "line": 42, "end_line": 51}]},
+    {"id": "docredact", "type": "security", "label": "document_redaction", "sublabel": "remove · flatten · re-read", "pos": [1275, 440], "size": [165, 64],
+     "sources": [{"path": "app/processing/privacy/document_redaction.py", "line": 21, "end_line": 45}]},
+    {"id": "llm", "type": "external", "label": "External LLM", "sublabel": "untrusted", "pos": [1440, 600], "size": [190, 64],
+     "sources": [{"path": "app/processing/llm/providers/__init__.py", "line": 7, "end_line": 14}]}
+  ],
+  "boundaries": [
+    {"kind": "region", "label": "Worker process (python -m app.worker): raw text lives only here", "wraps": ["worker", "pipeline", "gateway", "provider", "reading", "classify", "extract", "pii", "sensitivity", "docredact"]}
+  ],
+  "connections": [
+    {"id": "w-files", "from": "worker", "to": "files", "label": "decrypt · save PDF"},
+    {"id": "w-vault", "from": "worker", "to": "vault", "label": "put originals", "variant": "security"},
+    {"id": "w-repo", "from": "worker", "to": "repo", "label": "DONE · llm_calls"},
+    {"id": "w-pipe", "from": "worker", "to": "pipeline", "label": "run_pipeline", "variant": "emphasis"},
+    {"id": "p-read", "from": "pipeline", "to": "reading", "label": "1 read"},
+    {"id": "p-class", "from": "pipeline", "to": "classify", "label": "2 classify"},
+    {"id": "p-extract", "from": "pipeline", "to": "extract", "label": "3 extract"},
+    {"id": "p-pii", "from": "pipeline", "to": "pii", "label": "4 tokenize"},
+    {"id": "p-level", "from": "pipeline", "to": "sensitivity", "label": "5 level"},
+    {"id": "p-gw", "from": "pipeline", "to": "gateway", "label": "6 token text", "variant": "security"},
+    {"id": "p-redact", "from": "pipeline", "to": "docredact", "label": "7 redact file"},
+    {"id": "g-prov", "from": "gateway", "to": "provider", "label": "complete()"},
+    {"id": "prov-llm", "from": "provider", "to": "llm", "label": "HTTPS, if allowed", "variant": "security"}
+  ]
+}
