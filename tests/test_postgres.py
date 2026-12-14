@@ -6,6 +6,7 @@ import os
 import time
 from datetime import UTC, datetime, timedelta
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -14,13 +15,18 @@ from app.main import create_app
 from app.storage import postgres
 from synthetic.eb_bills import bescom_pdf
 
-URL = os.environ.get("TEST_DATABASE_URL")
-pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
+SERVER = os.environ.get("TEST_DATABASE_URL")
+TEST_DB = "parser_test"  # its own database: the tests empty every table, never the running stack's data
+URL = SERVER and SERVER.rsplit("/", 1)[0] + "/" + TEST_DB
+pytestmark = pytest.mark.skipif(not SERVER, reason="TEST_DATABASE_URL not set")
 KEY = base64.b64encode(b"k" * 32).decode()
 
 
 @pytest.fixture
 def settings(tmp_path):
+    with psycopg.connect(SERVER, autocommit=True) as conn:  # CREATE DATABASE can't run inside a transaction
+        if not conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (TEST_DB,)).fetchone():
+            conn.execute(f"CREATE DATABASE {TEST_DB}")  # a constant name, not input
     pool = postgres.connect(URL)
     with pool.connection() as conn:
         conn.execute("TRUNCATE documents, vault_keys, vault_ciphertexts, jobs, llm_calls, audit_events")
@@ -38,11 +44,11 @@ def wait(client, doc_id):
 
 def test_everything_survives_a_restart(settings):
     bill = bescom_pdf()
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), headers={"X-API-Key": "k"}) as client:
         doc_id = client.post("/documents", files={"file": ("b.pdf", bill)}).json()["document_id"]
         assert wait(client, doc_id)["status"] == "DONE"
         assert client.post("/documents", files={"file": ("b.pdf", bill)}).json()["document_id"] == doc_id
-    with TestClient(create_app(settings)) as client:  # a new process: nothing in memory
+    with TestClient(create_app(settings), headers={"X-API-Key": "k"}) as client:  # a new process: nothing in memory
         doc = client.get(f"/documents/{doc_id}").json()
         assert doc["status"] == "DONE" and "<PERSON_1>" in str(doc["result"])
         raw = client.get(f"/documents/{doc_id}?rehydrate=true", headers={"X-API-Key": "k"}).json()
@@ -59,9 +65,9 @@ def test_queue_hands_each_job_to_one_worker_and_re_picks_a_dead_ones(settings):
     pool = postgres.connect(URL)
     a, b = postgres.PostgresJobQueue(pool), postgres.PostgresJobQueue(pool)
     a.enqueue("d1"), a.enqueue("d2")
-    assert {a.dequeue(), b.dequeue()} == {"d1", "d2"}  # SKIP LOCKED: no job twice
+    assert {a.dequeue().doc_id, b.dequeue().doc_id} == {"d1", "d2"}  # SKIP LOCKED: no job twice
     a.done("d1")
     with pool.connection() as conn:  # d2's worker died 11 minutes ago
         conn.execute("UPDATE jobs SET claimed_at = now() - interval '11 minutes' WHERE doc_id = 'd2'")
-    assert a.dequeue() == "d2"
+    assert a.dequeue() == ("d2", 2)  # second attempt: the worker gives up after MAX_ATTEMPTS
     pool.close()

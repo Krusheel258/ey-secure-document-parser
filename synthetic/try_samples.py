@@ -30,7 +30,7 @@ KNOWN_PII = ["Ramesh", "Venkatesan", "Gandhi Street", "Lakshmi", "Murugan", "Sen
 
 
 def call(path: str, data: bytes | None = None, headers: dict | None = None) -> dict:
-    req = urllib.request.Request(BASE + path, data=data, headers=headers or {})
+    req = urllib.request.Request(BASE + path, data=data, headers={"X-API-Key": KEY, **(headers or {})})
     with urllib.request.urlopen(req, timeout=10) as res:
         return json.load(res)
 

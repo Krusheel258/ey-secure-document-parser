@@ -49,4 +49,4 @@ def classify(text: str) -> tuple[str, str]:
         return "UNKNOWN", f"tie between {sorted(pool)}: both confirmed by content"
     name, (content, heading_hits) = next(iter(pool.items()))
     why = f"{len(content)} of its words"
-    return name, why + (f" + heading {sorted(heading_hits)[0]!r}" if heading_hits else ", no heading")
+    return name, why + (f" + heading {min(heading_hits)!r}" if heading_hits else ", no heading")

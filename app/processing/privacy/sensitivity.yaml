@@ -20,7 +20,7 @@ private_person_markers:
 # type is EXPECTED to hold: if a sale deed shows no PAN, our detector more likely missed it than the deed lacks it,
 # so a miss can never send it out (fail closed). A new type declares its own list (e.g. a gift deed, once sourced).
 expected:
-  EB_BILL: [PERSON, LOCATION, ACCOUNT_NUMBER]  # consumer name, service address, consumer number (§4.3 🔒 fields)
+  EB_BILL: [PERSON, ADDRESS, ACCOUNT_NUMBER]  # consumer name, service address, consumer number (§4.3 🔒 fields)
   SALE_DEED: [PERSON, IN_PAN, IN_AADHAAR]      # PAN quoted under Income Tax Rule 114B; Aadhaar authentication at
                                                # registration in several states (take-home/ey-gazette-personal-data-research.md)
   PUBLIC_NOTICE: []                            # nothing expected: the data decides

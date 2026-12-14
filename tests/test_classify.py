@@ -33,9 +33,9 @@ def test_sensitivity_is_the_stricter_of_found_and_expected_data():
     assert found["sensitivity_level"] == "RESTRICTED" and found["processing_trace"][-1]["rule"].startswith("found: government ID")
 
 
-def test_gazette_is_public_even_though_it_names_an_officer():
-    result = run(GAZETTE)
-    assert (result["document_type"], result["sensitivity_level"]) == ("PUBLIC_NOTICE", "PUBLIC")
+def test_gazette_naming_an_officer_is_internal():
+    result = run(GAZETTE)  # names only, no private-person markers → INTERNAL: redacted before any LLM (D44)
+    assert (result["document_type"], result["sensitivity_level"]) == ("PUBLIC_NOTICE", "INTERNAL")
 
 
 def test_title_verification_notice_is_a_confidential_notice_not_a_deed():

@@ -1,5 +1,6 @@
-"""Any LLM that speaks the OpenAI chat-completions format: OpenAI itself, Gemini, Groq, OpenRouter, Mistral,
-Ollama, vLLM… Most vendors expose this format, so one adapter + a base URL covers them: switching vendor is
+"""Any LLM that speaks the chat-completions protocol (POST /chat/completions, first published by OpenAI, now
+offered by Gemini, Groq, OpenRouter, Mistral, Ollama, vLLM…). Named for the protocol, not a vendor: most vendors
+expose it, so one adapter + a base URL covers them: switching vendor is
 config (LLM_PROVIDER / LLM_BASE_URL, LLM_API_KEY, LLM_MODEL), not code. Standard library only (a plain HTTPS POST).
 JSON reply constrained by the step's schema; retries with backoff on rate limits, server errors and timeouts
 (§5 reliability); an error never carries the prompt."""
@@ -16,7 +17,7 @@ class ProviderError(Exception):
     """Raised with a status code only: a vendor's error body can quote the request."""
 
 
-class OpenAICompatibleProvider:
+class ChatCompletionsProvider:
     def __init__(self, name: str, base_url: str, api_key: str, model: str, extra_body: dict | None = None,
                  timeout_s: float = 60, sleep=time.sleep) -> None:
         self.name, self.model, self._timeout, self._sleep = name, model, timeout_s, sleep

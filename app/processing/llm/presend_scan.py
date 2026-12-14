@@ -16,6 +16,6 @@ def findings(prompt: str) -> list[str]:
     text = SAFE.sub("<>", prompt)
     try:
         hits = pii.analyzer().analyze(text, language="en", entities=CHECKED, score_threshold=pii.MIN_SCORE)
-    except Exception as e:  # a broken scanner must never mean "nothing found"
+    except Exception as e:  # noqa: BLE001 a broken scanner must never mean "nothing found"
         return [f"SCANNER_ERROR:{type(e).__name__}"]
     return sorted({h.entity_type for h in hits})

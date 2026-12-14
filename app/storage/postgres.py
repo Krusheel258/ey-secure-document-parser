@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from app.domain.document import Document, Status
+from app.queueing.job_queue import Job
 from app.storage.vault import AESGCM, seal, unseal
 
 SCHEMA = Path(__file__).with_name("schema.sql")
@@ -80,8 +81,6 @@ class PostgresDocumentRepository:
                                               " WHERE result IS NOT NULL GROUP BY 1"),
                 "llm_calls_by_outcome": q("SELECT outcome AS k, count(*) AS n FROM llm_calls GROUP BY 1"),
                 "jobs_waiting": conn.execute("SELECT count(*) AS n FROM jobs WHERE claimed_at IS NULL").fetchone()["n"],
-                "jobs_dead": conn.execute("SELECT count(*) AS n FROM jobs WHERE attempts >= %s",
-                                          (PostgresJobQueue.MAX_ATTEMPTS,)).fetchone()["n"],
             }
 
 
@@ -128,7 +127,6 @@ class PostgresJobQueue:
     SKIP LOCKED hands each its own row without waiting. Polls (no LISTEN/NOTIFY): fine at this volume."""
     POLL_S = 0.5
     VISIBILITY = timedelta(minutes=10)  # longer than any document takes (OCR of 50 pages < 2 min)
-    MAX_ATTEMPTS = 3                    # then the job stays as a dead letter (jobs_waiting in /metrics)
 
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool, self._closed = pool, threading.Event()
@@ -138,16 +136,16 @@ class PostgresJobQueue:
             conn.execute("INSERT INTO jobs (doc_id) VALUES (%s) ON CONFLICT (doc_id) DO UPDATE"
                          " SET claimed_at = NULL, attempts = 0", (doc_id,))
 
-    def dequeue(self) -> str | None:
+    def dequeue(self) -> Job | None:
         while not self._closed.is_set():
             with self._pool.connection() as conn:
                 row = conn.execute(
                     "UPDATE jobs SET claimed_at = now(), attempts = attempts + 1 WHERE doc_id = ("
-                    " SELECT doc_id FROM jobs WHERE attempts < %s AND (claimed_at IS NULL OR claimed_at < now() - %s)"
-                    " ORDER BY enqueued_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING doc_id",
-                    (self.MAX_ATTEMPTS, self.VISIBILITY)).fetchone()
+                    " SELECT doc_id FROM jobs WHERE claimed_at IS NULL OR claimed_at < now() - %s"
+                    " ORDER BY enqueued_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING doc_id, attempts",
+                    (self.VISIBILITY,)).fetchone()
             if row:
-                return row["doc_id"]
+                return Job(row["doc_id"], row["attempts"])
             self._closed.wait(self.POLL_S)
         return None
 

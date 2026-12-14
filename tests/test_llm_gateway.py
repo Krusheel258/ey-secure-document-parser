@@ -1,6 +1,5 @@
-from pydantic import BaseModel
-
 import yaml
+from pydantic import BaseModel
 
 from app.processing.llm import presend_scan
 from app.processing.llm.gateway import LLM_DIR, LlmGateway, Step, load_step
@@ -70,6 +69,7 @@ def test_every_prompt_passes_the_presend_scan_itself():
 
 def test_the_provider_comes_from_config_not_code():
     import pytest
+
     from app.core.config import Settings
     from app.processing.llm.providers import from_settings
     s = lambda **kw: Settings(_env_file=None, **kw)
@@ -82,8 +82,8 @@ def test_the_provider_comes_from_config_not_code():
 
 
 def test_a_reply_cut_off_by_max_tokens_is_reported_as_such():
-    from app.processing.llm.providers.openai_compatible import OpenAICompatibleProvider
-    provider = OpenAICompatibleProvider("x", "http://x", "", "m", {"reasoning_effort": "low"})
+    from app.processing.llm.providers.chat_completions import ChatCompletionsProvider
+    provider = ChatCompletionsProvider("x", "http://x", "", "m", {"reasoning_effort": "low"})
     sent = []
     provider._post = lambda body: sent.append(body) or {"choices": [{"message": {"content": '{"summ'}, "finish_reason": "length"}]}
     _, trace = LlmGateway(provider).run(load_step("notice-summary"), "d", "PUBLIC", "a notice", raw_text="a notice")

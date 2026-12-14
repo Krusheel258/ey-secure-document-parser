@@ -23,7 +23,7 @@ class DocumentView(BaseModel):
     created_at: datetime
 
     @classmethod
-    def of(cls, doc: Document) -> "DocumentView":
+    def of(cls, doc: Document) -> DocumentView:
         return cls(
             document_id=doc.id, file_type=doc.file_type, size_bytes=doc.size_bytes, status=doc.status,
             result=doc.result, error=doc.error, created_at=doc.created_at,

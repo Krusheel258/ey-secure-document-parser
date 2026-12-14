@@ -1,0 +1,431 @@
+[
+ {
+  "model": "spaCy en_core_web_lg (today)",
+  "alone": {
+   "recall": 0.688,
+   "found": 33,
+   "names": 48,
+   "false_alarms": 8,
+   "by_group": {
+    "deed": "19/28 found, 0 false",
+    "bill": "3/7 found, 2 false",
+    "notice": "8/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 0 false",
+    "trap_place": "0/0 found, 4 false",
+    "trap_org": "0/0 found, 0 false",
+    "trap_abbrev": "0/0 found, 2 false"
+   }
+  },
+  "with_rules": {
+   "recall": 0.917,
+   "found": 44,
+   "names": 48,
+   "false_alarms": 9,
+   "by_group": {
+    "deed": "28/28 found, 0 false",
+    "bill": "3/7 found, 2 false",
+    "notice": "10/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 0 false",
+    "trap_place": "0/0 found, 4 false",
+    "trap_org": "0/0 found, 1 false",
+    "trap_abbrev": "0/0 found, 2 false"
+   }
+  },
+  "real_page_false_names": 1.0,
+  "ms_per_case": 2,
+  "ms_per_real_page": 25,
+  "load_s": 7.1
+ },
+ {
+  "model": "spaCy en_core_web_trf",
+  "alone": {
+   "recall": 0.938,
+   "found": 45,
+   "names": 48,
+   "false_alarms": 1,
+   "by_group": {
+    "deed": "27/28 found, 1 false",
+    "bill": "5/7 found, 0 false",
+    "notice": "10/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 0 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 0 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "with_rules": {
+   "recall": 0.958,
+   "found": 46,
+   "names": 48,
+   "false_alarms": 2,
+   "by_group": {
+    "deed": "28/28 found, 1 false",
+    "bill": "5/7 found, 0 false",
+    "notice": "10/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 0 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 1 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "real_page_false_names": 0.0,
+  "ms_per_case": 42,
+  "ms_per_real_page": 154,
+  "load_s": 2.1
+ },
+ {
+  "model": "GLiNER urchade/gliner_multi_pii-v1 @ 0.3",
+  "alone": {
+   "recall": 1.0,
+   "found": 48,
+   "names": 48,
+   "false_alarms": 12,
+   "by_group": {
+    "deed": "28/28 found, 2 false",
+    "bill": "7/7 found, 4 false",
+    "notice": "10/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 3 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 2 false",
+    "trap_abbrev": "0/0 found, 1 false"
+   }
+  },
+  "with_rules": {
+   "recall": 1.0,
+   "found": 48,
+   "names": 48,
+   "false_alarms": 13,
+   "by_group": {
+    "deed": "28/28 found, 2 false",
+    "bill": "7/7 found, 4 false",
+    "notice": "10/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 3 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 3 false",
+    "trap_abbrev": "0/0 found, 1 false"
+   }
+  },
+  "real_page_false_names": 3.6,
+  "ms_per_case": 73,
+  "ms_per_real_page": 504,
+  "load_s": 200.3
+ },
+ {
+  "model": "GLiNER urchade/gliner_multi_pii-v1 @ 0.5",
+  "alone": {
+   "recall": 0.979,
+   "found": 47,
+   "names": 48,
+   "false_alarms": 7,
+   "by_group": {
+    "deed": "28/28 found, 1 false",
+    "bill": "7/7 found, 2 false",
+    "notice": "9/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 1 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 2 false",
+    "trap_abbrev": "0/0 found, 1 false"
+   }
+  },
+  "with_rules": {
+   "recall": 1.0,
+   "found": 48,
+   "names": 48,
+   "false_alarms": 8,
+   "by_group": {
+    "deed": "28/28 found, 1 false",
+    "bill": "7/7 found, 2 false",
+    "notice": "10/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 1 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 3 false",
+    "trap_abbrev": "0/0 found, 1 false"
+   }
+  },
+  "real_page_false_names": 1.7,
+  "ms_per_case": 73,
+  "ms_per_real_page": 504,
+  "load_s": 200.3
+ },
+ {
+  "model": "GLiNER urchade/gliner_multi_pii-v1 @ 0.7",
+  "alone": {
+   "recall": 0.917,
+   "found": 44,
+   "names": 48,
+   "false_alarms": 2,
+   "by_group": {
+    "deed": "26/28 found, 0 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "8/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 1 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 0 false",
+    "trap_abbrev": "0/0 found, 1 false"
+   }
+  },
+  "with_rules": {
+   "recall": 0.979,
+   "found": 47,
+   "names": 48,
+   "false_alarms": 3,
+   "by_group": {
+    "deed": "28/28 found, 0 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "9/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 1 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 1 false",
+    "trap_abbrev": "0/0 found, 1 false"
+   }
+  },
+  "real_page_false_names": 1.3,
+  "ms_per_case": 73,
+  "ms_per_real_page": 504,
+  "load_s": 200.3
+ },
+ {
+  "model": "GLiNER knowledgator/gliner-pii-base-v1.0 @ 0.3",
+  "alone": {
+   "recall": 1.0,
+   "found": 48,
+   "names": 48,
+   "false_alarms": 6,
+   "by_group": {
+    "deed": "28/28 found, 0 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "10/10 found, 1 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 2 false",
+    "trap_place": "0/0 found, 2 false",
+    "trap_org": "0/0 found, 1 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "with_rules": {
+   "recall": 1.0,
+   "found": 48,
+   "names": 48,
+   "false_alarms": 7,
+   "by_group": {
+    "deed": "28/28 found, 0 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "10/10 found, 1 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 2 false",
+    "trap_place": "0/0 found, 2 false",
+    "trap_org": "0/0 found, 2 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "real_page_false_names": 1.7,
+  "ms_per_case": 36,
+  "ms_per_real_page": 238,
+  "load_s": 304.7
+ },
+ {
+  "model": "GLiNER knowledgator/gliner-pii-base-v1.0 @ 0.5",
+  "alone": {
+   "recall": 0.896,
+   "found": 43,
+   "names": 48,
+   "false_alarms": 2,
+   "by_group": {
+    "deed": "26/28 found, 0 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "7/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 1 false",
+    "trap_place": "0/0 found, 1 false",
+    "trap_org": "0/0 found, 0 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "with_rules": {
+   "recall": 0.979,
+   "found": 47,
+   "names": 48,
+   "false_alarms": 3,
+   "by_group": {
+    "deed": "28/28 found, 0 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "9/10 found, 0 false",
+    "gazette_officer": "3/3 found, 0 false",
+    "trap_legal": "0/0 found, 1 false",
+    "trap_place": "0/0 found, 1 false",
+    "trap_org": "0/0 found, 1 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "real_page_false_names": 0.3,
+  "ms_per_case": 36,
+  "ms_per_real_page": 238,
+  "load_s": 304.7
+ },
+ {
+  "model": "GLiNER knowledgator/gliner-pii-base-v1.0 @ 0.7",
+  "alone": {
+   "recall": 0.542,
+   "found": 26,
+   "names": 48,
+   "false_alarms": 0,
+   "by_group": {
+    "deed": "12/28 found, 0 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "6/10 found, 0 false",
+    "gazette_officer": "1/3 found, 0 false",
+    "trap_legal": "0/0 found, 0 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 0 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "with_rules": {
+   "recall": 0.875,
+   "found": 42,
+   "names": 48,
+   "false_alarms": 1,
+   "by_group": {
+    "deed": "25/28 found, 0 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "9/10 found, 0 false",
+    "gazette_officer": "1/3 found, 0 false",
+    "trap_legal": "0/0 found, 0 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 1 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "real_page_false_names": 0.0,
+  "ms_per_case": 36,
+  "ms_per_real_page": 238,
+  "load_s": 304.7
+ },
+ {
+  "model": "GLiNER nvidia/gliner-pii @ 0.3",
+  "alone": {
+   "recall": 0.875,
+   "found": 42,
+   "names": 48,
+   "false_alarms": 7,
+   "by_group": {
+    "deed": "23/28 found, 3 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "9/10 found, 1 false",
+    "gazette_officer": "3/3 found, 2 false",
+    "trap_legal": "0/0 found, 1 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 0 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "with_rules": {
+   "recall": 1.0,
+   "found": 48,
+   "names": 48,
+   "false_alarms": 8,
+   "by_group": {
+    "deed": "28/28 found, 3 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "10/10 found, 1 false",
+    "gazette_officer": "3/3 found, 2 false",
+    "trap_legal": "0/0 found, 1 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 1 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "real_page_false_names": 0.7,
+  "ms_per_case": 178,
+  "ms_per_real_page": 850,
+  "load_s": 304.2
+ },
+ {
+  "model": "GLiNER nvidia/gliner-pii @ 0.5",
+  "alone": {
+   "recall": 0.688,
+   "found": 33,
+   "names": 48,
+   "false_alarms": 5,
+   "by_group": {
+    "deed": "16/28 found, 2 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "8/10 found, 1 false",
+    "gazette_officer": "2/3 found, 1 false",
+    "trap_legal": "0/0 found, 1 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 0 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "with_rules": {
+   "recall": 0.958,
+   "found": 46,
+   "names": 48,
+   "false_alarms": 6,
+   "by_group": {
+    "deed": "27/28 found, 2 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "10/10 found, 1 false",
+    "gazette_officer": "2/3 found, 1 false",
+    "trap_legal": "0/0 found, 1 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 1 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "real_page_false_names": 0.6,
+  "ms_per_case": 178,
+  "ms_per_real_page": 850,
+  "load_s": 304.2
+ },
+ {
+  "model": "GLiNER nvidia/gliner-pii @ 0.7",
+  "alone": {
+   "recall": 0.562,
+   "found": 27,
+   "names": 48,
+   "false_alarms": 2,
+   "by_group": {
+    "deed": "11/28 found, 1 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "8/10 found, 1 false",
+    "gazette_officer": "1/3 found, 0 false",
+    "trap_legal": "0/0 found, 0 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 0 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "with_rules": {
+   "recall": 0.875,
+   "found": 42,
+   "names": 48,
+   "false_alarms": 3,
+   "by_group": {
+    "deed": "24/28 found, 1 false",
+    "bill": "7/7 found, 0 false",
+    "notice": "10/10 found, 1 false",
+    "gazette_officer": "1/3 found, 0 false",
+    "trap_legal": "0/0 found, 0 false",
+    "trap_place": "0/0 found, 0 false",
+    "trap_org": "0/0 found, 1 false",
+    "trap_abbrev": "0/0 found, 0 false"
+   }
+  },
+  "real_page_false_names": 0.4,
+  "ms_per_case": 178,
+  "ms_per_real_page": 850,
+  "load_s": 304.2
+ }
+]
