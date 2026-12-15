@@ -14,7 +14,7 @@ Privacy-aware document ingestion, classification, extraction, PII redaction/pseu
 |---|---|
 | Setup, sample requests/responses, assumptions + limitations | This file: [§1](#1-quick-start-one-command), [§2](#2-sample-api-requests--responses), [§5](#5-assumptions--known-limitations) |
 | DESIGN.md: architecture, PII data flow, threat model, trade-offs, scaling to ~1M docs/month | [DESIGN.md](DESIGN.md) (more diagrams in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)) |
-| Synthetic dataset: 3+ EB bills from 2+ states with 1+ scanned, 2 deeds, 1 structured file, 1 public document | [`synthetic/samples/`](synthetic/samples/): BESCOM (KA), TANGEDCO (TN), MSEDCL (MH) bills + `bescom_scanned.pdf`, `tangedco_noisy_scan.pdf`; `ka_sale_deed.pdf/.docx`; `customers.csv`, `tariff.json`; `gazette_notification.pdf`. Plus 23 realistic files in [`samples/`](samples/): 5 bills, 5 deeds (one scanned, one DOCX), 5 notices, 4 structured (CSV/XLSX/JSON), 4 out-of-scope negatives |
+| Synthetic dataset: 3+ EB bills from 2+ states with 1+ scanned, 2 deeds, 1 structured file, 1 public document | [`synthetic/samples/`](synthetic/samples/): BESCOM (KA), TANGEDCO (TN), MSEDCL (MH) bills + `bescom_scanned.pdf`, `tangedco_noisy_scan.pdf`; `ka_sale_deed.pdf/.docx`; `customers.csv`, `tariff.json`; `gazette_notification.pdf`. Plus 23 realistic files in [`samples/`](samples/): 5 bills, 5 deeds (one scanned, one DOCX), 5 notices, 4 structured (CSV/XLSX/JSON), 4 out-of-scope negatives. And 17 scans and photos of them in [`samples-scanned/`](samples-scanned/) |
 | Unit tests for PII detectors, incl. Aadhaar checksum and false positives | [`tests/test_pii.py`](tests/test_pii.py) (e.g. `test_aadhaar_needs_the_checksum_or_its_label`, `test_words_dates_and_serial_numbers_are_not_pii`) |
 | Integration test: no sensitive value reaches the LLM (spy provider) | [`tests/test_no_pii_reaches_the_llm.py`](tests/test_no_pii_reaches_the_llm.py) |
 | Extraction tests on the dataset | [`tests/test_electricity_bill.py`](tests/test_electricity_bill.py), [`tests/test_sale_deed.py`](tests/test_sale_deed.py) |
@@ -166,6 +166,7 @@ curl -s http://localhost:8000/documents/2c8d3f6a-1b42-4c8d-9b3e-52f8c7a90123 \
     "validation_errors": [],
     "warnings": [],
     "redaction_counts": {"PERSON": 1, "ACCOUNT_NUMBER": 1, "ADDRESS": 1},
+    "redacted_text": null,
     "processing_trace": [
       {"stage": "extract_text", "method": "pdf_text_layer", "pages": 1, "chars": 412},
       {"stage": "classify", "document_type": "EB_BILL", "decision_source": "rules"},

@@ -31,20 +31,20 @@ assumptions, and then the limitations we know about and measured.
   A bare address with no cue keeps its house number and street; only the place names are tokenized.
 - **A place name that fills a whole field** (a city or district column) stays readable on purpose; it is not personal data on its own.
 - **Layouts where OCR splits a label from its value** can hide a name from every detector. The expected-PII check then
-  withholds the redacted file and the LLM call (2 of the 12 realistic samples), so the cost is a missing file, not a leak.
+  withholds the redacted file and the LLM call (2 of the 23 realistic samples), so the cost is a missing file, not a leak.
 - **Noisy OCR** can over-redact ordinary words as names. That errs on the safe side, but the redacted file can fail
   closed when a junk value cannot be located on the page.
 
 ### Reading
 - **OCR is English only** (`eng`). Regional scripts are described in DESIGN.md, not shipped. Devanagari pages come out as
   Latin junk and are redacted as names.
-- **Deskew covers ±3°**; photos with EXIF rotation are not auto-rotated.
+- **Deskew covers ±3°**; photos with EXIF rotation and pages scanned sideways are not turned upright; they end as UNKNOWN.
 - **DOCX**: body paragraphs and tables only. Headers, footers and embedded images are not read.
 - **Embedded images in digital PDFs** (signatures, photos, QR codes) are blanked, not analysed.
 
 ### Extraction
 - **Real layouts that differ from the samples**: on 15 real public files, 8 got the expected type and every miss failed closed
-  to UNKNOWN. On 12 realistic synthetic samples, 156 of 179 fields were exactly right (see [`../EVALUATION.md`](../EVALUATION.md)).
+  to UNKNOWN. On 23 realistic synthetic samples, 223 of 260 fields were exactly right; on 17 scans and photos of them, 138 of 201 (see [`../EVALUATION.md`](../EVALUATION.md)).
 - **Label matching is exact, whole-word**. A misspelt label in a noisy scan is missed; a fuzzy matcher is future work.
 - **Regional-language labels** (for example MSEDCL's Marathi in a legacy font) are not read; only English labels count.
 
