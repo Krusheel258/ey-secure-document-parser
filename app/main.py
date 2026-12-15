@@ -76,7 +76,7 @@ def create_app(settings: Settings | None = None, pipeline: Pipeline | None = Non
         description=(
             "Upload a document → it is classified, its fields extracted, PII detected and replaced by tokens "
             "before any external LLM sees it. Press **Authorize** and paste an `X-API-Key` from `API_KEYS`: "
-            "a `reader` key sees redacted results only; a `rehydrator` key may call `?rehydrate=true` (audited). "
+            "a `viewer` key sees redacted results only; a `rehydrator` key may call `?rehydrate=true` (audited). "
             "One-page UI at `/`."
         ),
         lifespan=lifespan,

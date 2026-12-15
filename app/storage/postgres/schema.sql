@@ -25,15 +25,10 @@ CREATE TABLE IF NOT EXISTS vault_ciphertexts (
     ciphertext  BYTEA NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS jobs (
-    doc_id       TEXT PRIMARY KEY,
-    enqueued_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    available_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    claimed_at   TIMESTAMPTZ,
-    attempts     INT NOT NULL DEFAULT 0
-);
-ALTER TABLE jobs ADD COLUMN IF NOT EXISTS available_at TIMESTAMPTZ NOT NULL DEFAULT now();
-CREATE INDEX IF NOT EXISTS jobs_pending ON jobs (available_at, enqueued_at, claimed_at);
+-- The job queue: pgmq creates and owns its tables (pgmq.q_documents), and notifies waiting workers on every new message.
+CREATE EXTENSION IF NOT EXISTS pgmq;
+SELECT pgmq.create('documents');
+SELECT pgmq.enable_notify_insert('documents', 0);
 
 CREATE TABLE IF NOT EXISTS llm_calls (
     id            BIGSERIAL PRIMARY KEY,

@@ -2,7 +2,8 @@
 # Secrets come from .env (copy .env.example): VAULT_MASTER_KEY, LLM_* (empty LLM_PROVIDER = offline mock).
 services:
   db:
-    image: postgres:18
+    image: ghcr.io/pgmq/pg18-pgmq:v1.13.2  # PostgreSQL 18 with the pgmq queue extension
+    command: [postgres, -c, shared_preload_libraries=]  # the image also starts a partition job we do not use
     environment:
       POSTGRES_USER: parser
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-parser}
@@ -16,6 +17,7 @@ services:
 
   app:
     build: .
+    restart: on-failure:5
     env_file:
       - path: .env
         required: false
@@ -33,6 +35,7 @@ services:
 
   worker:
     build: .
+    restart: on-failure:5  # a killed worker comes back; its job returns to the queue after the visibility timeout
     profiles: ["scaled"]
     command: ["python", "-m", "app.worker"]
     env_file:

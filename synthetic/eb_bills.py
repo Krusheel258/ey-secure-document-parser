@@ -163,7 +163,7 @@ def scanned(pdf: bytes, dpi: int = 200, skew: float = 0.0, specks: int = 0, seed
                                rng.uniform(0.3, 1.2), color=(0.3, 0.3, 0.3), fill=(0.3, 0.3, 0.3))
         pix = canvas.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
         out.new_page(width=page.rect.width, height=page.rect.height).insert_image(page.rect, pixmap=pix)
-    return out.tobytes()
+    return out.tobytes(deflate=True)
 
 
 def photo_png(pdf: bytes, dpi: int = 200) -> bytes:
