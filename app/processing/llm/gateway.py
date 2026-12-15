@@ -14,6 +14,7 @@ from app.processing.llm.steps import Step
 from app.processing.llm.trace import CallTrace
 
 MAX_ATTEMPTS = 2  # one retry when the reply does not match the schema
+MAX_DOCUMENT_CHARS = 40_000  # about 15 pages; a longer text is skipped, because half a document gives a wrong summary
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +77,9 @@ class LlmGateway:
     def _prompt(step: Step, document: str, variables: dict[str, str], trace: CallTrace) -> str:
         """Render the prompt; injection phrases in the document are flagged, not blocked."""
         with trace.span("build_prompt") as span:
+            if len(document) > MAX_DOCUMENT_CHARS:
+                span["status"] = "blocked"
+                raise _Stopped("document_too_long")
             if found := injection.flags(document):
                 trace.attributes["injection_flags"] = span["injection_flags"] = found
             user = step.render(document, **variables)

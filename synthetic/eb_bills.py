@@ -1,10 +1,7 @@
 """Synthetic EB bills as digital PDFs. Every person, number and address here is made up (brief §3).
-Each board gets its own layout, labels and date format, like real bills.
-
-Run `uv run python -m synthetic.eb_bills` to write the PDFs to synthetic/out/."""
+Each board gets its own layout, labels and date format, like real bills. Tests and `eval/run_eval.py` build them in memory."""
 
 import random
-from pathlib import Path
 
 import pymupdf
 
@@ -163,23 +160,9 @@ def scanned(pdf: bytes, dpi: int = 200, skew: float = 0.0, specks: int = 0, seed
                                rng.uniform(0.3, 1.2), color=(0.3, 0.3, 0.3), fill=(0.3, 0.3, 0.3))
         pix = canvas.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
         out.new_page(width=page.rect.width, height=page.rect.height).insert_image(page.rect, pixmap=pix)
-    return out.tobytes()
+    return out.tobytes(deflate=True)
 
 
 def photo_png(pdf: bytes, dpi: int = 200) -> bytes:
     """The first page as a PNG, like a phone photo of the bill sent as an image."""
     return pymupdf.open(stream=pdf, filetype="pdf")[0].get_pixmap(dpi=dpi).tobytes("png")
-
-
-GENERATORS = {"bescom_bill.pdf": bescom_pdf, "tangedco_bill.pdf": tangedco_pdf, "msedcl_bill.pdf": msedcl_pdf,
-              "tsspdcl_grid_bill.pdf": tsspdcl_pdf,
-              "bescom_scanned.pdf": lambda: scanned(bescom_pdf()),
-              "tangedco_noisy_scan.pdf": lambda: scanned(tangedco_pdf(), dpi=150, skew=1.5, specks=150),
-              "tsspdcl_photo.png": lambda: photo_png(tsspdcl_pdf())}
-
-if __name__ == "__main__":
-    out = Path(__file__).parent / "samples"
-    out.mkdir(exist_ok=True)
-    for name, make in GENERATORS.items():
-        (out / name).write_bytes(make())
-        print("wrote", out / name)

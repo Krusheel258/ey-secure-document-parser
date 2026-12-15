@@ -8,10 +8,10 @@ from datetime import UTC, datetime, timedelta
 
 from app.domain.document import Document, Status
 from app.storage.crypto import AESGCM, generate_key, seal, unseal
-from app.storage.protocols import Job
+from app.storage.protocols import DocumentRepository, Job, JobQueue, Vault
 
 
-class InMemoryDocumentRepository:
+class InMemoryDocumentRepository(DocumentRepository):
     """Thread-safe in-memory ``DocumentRepository`` for local runs and tests."""
 
     def __init__(self) -> None:
@@ -104,7 +104,7 @@ class InMemoryDocumentRepository:
         }
 
 
-class InMemoryVault:
+class InMemoryVault(Vault):
     """Thread-safe envelope-encrypted in-memory ``Vault`` for dev and tests."""
 
     def __init__(self, master_key: bytes, retention: timedelta) -> None:
@@ -151,7 +151,7 @@ class InMemoryVault:
             return len(expired)
 
 
-class InMemoryJobQueue:
+class InMemoryJobQueue(JobQueue):
     """Thread-safe, process-local ``JobQueue`` backed by ``queue.Queue``."""
 
     def __init__(self) -> None:

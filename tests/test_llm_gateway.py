@@ -1,9 +1,10 @@
 from pydantic import BaseModel
 
-from app.processing.llm.gateway import LlmGateway
+from app.processing.llm.gateway import MAX_DOCUMENT_CHARS, LlmGateway
 from app.processing.llm.guards import pii_scan
 from app.processing.llm.providers.mock import MockProvider
 from app.processing.llm.steps import Step, live_versions, load_step
+from app.processing.pipeline import process_text
 
 AADHAAR = "9999 4105 7058"  # UIDAI sandbox test number (valid Verhoeff, not a real person)
 
@@ -59,6 +60,21 @@ def test_registry_steps_retry_once_and_injection_is_flagged_and_boxed():
     _, trace = LlmGateway(MockProvider('{"total_amount": "2153.84"}')).run(fill, "d", "CONFIDENTIAL", "Total 2153.84",
                                                                           fields="total_amount")
     assert trace["outcome"] == "ok"
+
+
+def test_a_long_document_is_skipped_not_cut():
+    provider = MockProvider('{"summary": "half of it"}', '{"summary": "all of it"}')
+    _, trace = LlmGateway(provider).run(STEP, "d", "PUBLIC", "", raw_text="a" * (MAX_DOCUMENT_CHARS + 1))
+    assert trace["outcome"] == "document_too_long" and not provider.sent
+    assert LlmGateway(provider).run(STEP, "d", "PUBLIC", "", raw_text="a" * MAX_DOCUMENT_CHARS)[1]["outcome"] == "ok"
+
+
+def test_a_field_the_llm_filled_is_no_longer_reported_missing():
+    reply = '{"issuing_authority": "Ministry of Power", "summary": "A new tariff."}'
+    text = "PUBLIC NOTICE\nNotice is hereby given that the revised tariff applies from 5th March, 2025."
+    result, _ = process_text([text], gateway=LlmGateway(MockProvider(reply)))
+    assert result["extracted_fields"]["issuing_authority"] == "Ministry of Power"
+    assert "issuing_authority: not found" not in result["warnings"]
 
 
 def test_every_prompt_passes_the_presend_scan_itself():

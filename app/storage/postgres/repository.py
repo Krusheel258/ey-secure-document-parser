@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from app.domain.document import Document, Status
+from app.storage.protocols import DocumentRepository
 
 LLM_COLUMNS = [
     "step", "version", "provider", "model", "sensitivity",
@@ -13,7 +14,7 @@ LLM_COLUMNS = [
 ]
 
 
-class PostgresDocumentRepository:
+class PostgresDocumentRepository(DocumentRepository):
     """Postgres-backed ``DocumentRepository`` storing records, LLM logs, and audit events."""
 
     def __init__(self, pool: ConnectionPool) -> None:
@@ -95,10 +96,9 @@ class PostgresDocumentRepository:
             return [r["id"] for r in conn.execute("SELECT id FROM documents WHERE created_at < %s", (cutoff,))]
 
     def delete(self, doc_id: str) -> None:
-        """Delete a document record and any pending job entry in one transaction."""
-        with self._pool.connection() as conn, conn.transaction():
+        """Delete a document record; a worker skips any message still queued for it."""
+        with self._pool.connection() as conn:
             conn.execute("DELETE FROM documents WHERE id = %s", (doc_id,))
-            conn.execute("DELETE FROM jobs WHERE doc_id = %s", (doc_id,))
 
     def stats(self) -> dict:
         """Return aggregated document, redaction, LLM, and queue metrics."""
@@ -127,7 +127,9 @@ class PostgresDocumentRepository:
                 ),
                 "redaction_counts": redactions,
                 "llm_calls_by_outcome": q("SELECT outcome AS k, count(*) AS n FROM llm_calls GROUP BY 1"),
-                "jobs_waiting": conn.execute("SELECT count(*) AS n FROM jobs WHERE claimed_at IS NULL").fetchone()["n"],
+                "jobs_waiting": conn.execute(
+                    "SELECT queue_visible_length AS n FROM pgmq.metrics('documents')"
+                ).fetchone()["n"],
                 "jobs_dead": conn.execute(
                     "SELECT count(*) AS n FROM documents WHERE status = %s",
                     (Status.FAILED,),
