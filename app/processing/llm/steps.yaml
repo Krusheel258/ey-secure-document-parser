@@ -1,5 +1,5 @@
 # LLM task → the prompt version in use: prompts/<step>/<version>.yaml holds the words, the reply schema and settings.
-# Never edit a version that has run: add v3.yaml and change the number here, so every trace points to its exact words.
+# Never edit a version that has run: add v4.yaml and change the number here, so every trace points to its exact words.
 live:
-  notice-summary: v2
-  eb-bill-fill: v2
+  notice-summary: v3
+  eb-bill-fill: v3

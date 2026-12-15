@@ -1,196 +1,141 @@
-# Architecture
+# Architecture in diagrams
 
-How the service is put together: the high-level design (containers and the trust boundary), then the low-level
-design (worker components, one document's sequence, the contracts and strategies, PII zones, states, data model).
-[`../DESIGN.md`](../DESIGN.md) covers the threat model, trade-offs and scaling.
+The picture of the whole system is in [`DESIGN.md`](DESIGN.md#1-architecture). This page goes one level deeper: what happens
+inside the worker, how decisions are made, and how the data is stored.
 
-## High-level design (HLD)
+## 1. Inside the worker
 
-### 1. System containers
+![Worker: the seven pipeline steps and the modules behind them](diagrams/2-worker-components.svg)
 
-![System containers: client, API, worker, Postgres, file store, LLM gateway, external LLM](diagrams/1-system-containers.svg)
+`pipeline.py` calls the steps in this order. Raw text never leaves this process.
 
-This is the C4 container view: what runs, where data is kept, and the trust boundary. It is one codebase and one image,
-run as two kinds of process: the **API** and the **worker**, each scaled by adding processes. **PostgreSQL** holds the
-documents, the job queue and the vault. Only the **LLM gateway** talks to anything outside the trusted zone. Without
-`DATABASE_URL`, the stores run in memory for local development and tests.
-
-**Production change:** the LLM gateway is a module inside the worker today. In production it becomes its own service and
-the only container allowed to reach the internet, holding the vendor keys, quotas and the call audit (see DESIGN.md
-trade-offs). The `LlmGateway.run()` / `Provider` seam makes that a wrapper, not a rewrite.
-
-## Low-level design (LLD)
-
-### 2. Worker components
-
-![Worker components: ProcessingWorker, pipeline.py and its modules, gateway, provider](diagrams/2-worker-components.svg)
-
-This is the C4 component view inside the worker process. `pipeline.py` calls each module in the numbered order. The
-`ProcessingWorker` alone writes the results: the vault, the redacted file and the record. Raw text never leaves this process.
-
-### 3. One document, end to end
+## 2. One document, start to finish
 
 ![Sequence: upload, process in worker memory, read back with rehydrate](diagrams/3-document-sequence.svg)
 
-### 4. Contracts and strategies
+## 3. Libraries that find and hide personal data
 
-![Class diagram: DocumentService and ProcessingWorker depend on four storage contracts](diagrams/4-class-storage.svg)
+![PyMuPDF, Tesseract and pandas feed Presidio and spaCy; our checks and the anonymizer follow](diagrams/4-privacy-libraries.svg)
 
-The service and the worker depend only on contracts (`typing.Protocol`). Postgres adapters (and `InMemory*` adapters
-for tests) implement the repository, queue and vault; files always go to the encrypted `LocalFileStore`.
+**Presidio** runs all the detectors. **spaCy** is one of them and finds names and places. Our own rules cover what Presidio
+lacks, such as IFSC codes, survey numbers and addresses. **PyMuPDF** reads the file first and redacts it at the end.
 
-![Class diagram: LlmGateway uses a Provider; ClassificationPipeline aggregates local Classifier stages scored by Signals](diagrams/5-class-processing.svg)
-
-Two strategy seams: the LLM vendor is a `Provider` picked by config, and classification is a list of local `Classifier`
-stages scored by `Signal`s. A stage that does not run locally is refused at start-up.
-
-Diagram sources (Archify JSON, each node pinned to the source lines it claims) are in [`diagrams/src/`](diagrams/src).
-
-### 5. Where PII exists and where it does not
+## 4. How the document type is chosen
 
 ```mermaid
 flowchart LR
-    subgraph T["TRUSTED ZONE"]
-      direction LR
-      up["Upload bytes<br/>(raw, in request memory)"] --> enc["FileStore<br/>AES-256-GCM"]
-      enc --> ram["Worker memory<br/>raw text · word boxes"]
-      ram --> vault["Vault<br/>token → original<br/>encrypted, per-doc key"]
-      ram --> red["Redacted text + fields<br/>tokens / masks only"]
-      red --> db["documents.result<br/>no raw PII"]
-      red --> pdf["Redacted PDF<br/>verified by re-OCR"]
-      logs["Logs · metrics · llm_calls<br/>ids, counts, SHA-256 only"]
-    end
-    subgraph X["UNTRUSTED ZONE"]
-      llm["External LLM"]
-    end
-    red -- "INTERNAL / CONFIDENTIAL:<br/>tokens only" --> gw{"LLM Gateway<br/>pre-send scan"}
-    ram -- "PUBLIC with no PII:<br/>raw text" --> gw
-    gw --> llm
-    ram -.->|"RESTRICTED / UNKNOWN"| stop["no external call"]
-    style T fill:#f0fdf4,stroke:#16a34a
-    style X fill:#fef2f2,stroke:#dc2626
+    text["Page text"] --> score["Score each type:<br/>key terms, heading, layout"]
+    score --> clear{"One clear<br/>winner?"}
+    clear -->|yes| type["Bill, deed or notice"]
+    clear -->|no| unknown["UNKNOWN<br/>treated as RESTRICTED"]
+
+    classDef good fill:#d3f9d8,stroke:#2b8a3e,color:#1e1e1e
+    classDef stop fill:#ffe3e3,stroke:#c92a2a,color:#1e1e1e
+    class type good
+    class unknown stop
 ```
 
-| Place | Raw PII? | Protection |
-|---|---|---|
-| Upload request | yes, briefly | never logged; the filename is dropped |
-| FileStore | yes | AES-256-GCM, HKDF subkey, AAD binds the file to its id |
-| Worker memory | yes | never written out; errors keep only the exception type |
-| Token vault | yes, except Aadhaar | envelope encryption; per-document key; deleted at retention |
-| `documents.result`, API default, redacted PDF | **no** | tokens / masks; the PDF is re-read before it is kept |
-| Logs, metrics, `llm_calls` | **no** | ids, counts, prompt SHA-256 |
-| External LLM | **no** (tokens), or raw text of a PUBLIC doc with no PII | gateway policy + pre-send and response scans |
+This runs on local rules, one YAML file per type. An LLM cannot do it, because the sensitivity must be known before any
+text leaves. CSV, XLSX and JSON files skip this step.
 
-### 6. Sensitivity decides the LLM route
-
-```mermaid
-flowchart TD
-    A["PII found in the text"] --> M{"max(found, expected for type)"}
-    B["PII expected for the type<br/>(sensitivity.yaml)"] --> M
-    M -->|"Aadhaar / PAN"| R["RESTRICTED"]
-    M -->|"phone, email, account, consumer no."| C["CONFIDENTIAL"]
-    M -->|"names only"| I["INTERNAL"]
-    M -->|"nothing"| P["PUBLIC"]
-    U["UNKNOWN type"] --> R
-    R --> N["no LLM call<br/>(local rules only)"]
-    C --> T["tokens only"]
-    I --> T
-    P --> W["raw text<br/>(still pre-scanned)"]
-```
-
-### 7. Classification: local, staged, fails closed
+## 5. How sensitivity decides what the LLM sees
 
 ```mermaid
 flowchart LR
-    t["page text + layout"] --> k["KeywordSignal<br/>anchor / supporting / negative terms"]
-    t --> h["HeadingSignal<br/>title in first lines"]
-    t --> l["LayoutSignal<br/>density priors"]
-    k & h & l --> s["score per type<br/>(types/*.yaml)"]
-    s --> d{"best ≥ threshold<br/>and margin over 2nd?"}
-    d -->|yes| ty["EB_BILL · SALE_DEED · PUBLIC_NOTICE"]
-    d -->|no| un["UNKNOWN → RESTRICTED"]
+    level{"Strictest of:<br/>data found,<br/>data expected<br/>for the type"}
+    level -->|"government ID,<br/>or unknown type"| restricted["RESTRICTED"] --> none["No LLM call"]
+    level -->|"phone, account, address"| confidential["CONFIDENTIAL"] --> tokens["Tokens only"]
+    level -->|"names only"| internal["INTERNAL"] --> tokens
+    level -->|"nothing personal"| public["PUBLIC"] --> raw["Raw text"]
+
+    classDef stop fill:#ffe3e3,stroke:#c92a2a,color:#1e1e1e
+    classDef good fill:#d3f9d8,stroke:#2b8a3e,color:#1e1e1e
+    class restricted,none stop
+    class public,raw good
 ```
 
-Structured files (CSV, XLSX, JSON) are typed by their extension. No LLM is used for classification: the sensitivity level must
-be known before any external call, so asking an LLM first would be circular.
+A government ID is an Aadhaar, PAN, passport or voter ID number. Whatever the level, the gateway scans the final prompt before sending it.
 
-### 8. Job lifecycle
+## 6. Job states
 
 ```mermaid
 stateDiagram-v2
-    [*] --> QUEUED: upload (new bytes)
-    QUEUED --> PROCESSING: worker claims (SKIP LOCKED)
-    PROCESSING --> DONE: pipeline ok
-    PROCESSING --> FAILED: error (type name only)
-    PROCESSING --> QUEUED: transient error, backoff
-    FAILED --> QUEUED: POST /retry (conditional UPDATE … WHERE status='FAILED')
-    DONE --> [*]: retention sweep
-    FAILED --> [*]: retention sweep
+    direction LR
+    [*] --> QUEUED: upload
+    QUEUED --> PROCESSING: worker picks it up
+    PROCESSING --> DONE: finished
+    PROCESSING --> FAILED: bad document, or 3 crashes
+    PROCESSING --> QUEUED: worker crashed
+    FAILED --> QUEUED: retry
 ```
 
-### 9. Data model (Postgres)
+A message stays hidden from other workers for 10 minutes while one worker handles it. If that worker dies, the message
+appears again. Documents are deleted after `RETENTION_DAYS`.
+
+## 7. Tables
 
 ```mermaid
 erDiagram
-    documents ||--o| vault_keys : "wrapped per-document key"
-    documents ||--o| vault_ciphertexts : "encrypted token map"
-    documents ||--o| jobs : "pending work"
-    documents ||--o{ llm_calls : "gateway calls"
-    documents ||--o{ audit_events : "rehydrate, retry, retention delete"
+    documents ||--o| vault_keys : "has one key"
+    documents ||--o| vault_ciphertexts : "has encrypted values"
+    documents ||--o{ llm_calls : "logs"
+    documents ||--o{ audit_events : "logs"
     documents {
-      text id PK
-      text sha256 UK "same bytes, same id"
-      text status "QUEUED PROCESSING DONE FAILED"
-      jsonb result "type, level, redacted fields"
-      text error "exception type only"
+        text id PK
+        text sha256 UK
+        text status
+        jsonb result "tokens and masks only"
     }
     vault_keys {
-      text doc_id PK
-      bytea wrapped_key
-      timestamptz expires_at
+        text doc_id PK
+        bytea wrapped_key
+        timestamptz expires_at
     }
     vault_ciphertexts {
-      text doc_id PK
-      bytea ciphertext
-    }
-    jobs {
-      text doc_id PK
-      timestamptz available_at "backoff"
-      timestamptz claimed_at
-      int attempts
+        text doc_id PK
+        bytea ciphertext
     }
     llm_calls {
-      text doc_id
-      text step
-      text route
-      text prompt_sha256 "never the text"
-      text outcome
-      jsonb trace "every step with timing, never the text"
+        text doc_id
+        text outcome
+        text prompt_sha256 "hash, never the text"
     }
     audit_events {
-      text doc_id
-      text event
-      text actor "role and key hash"
+        text doc_id
+        text event
+        text actor
     }
 ```
 
-Source: [`app/storage/postgres/schema.sql`](../app/storage/postgres/schema.sql) (only the privacy-relevant columns are shown). Keys and ciphertexts are in separate tables, so deleting a key makes its ciphertext unreadable.
+Main columns only; all of them are in [`schema.sql`](../app/storage/postgres/schema.sql). Keys and encrypted values are in
+separate tables, so deleting a key makes its values unreadable. The job queue is a table owned by the pgmq extension; a
+message holds only the document id.
 
-## Code map
+## 8. Parts that can be swapped
 
-| Package | Job | Start reading |
+The service, worker and pipeline depend on protocols (Python's version of an interface).
+[`bootstrap.py`](../app/core/bootstrap.py) picks the storage classes and the LLM provider from the settings.
+
+| Protocol | Used in production | Alternative |
 |---|---|---|
-| `app/api/` | HTTP: auth, body limit, error mapping, routes, UI page | `routes/documents.py` |
-| `app/services/` | use cases: upload, get, rehydrate, retry, retention | `document_service.py` |
-| `app/domain/` | enums and errors, no framework imports | `document.py` |
-| `app/processing/` | the worker and `pipeline.py`, which lists every step top to bottom | `pipeline.py` |
-| `processing/reading/` | PDF text layer, OCR, deskew, DOCX, images | `reader.py`, `ocr.py` |
-| `processing/classification/` | signals + scoring, one YAML per type | `pipeline.py`, `types/*.yaml` |
-| `processing/extraction/` | one folder per type, rules in its `rules.yaml` | `electricity_bill/` |
-| `processing/privacy/` | detectors, tokens, redaction policy, sensitivity, PDF redaction | `pii.py`, `redaction.yaml` |
-| `processing/llm/` | `gateway.py` (the flow), `guards/` (policy, injection, PII scan), `steps.py` + `steps.yaml` + `prompts/*.yaml` (versioned prompts), `trace.py` (one trace per call), `providers/` | `gateway.py` |
-| `app/storage/` | protocols + in-memory and Postgres adapters, crypto | `protocols.py` |
-| `eval/` | accuracy, PII precision/recall, classifier, NER bake-off | `run_eval.py` |
+| `DocumentRepository`, `JobQueue`, `Vault` | `PostgresDocumentRepository`, `PgmqJobQueue`, `PostgresVault` | In-memory versions, for tests |
+| `FileStore` | `LocalFileStore` (encrypted files) | S3 or Blob, not built |
+| `Provider` (LLM) | `ChatCompletionsProvider`, any OpenAI-compatible endpoint | `MockProvider`, the offline default |
+| `Classifier` | `RuleClassifier` | A local model, not built |
 
-Tests check the boundaries: only `processing/llm/` may make network calls to an LLM (an AST test), `domain/` imports no
-framework, and a spy provider asserts that no sensitive value reaches any outgoing prompt.
+## 9. Where to start reading the code
+
+| Folder | Job | First file |
+|---|---|---|
+| `app/api/` | HTTP routes, API keys, upload limits, UI page | `routes/documents.py` |
+| `app/services/` | Upload, get, rehydrate, retry, retention | `document_service.py` |
+| `app/processing/` | Worker and the seven steps, top to bottom | `pipeline.py` |
+| `app/processing/reading/` | PDF text, OCR, images, DOCX | `reader.py` |
+| `app/processing/classification/` | Document type | `pipeline.py`, `types/*.yaml` |
+| `app/processing/extraction/` | One folder per document type, plus `tables.py` | `electricity_bill/` |
+| `app/processing/privacy/` | Detect, tokenize, redact, sensitivity | `engine.py`, `redactor.py`, `redaction.yaml` |
+| `app/processing/llm/` | Gateway, guards, versioned prompts, providers | `gateway.py` |
+| `app/storage/` | Protocols, in-memory and Postgres versions, encryption | `protocols.py` |
+| `eval/` | Accuracy and leak checks | `run_eval.py` |
+
+The editable Excalidraw files for the hand-drawn diagrams are in [`diagrams/src/`](diagrams/src).
