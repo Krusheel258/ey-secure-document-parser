@@ -1,8 +1,7 @@
 # Submission Summary
 
 ## Time Spent
-Built over 13–14 December 2026 in thin end-to-end iterations; the commit history shows the order of the work
-(skeleton → loops 1–4 → Postgres → hardening → realistic samples and docs). The full step-by-step story is in
+Built over 13–15 December 2026 in 11 steps, one commit each. What each step added, why, and what it taught us is in
 [`docs/BUILD-LOG.md`](docs/BUILD-LOG.md).
 
 ## What Was Completed
