@@ -1,7 +1,6 @@
 """Synthetic public notices: a gazette notification (no personal data → PUBLIC → may go to the LLM raw) and a
 newspaper title-verification notice (names a private seller + phone → CONFIDENTIAL → only tokens leave).
-Real public circulars for the dataset are downloaded separately (never committed if they name private people)."""
-from pathlib import Path
+Tests and `eval/run_eval.py` build them in memory."""
 
 import pymupdf
 
@@ -30,13 +29,3 @@ def notice_pdf(text: str) -> bytes:
     doc = pymupdf.open()
     doc.new_page().insert_textbox(pymupdf.Rect(50, 50, 545, 800), text, fontsize=10)
     return doc.tobytes()
-
-
-GENERATORS = {"gazette_notification.pdf": lambda: notice_pdf(GAZETTE),
-              "title_verification_notice.pdf": lambda: notice_pdf(TITLE_NOTICE)}
-
-if __name__ == "__main__":
-    out = Path(__file__).parent / "samples"
-    for name, make in GENERATORS.items():
-        (out / name).write_bytes(make())
-        print("wrote", out / name)

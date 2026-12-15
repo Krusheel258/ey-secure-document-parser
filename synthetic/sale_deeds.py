@@ -1,16 +1,14 @@
 """Synthetic sale deeds (fake people, invalid-checksum Aadhaars, PAN-format strings): Tamil Nadu and Karnataka
 flavours, 3 pages each, structure of real registered deeds (e-stamp → parties → consideration →
 schedule + boundaries → witnesses → SRO endorsement). Karnataka has two sellers (multi-party).
-Run `uv run python -m synthetic.sale_deeds` to write the PDFs into synthetic/samples/."""
+Tests and `eval/run_eval.py` build them in memory."""
 import io
 import zipfile
-from pathlib import Path
 from xml.sax.saxutils import escape
 
 import pymupdf
 
 from app.processing.extraction.amounts import number_to_words
-from synthetic.eb_bills import scanned
 
 TN_DEED = {
     "title": "SALE DEED", "place": "Chennai", "date": "12-03-2024", "estamp": "IN-TN43219876543210X",
@@ -107,14 +105,3 @@ def deed_docx(d: dict = TN_DEED) -> bytes:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("word/document.xml", xml)
     return buf.getvalue()
-
-
-GENERATORS = {"tn_sale_deed.pdf": lambda: deed_pdf(TN_DEED), "ka_sale_deed.pdf": lambda: deed_pdf(KA_DEED),
-              "ka_sale_deed.docx": lambda: deed_docx(KA_DEED),
-              "tn_sale_deed_scanned.pdf": lambda: scanned(deed_pdf(TN_DEED), skew=1.0, specks=60)}
-
-if __name__ == "__main__":
-    out = Path(__file__).parent / "samples"
-    for name, make in GENERATORS.items():
-        (out / name).write_bytes(make())
-        print("wrote", out / name)

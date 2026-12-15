@@ -38,7 +38,8 @@ def parse(file_type: str, content: bytes) -> dict[str, pd.DataFrame]:
     """Parse structured bytes into a mapping of table name to stringified DataFrame."""
     try:
         if file_type == ".csv":
-            return {"csv": pd.read_csv(io.BytesIO(content), dtype=str, keep_default_na=False)}
+            # index_col=False: a comma at the end of each row must not shift the columns and drop the first one
+            return {"csv": pd.read_csv(io.BytesIO(content), dtype=str, keep_default_na=False, index_col=False)}
         if file_type == ".xlsx":
             _check_xlsx_budget(content)
             return pd.read_excel(io.BytesIO(content), sheet_name=None, dtype=str, keep_default_na=False)

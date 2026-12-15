@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from difflib import SequenceMatcher
 from typing import Literal
 
 from presidio_analyzer import RecognizerResult
@@ -25,6 +26,9 @@ from app.processing.privacy.tokens import REMOVED, TOKEN_RE, Tokens, token_type
 from app.processing.text_match import map_strings
 
 Strategy = Literal["token", "mask", "remove", "keep"]
+
+LONG_WORD = re.compile(r"[^\W\d_]{6,}")  # long enough that a near match is the same name, not another word
+SAME_NAME = 0.85  # share of equal letters: one or two misread by OCR
 
 
 class RedactionPolicy(Rules):
@@ -106,6 +110,7 @@ def redact_texts(texts: list[str], tokens: Tokens, entities: list[str] = ENTITIE
 
 def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
     """Redact full page texts in two passes so tokens found on later pages apply everywhere."""
+    _hide_name_variants(pages, tokens)
     counts = Counter()
     out = []
     for page in pages:
@@ -114,6 +119,20 @@ def redact_pages(pages: list[str], tokens: Tokens) -> tuple[list[str], Counter]:
         out.append(text)
         counts += c
     return [replace_known(page, tokens) for page in out], counts
+
+
+def _hide_name_variants(pages: list[str], tokens: Tokens) -> None:
+    """Also hide other spellings of the names the extractor found: OCR can read "GIRIJAMMA" and "GIRITAMMA" on one scan.
+
+    Runs before NER, so only names from extracted fields count, not NER's guesses. Short words are too common to use.
+    """
+    page_words = {w for page in pages for w in LONG_WORD.findall(page)}
+    names = [(value, shown) for value, shown in tokens.hidden.items() if shown.startswith("<PERSON_")]
+    for name, shown in names:
+        for part in LONG_WORD.findall(name):
+            for word in page_words:
+                if SequenceMatcher(None, part.casefold(), word.casefold()).ratio() >= SAME_NAME:
+                    tokens.hidden.setdefault(word, shown)
 
 
 def redact_strings[T](value: T, tokens: Tokens, counts: Counter, entities: list[str] = FIELD_ENTITIES) -> T:
@@ -135,11 +154,18 @@ def replace_known(text: str, tokens: Tokens, skip: str | None = None) -> str:
             continue
         if not value.split():
             continue
-        pattern = r"\s+".join(map(re.escape, value.split()))
+        pattern = _name_pattern(value) if shown.startswith("<PERSON_") else r"\s+".join(map(re.escape, value.split()))
         digits = value.replace(" ", "")  # a long ID glued to letters still counts; a short number never does
         edge = r"\d" if digits.isdigit() and len(digits) >= ID_DIGITS else r"\w"
         text = re.sub(rf"(?<!{edge}){pattern}(?!{edge})", lambda _, shown=shown: shown, text)
     return text
+
+
+def _name_pattern(name: str) -> str:
+    """Match a known name however it is printed: "Bhat H.R." is also "BHAT H R"."""
+    parts = re.findall(r"[^\s.]+", name)
+    pattern = r"[\s.]+".join(map(re.escape, parts)) + r"\.?"
+    return f"(?i:{pattern})" if len(parts) > 1 else re.escape(name)
 
 
 def _mask(value: str) -> str:
