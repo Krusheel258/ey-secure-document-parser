@@ -6,9 +6,10 @@ from datetime import UTC, datetime, timedelta
 from psycopg_pool import ConnectionPool
 
 from app.storage.crypto import AESGCM, generate_key, seal, unseal
+from app.storage.protocols import Vault
 
 
-class PostgresVault:
+class PostgresVault(Vault):
     """Postgres-backed envelope-encrypted ``Vault`` separating keys and ciphertexts."""
 
     def __init__(self, pool: ConnectionPool, master_key: bytes, retention: timedelta) -> None:

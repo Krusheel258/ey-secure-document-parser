@@ -164,7 +164,7 @@
      "end_line": 120
     }
    ],
-   "sublabel": "Postgres: SKIP LOCKED \u00b7 backoff"
+   "sublabel": "Postgres: pgmq \u00b7 backoff"
   },
   {
    "id": "vault",

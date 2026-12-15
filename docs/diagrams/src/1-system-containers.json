@@ -98,7 +98,7 @@
    "id": "queue",
    "type": "messagebus",
    "label": "Job queue",
-   "sublabel": "Postgres jobs \u00b7 SKIP LOCKED",
+   "sublabel": "pgmq \u00b7 inside Postgres",
    "sources": [
     {
      "path": "app/storage/postgres/queue.py",
@@ -397,7 +397,7 @@
    "title": "Scaling",
    "items": [
     "API and workers are stateless: add processes",
-    "SKIP LOCKED hands each job to one worker"
+    "pgmq hands each job to one worker at a time"
    ]
   }
  ]

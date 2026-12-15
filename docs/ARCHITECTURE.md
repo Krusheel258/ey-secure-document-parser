@@ -2,7 +2,7 @@
 
 How the service is put together: the high-level design (containers and the trust boundary), then the low-level
 design (worker components, one document's sequence, the contracts and strategies, PII zones, states, data model).
-[`../DESIGN.md`](../DESIGN.md) covers the threat model, trade-offs and scaling.
+[`DESIGN.md`](DESIGN.md) covers the threat model, trade-offs and scaling.
 
 ## High-level design (HLD)
 
@@ -119,7 +119,7 @@ be known before any external call, so asking an LLM first would be circular.
 ```mermaid
 stateDiagram-v2
     [*] --> QUEUED: upload (new bytes)
-    QUEUED --> PROCESSING: worker claims (SKIP LOCKED)
+    QUEUED --> PROCESSING: worker reads the message (pgmq)
     PROCESSING --> DONE: pipeline ok
     PROCESSING --> FAILED: error (type name only)
     PROCESSING --> QUEUED: transient error, backoff
@@ -134,7 +134,7 @@ stateDiagram-v2
 erDiagram
     documents ||--o| vault_keys : "wrapped per-document key"
     documents ||--o| vault_ciphertexts : "encrypted token map"
-    documents ||--o| jobs : "pending work"
+    documents ||--o{ pgmq_q_documents : "pending work"
     documents ||--o{ llm_calls : "gateway calls"
     documents ||--o{ audit_events : "rehydrate, retry, retention delete"
     documents {
@@ -153,11 +153,11 @@ erDiagram
       text doc_id PK
       bytea ciphertext
     }
-    jobs {
-      text doc_id PK
-      timestamptz available_at "backoff"
-      timestamptz claimed_at
-      int attempts
+    pgmq_q_documents {
+      bigint msg_id PK
+      jsonb message "document id only"
+      timestamptz vt "hidden from other workers until"
+      int read_ct "attempts"
     }
     llm_calls {
       text doc_id
@@ -174,7 +174,7 @@ erDiagram
     }
 ```
 
-Source: [`app/storage/postgres/schema.sql`](../app/storage/postgres/schema.sql) (only the privacy-relevant columns are shown). Keys and ciphertexts are in separate tables, so deleting a key makes its ciphertext unreadable.
+Source: [`app/storage/postgres/schema.sql`](../app/storage/postgres/schema.sql) (only the privacy-relevant columns are shown). `pgmq.q_documents` is created and owned by the pgmq extension. Keys and ciphertexts are in separate tables, so deleting a key makes its ciphertext unreadable.
 
 ## Code map
 

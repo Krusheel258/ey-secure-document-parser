@@ -62,7 +62,7 @@
    "id": "store",
    "type": "database",
    "label": "Postgres",
-   "sublabel": "documents \u00b7 jobs",
+   "sublabel": "documents \u00b7 queue",
    "sources": [
     {
      "path": "app/storage/postgres/queue.py",
@@ -188,7 +188,7 @@
    "from": "store",
    "to": "worker",
    "y": 360,
-   "label": "claim (SKIP LOCKED)",
+   "label": "read job (pgmq)",
    "variant": "dashed"
   },
   {

@@ -2,24 +2,24 @@
 
 ## 1. System Architecture
 
-![Architecture](docs/diagrams/1-system-containers.svg)
+![Architecture](diagrams/1-system-containers.svg)
 
-More diagrams (request sequence, PII zones, classification, job states, data model): [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+More diagrams (request sequence, PII zones, classification, job states, data model): [`docs/ARCHITECTURE.md`](ARCHITECTURE.md).
 
 The service is a **modular monolith** in Python 3.14 + FastAPI + Pydantic, organized with strict inward dependency boundaries:
 
 - **API (`app/api/`)**: HTTP boundary, `X-API-Key` timing-safe authentication (`secrets.compare_digest`), `X-Request-ID` correlation, OWASP security headers (`Cache-Control: no-store` on `/documents*`), `Content-Length` + chunked-stream upload size caps, and centralized `DomainError` → HTTP status mapping.
 - **Service (`app/services/document_service.py`)**: Use cases (`upload`, `get`, `list_documents`, `rehydrated`, `retry`, `delete_expired` (deletion is by retention only, per the brief)). Validates magic bytes (`_validate_content`), hashes content (`SHA-256`) for idempotency, enforces RBAC audit logging on rehydration, and rolls back orphaned records on enqueue failure.
 - **Domain (`app/domain/`)**: Pure stdlib entities and enums (`Status`, `DocumentType`, `SensitivityLevel`, `Document`, `DomainError`). Zero framework or storage imports (enforced by AST test).
-- **Core (`app/core/`)**: `Settings` configuration ([config.py](app/core/config.py)), strict YAML `Rules` loader ([rules.py](app/core/rules.py)), and shared runtime wiring ([bootstrap.py](app/core/bootstrap.py)) used by both `app.main` and `app.worker`.
-- **Storage & Queueing (`app/storage/`)**: `Protocol` interfaces (`protocols.py`), HKDF/AES-GCM crypto primitives (`crypto.py`), AES-256-GCM local encrypted blob storage (`file_store.py`), in-memory adapters (`memory.py`), and PostgreSQL adapters (`postgres/`: `pool.py`, `repository.py`, `vault.py`, `queue.py` with `FOR UPDATE SKIP LOCKED` + `LISTEN`/`NOTIFY` wakeups + `available_at` retry backoff, and `schema.sql`).
+- **Core (`app/core/`)**: `Settings` configuration ([config.py](../app/core/config.py)), strict YAML `Rules` loader ([rules.py](../app/core/rules.py)), and shared runtime wiring ([bootstrap.py](../app/core/bootstrap.py)) used by both `app.main` and `app.worker`.
+- **Storage & Queueing (`app/storage/`)**: `Protocol` interfaces (`protocols.py`), HKDF/AES-GCM crypto primitives (`crypto.py`), AES-256-GCM local encrypted blob storage (`file_store.py`), in-memory adapters (`memory.py`), and PostgreSQL adapters (`postgres/`: `pool.py`, `repository.py`, `vault.py`, `queue.py` on the [pgmq](https://github.com/pgmq/pgmq) extension: visibility timeout, delayed retries, and a `NOTIFY` that wakes waiting workers, and `schema.sql`).
 - **Processing (`app/processing/`)**: Background worker (`ProcessingWorker` in-process or standalone `python -m app.worker`) executing `pipeline.py` top to bottom across independent packages: `reading/`, `classification/`, `extraction/`, `privacy/`, and `llm/`.
 
 ```mermaid
 flowchart LR
     C["Client / API Key"] -->|"POST /documents"| API["FastAPI Boundary<br/>(Magic Bytes, Size Cap, SHA-256)"]
     API -->|"AES-GCM (HKDF file key)"| FS["Encrypted FileStore"]
-    API -->|"Enqueue doc_id"| Q["JobQueue<br/>(Postgres SKIP LOCKED)"]
+    API -->|"Enqueue doc_id"| Q["JobQueue<br/>(pgmq in Postgres)"]
     Q --> W["Worker Process / Thread"]
     W -->|"Decrypt in RAM"| R["1. Reader & OCR<br/>(PyMuPDF + Tesseract w/ Backoff)"]
     R --> CL["2. Local Classifier<br/>(Signals + Ambiguity Margin)"]
@@ -67,7 +67,7 @@ flowchart LR
 
 - **Why Local Rule-Based Classification (`classification/`):** Sensitivity must be known *before* calling an external LLM, making an external LLM classifier circular. `ClassificationPipeline` combines whole-word keyword signals, negative terms, heading bonus, and layout density priors with an `ambiguity_margin` (15/15 on eval cases, 0 ms network latency), exposing a `Classifier` `Protocol` seam (`runs_locally=True` enforced) for a future local TF-IDF/SetFit model triggered by `needs_fallback` logs.
 - **Adding a New Electricity Board:** Value-first extraction (`electricity_bill/extractor.py`) locates typed values via an isolated Presidio `AnalyzerEngine` and assigns fields via label proximity (same-line or column-aligned header above). Supporting a new board (e.g., `MSEDCL`, `TSSPDCL`) requires **one entry under `boards:`** in `app/processing/extraction/electricity_bill/rules.yaml` — zero brand-named files and zero Python edits.
-- **Adding a New Document Type (e.g., Property Tax Receipt):** (1) Add `PROPERTY_TAX_RECEIPT` to `DocumentType` ([document.py](app/domain/document.py)), (2) add `classification/types/property_tax_receipt.yaml`, (3) add `expected` PII list in `sensitivity.yaml`, (4) write `extraction/property_tax/extractor.py`, and (5) register one `TypeSpec` entry in `pipeline.TYPES`.
+- **Adding a New Document Type (e.g., Property Tax Receipt):** (1) Add `PROPERTY_TAX_RECEIPT` to `DocumentType` ([document.py](../app/domain/document.py)), (2) add `classification/types/property_tax_receipt.yaml`, (3) add `expected` PII list in `sensitivity.yaml`, (4) write `extraction/property_tax/extractor.py`, and (5) register one `TypeSpec` entry in `pipeline.TYPES`.
 - **Regional Language OCR (Tamil, Kannada, Marathi, Hindi, Telugu):** Today `ocr.py` runs `tesseract-ocr-eng` after projection-profile deskewing (`±3°`) and A4 width normalization (`layout.py`). Supporting regional scripts requires installing `tesseract-ocr-{tam,kan,mar,hin,tel}`, adding a lightweight Unicode script detector or board-hinted language param (`lang="eng+kan"`), and switching dense multi-column regional deeds from Tesseract to **Surya** or **IndicOCR** for mixed-script accuracy.
 
 ---
@@ -76,7 +76,7 @@ flowchart LR
 
 | Trade-off Today | Why Chosen | Production Improvement |
 |---|---|---|
-| **Whole-document worker (`A` / `B`) vs. staged queues (`C`)** | Keeping raw text strictly in process RAM avoids persisting unredacted intermediate text across stages. | Run `N` horizontal worker containers (`python -m app.worker` + `RUN_WORKER=false` on API replicas) sharing Postgres `SKIP LOCKED`. |
+| **Whole-document worker (`A` / `B`) vs. staged queues (`C`)** | Keeping raw text strictly in process RAM avoids persisting unredacted intermediate text across stages. | Run `N` horizontal worker containers (`python -m app.worker` + `RUN_WORKER=false` on API replicas) sharing one pgmq queue in Postgres. |
 | **LLM gateway is a module inside the worker, not its own service** | At ~1–2 LLM calls/s one in-process module is enough; the one-door rule is enforced by an AST test and `Provider` is already the seam. | Run the gateway as its own service and the only container with internet egress: workers get no outbound network, vendor keys live only in the gateway, and quotas, failover and the `llm_calls` audit are central. It needs its own copy of the PII models for the pre-send scan. Steps: wrap `LlmGateway.run()` in FastAPI, give workers an HTTP client with the same signature, block worker egress. |
 | **Rule-based Sale Deed extraction** | Deeds are `RESTRICTED` (cannot go to an external LLM) and rule extraction is deterministic and zero-cost. | Add a self-hosted **Ollama / vLLM** (`Qwen2.5` / `Llama-3`) adapter via `LLM_BASE_URL` on a `"local"` gateway route for messy multi-page scanned deeds. |
 | **Single Postgres DB for vault keys + ciphertexts + `LocalFileStore`** | Meets one-command `docker compose up` with zero external dependencies. | Move files to S3/GCS behind `FileStore`, wrap DEKs with AWS KMS / HashiCorp Vault, and derive per-file DEKs in `FileStore`. |

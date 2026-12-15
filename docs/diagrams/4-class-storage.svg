@@ -1111,8 +1111,8 @@ opened. The complete license is preserved in
           </g>
         </g>
 
-        <g id="node-queue" data-node-id="queue" data-node-label="JobQueue" tabindex="0" role="button" aria-label="Focus JobQueue, Postgres: SKIP LOCKED · backoff, Interface" aria-pressed="false" data-node-kind="interface" data-node-sublabel="Postgres: SKIP LOCKED · backoff" data-node-context="Interface" data-class-kind="interface" class="cl-hue-frontend">
-          <title>JobQueue · Postgres: SKIP LOCKED · backoff · Interface</title>
+        <g id="node-queue" data-node-id="queue" data-node-label="JobQueue" tabindex="0" role="button" aria-label="Focus JobQueue, Postgres: pgmq · backoff, Interface" aria-pressed="false" data-node-kind="interface" data-node-sublabel="Postgres: pgmq · backoff" data-node-context="Interface" data-class-kind="interface" class="cl-hue-frontend">
+          <title>JobQueue · Postgres: pgmq · backoff · Interface</title>
           <rect x="390" y="258" width="180" height="114" rx="8" class="c-mask"/>
           <rect x="390" y="258" width="180" height="114" rx="8" class="c-frontend cl-type" data-animate="node" style="--step: 1; --flow-node-name: archify-relay-node-3;" stroke-width="1.2"/>
           <path class="cl-header c-frontend" stroke="none" d="M 398 258 H 562 A 8 8 0 0 1 570 266 V 302 H 390 V 266 A 8 8 0 0 1 398 258 Z"/>
