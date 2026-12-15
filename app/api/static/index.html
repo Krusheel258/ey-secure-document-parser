@@ -189,7 +189,7 @@ function fieldsView(fields, conf) {
     }).join("")}</tbody></table>`;
 }
 
-const traceLine = (t) => `<li><b>${esc(t.stage)}</b> <span class="muted">${esc(Object.entries(t).filter(([k, v]) => k !== "stage" && typeof v !== "object").map(([k, v]) => `${k}: ${v}`).join(" · "))}</span></li>`;
+const traceLine = (t) => `<li><b>${esc(t.stage)}</b> <span class="muted">${esc(Object.entries(t).filter(([k, v]) => k !== "stage" && typeof v !== "object").map(([k, v]) => `${k}: ${v}`).join(" · "))}</span>${t.spans ? `<ol class="trace">${t.spans.map(({ name, ...s }) => traceLine({ stage: name, ...s })).join("")}</ol>` : ""}</li>`;
 
 async function download(id) {
   try {

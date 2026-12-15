@@ -20,7 +20,7 @@
     {"id": "pipeline", "type": "backend", "label": "pipeline.py", "sublabel": "run_pipeline · process_text", "tag": "TYPES registry", "pos": [770, 170], "size": [210, 140],
      "sources": [{"path": "app/processing/pipeline.py", "line": 40, "end_line": 79}, {"path": "app/processing/pipeline.py", "line": 127, "end_line": 193}]},
     {"id": "gateway", "type": "security", "label": "LlmGateway", "sublabel": "policy · spotlight · scans", "pos": [1110, 170], "size": [200, 140],
-     "sources": [{"path": "app/processing/llm/gateway.py", "line": 91, "end_line": 155}, {"path": "app/processing/llm/policy.py", "line": 1, "end_line": 17}, {"path": "app/processing/llm/presend_scan.py", "line": 13, "end_line": 28}]},
+     "sources": [{"path": "app/processing/llm/gateway.py", "line": 40, "end_line": 133}, {"path": "app/processing/llm/guards/policy.py", "line": 1, "end_line": 17}, {"path": "app/processing/llm/guards/pii_scan.py", "line": 1, "end_line": 38}]},
     {"id": "provider", "type": "backend", "label": "Provider", "sublabel": "chat completions · mock", "pos": [1440, 170], "size": [190, 140],
      "sources": [{"path": "app/processing/llm/providers/__init__.py", "line": 17, "end_line": 26}, {"path": "app/processing/llm/providers/chat_completions.py", "line": 31, "end_line": 90}, {"path": "app/processing/llm/providers/mock.py", "line": 4, "end_line": 17}]},
     {"id": "reading", "type": "backend", "label": "reading/", "sublabel": "text layer · OCR · deskew", "pos": [330, 440], "size": [165, 64],

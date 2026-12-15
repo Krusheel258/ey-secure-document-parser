@@ -80,8 +80,8 @@ class PostgresDocumentRepository:
                 placeholders = ", ".join(["%s"] * len(LLM_COLUMNS))
                 # LLM_COLUMNS is a module constant, not user input.
                 cur.executemany(
-                    f"INSERT INTO llm_calls (doc_id, {cols}) VALUES (%s, {placeholders})",
-                    [(doc_id, *(c.get(k) for k in LLM_COLUMNS)) for c in calls],
+                    f"INSERT INTO llm_calls (doc_id, {cols}, trace) VALUES (%s, {placeholders}, %s)",
+                    [(doc_id, *(c.get(k) for k in LLM_COLUMNS), Jsonb(c)) for c in calls],
                 )
 
     def audit(self, event: str, doc_id: str | None, actor: str | None) -> None:
