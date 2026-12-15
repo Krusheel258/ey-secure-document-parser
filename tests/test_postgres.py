@@ -3,6 +3,7 @@ stop the app container first: its worker would take these jobs from the shared q
 e.g. TEST_DATABASE_URL=postgresql://parser:parser@localhost:5432/parser uv run pytest -q tests/test_postgres.py"""
 import base64
 import os
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -29,7 +30,8 @@ def settings(tmp_path):
             conn.execute(f"CREATE DATABASE {TEST_DB}")  # a constant name, not input
     pool = postgres.connect(URL)
     with pool.connection() as conn:
-        conn.execute("TRUNCATE documents, vault_keys, vault_ciphertexts, jobs, llm_calls, audit_events")
+        conn.execute("TRUNCATE documents, vault_keys, vault_ciphertexts, llm_calls, audit_events")
+        conn.execute("SELECT pgmq.purge_queue('documents')")
     pool.close()
     return Settings(database_url=URL, storage_dir=tmp_path, vault_master_key=KEY, api_keys={"k": "rehydrator"})
 
@@ -63,11 +65,50 @@ def test_everything_survives_a_restart(settings):
 
 def test_queue_hands_each_job_to_one_worker_and_re_picks_a_dead_ones(settings):
     pool = postgres.connect(URL)
-    a, b = postgres.PostgresJobQueue(pool), postgres.PostgresJobQueue(pool)
+    a, b = postgres.PgmqJobQueue(pool, URL), postgres.PgmqJobQueue(pool, URL)
     a.enqueue("d1"), a.enqueue("d2")
-    assert {a.dequeue().doc_id, b.dequeue().doc_id} == {"d1", "d2"}  # SKIP LOCKED: no job twice
+    assert a.dequeue() == ("d1", 1) and b.dequeue() == ("d2", 1)
     a.done("d1")
-    with pool.connection() as conn:  # d2's worker died 11 minutes ago
-        conn.execute("UPDATE jobs SET claimed_at = now() - interval '11 minutes' WHERE doc_id = 'd2'")
+    with pool.connection() as conn:  # d2's worker died and its visibility timeout ran out
+        conn.execute("UPDATE pgmq.q_documents SET vt = now()")
     assert a.dequeue() == ("d2", 2)  # second attempt: the worker gives up after MAX_ATTEMPTS
+    pool.close()
+
+
+def test_several_workers_can_start_together_on_an_empty_database(settings):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with psycopg.connect(URL, autocommit=True) as conn:
+        conn.execute("DROP EXTENSION pgmq CASCADE")
+        conn.execute("DROP SCHEMA public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    with ThreadPoolExecutor(6) as pool:
+        for opened in pool.map(lambda _: postgres.connect(URL), range(6)):
+            opened.close()
+
+
+def test_a_retry_queued_meanwhile_survives_done_and_nack_delays_a_job(settings):
+    pool = postgres.connect(URL)
+    jobs = postgres.PgmqJobQueue(pool, URL)
+    jobs.enqueue("d1")
+    jobs.dequeue()
+    jobs.enqueue("d1")  # the user retries before the worker reports the first run as finished
+    jobs.done("d1")
+    assert jobs.dequeue() == ("d1", 1)
+    jobs.nack("d1", delay_s=1)
+    start = time.monotonic()
+    assert jobs.dequeue() == ("d1", 2) and time.monotonic() - start > 0.8
+    pool.close()
+
+
+def test_a_waiting_worker_is_woken_by_the_notification(settings):
+    pool = postgres.connect(URL)
+    jobs, got = postgres.PgmqJobQueue(pool, URL), []
+    jobs.WAIT_S = 30  # only the notification can wake it in time
+    worker = threading.Thread(target=lambda: got.append(jobs.dequeue()))
+    worker.start()
+    time.sleep(0.5)
+    jobs.enqueue("d1")
+    worker.join(5)
+    assert got == [("d1", 1)]
     pool.close()

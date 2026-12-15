@@ -46,7 +46,14 @@ def list_documents(
 
 @router.get("/documents/{document_id}")
 def get_document(
-    document_id: str, request: Request, rehydrate: bool = False, include: Literal["text"] | None = None
+    document_id: str,
+    request: Request,
+    rehydrate: bool = Query(default=False, description="true = original values. The API key decides the role: "
+                            "press **Authorize** at the top and enter a `rehydrator` key, such as `demo-rehydrator`"),
+    include: Literal["text"] | None = Query(
+        default=None, description="`text` = also return the full text of every page",
+        json_schema_extra={"type": "string", "enum": ["text"]},  # Swagger shows a dropdown instead of an empty box
+    ),
 ) -> DocumentView:
     """Fetch a document's redacted result or rehydrate PII for authorized roles; ``include=text`` adds the full text."""
     svc = service(request)

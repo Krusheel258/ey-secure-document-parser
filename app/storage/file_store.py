@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 from app.storage.crypto import AESGCM, seal, unseal
+from app.storage.protocols import FileStore
 
 
 def redacted_key(doc_id: str) -> str:
@@ -11,7 +12,7 @@ def redacted_key(doc_id: str) -> str:
     return f"{doc_id}-redacted"
 
 
-class LocalFileStore:
+class LocalFileStore(FileStore):
     """AES-256-GCM encrypted local disk store keyed by opaque document IDs.
 
     Original filenames are never used on disk to avoid leaking PII in paths.
