@@ -2,7 +2,18 @@
 
 ![Architecture](diagrams/1-system-containers.svg)
 
+## Where to look
+
+| Looking for | Go to |
+|---|---|
+| How it scales to ~1M documents a month | [`DESIGN.md` §6](../DESIGN.md#6-scaling-to-1-million-documents--month) |
+| How personal data is kept from the LLM | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`DESIGN.md`](../DESIGN.md) threat model |
+| How accurate it is, and what still fails | [`EVALUATION.md`](../EVALUATION.md) |
+| What each commit did | [`BUILD-LOG.md`](BUILD-LOG.md) |
+
 ## The brief's deliverables (repository root)
+
+These four stay at the top level because the brief asks for them by name, or as a deliverable of their own.
 
 | Document | What it answers |
 |---|---|
@@ -20,14 +31,14 @@
 | [`ASSUMPTIONS.md`](ASSUMPTIONS.md) | How we read the ambiguous parts of the brief; known limitations, measured |
 | [`RESEARCH.md`](RESEARCH.md) | Prior art and real-document study behind each choice (bill layouts, deeds, masking rules, OCR, gateway, NER bake-off) |
 | [`WALKTHROUGH.md`](WALKTHROUGH.md) | Answers to the brief's six walkthrough topics, each pointing to the code |
-| [`BUILD-LOG.md`](BUILD-LOG.md) | How it was built, step by step: decisions, corrections, mistakes and fixes, in order |
+| [`BUILD-LOG.md`](BUILD-LOG.md) | The 11 steps it was built in, one per commit: what, why, and what each one taught us |
 | [`diagrams/`](diagrams) | The SVG diagrams, their source-pinned JSON in `diagrams/src/`, and `architecture.drawio` (editable in diagrams.net) |
-| [`../samples/README.md`](../samples/README.md) | The 23 realistic synthetic samples, which public layout each one copies, and how they are scored |
+| [`../samples/README.md`](../samples/README.md) | The 23 realistic synthetic samples, which public layout each one copies, and how they are scored; scans and photos of them are in [`../samples-scanned/`](../samples-scanned) |
 
 ## Try it
 
 - **UI:** `http://localhost:8000/`: enter an API key (`demo-viewer` or `demo-rehydrator` from `.env.example`), drop a file, watch it process, rehydrate (rehydrator
   key only, audited), download the redacted PDF.
 - **Swagger:** `http://localhost:8000/docs`: press **Authorize**, paste the `X-API-Key`, call any route.
-- **Evaluate:** `uv run python -m eval.run_eval` (generator set) · `uv run python -m eval.local_real_eval samples` (realistic set).
+- **Evaluate:** `uv run python -m eval.run_eval` (generator set) · `uv run python -m eval.local_real_eval samples` (realistic set) · `uv run python -m eval.local_real_eval samples-scanned` (scans and photos).
 - **Test:** `uv run pytest -q`.

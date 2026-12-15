@@ -1,6 +1,6 @@
 # Evaluation Report
 
-Every number below comes from a command in this repo, run on 14 Dec 2026 on one Apple Silicon laptop (CPU only). No real
+Every number below comes from a command in this repo, run on 14–15 Dec 2026 on one Apple Silicon laptop (CPU only). No real
 personal data was used; every Aadhaar in the data fails the Verhoeff checksum, except UIDAI's published sandbox test
 number (`9999 4105 7058`) used by positive unit tests.
 
@@ -12,6 +12,7 @@ number (`9999 4105 7058`) used by positive unit tests.
 | Generator set (`synthetic/`) | 12 files | us (code generators) | yes | `python -m eval.run_eval` | end-to-end works on known layouts; field scores are optimistic |
 | Realistic set, first 12 (`samples/`) | 12 files | a separate agent, copying real public layouts | partly: their first-run misses drove fixes (59% → 87%) | `python -m eval.local_real_eval samples` | the best guide to unseen layouts we have, but no longer unseen |
 | Realistic set, added 11 (`samples/`, `synthetic/more_samples.py`) | 11 files | us, after the rules were done | **no** (only privacy fixes, see §6) | same | untuned field accuracy, PII hidden per file |
+| Scans and photos (`samples-scanned/`) | 17 files | us, by re-capturing `samples/` | only leak fixes | `python -m eval.local_real_eval samples-scanned` | how much OCR, tilt and blur cost |
 | Names (NER) | 48 names + 19 trap texts | us | model chosen on it | `python -m eval.ner_bakeoff` | name recall; precision only against the trap texts |
 | Real public files | 15 files | the web | no | local only (`data/real-samples/`, never committed) | typing + fail-closed behaviour only (no labelled fields) |
 
@@ -129,8 +130,8 @@ One run, one document, one process (numbers move by about ±10% between runs). N
 23 synthetic documents whose layout and wording copy real public documents. Every value is invented; every Aadhaar fails
 Verhoeff. Expected values (`samples/expected.json`) were written from what each page prints, never from what the system
 returned. Fields are scored exactly as in §2. **PII hidden** counts the raw personal values printed on the page (names,
-addresses, IDs, phones, accounts) that appear nowhere in the redacted result, full text included. A value counts as hidden
-only if its whole text is absent; a partial leak of a long address would not be caught by this count.
+addresses, IDs, phones, accounts) that appear nowhere in the redacted result or the redacted file. One surviving word of a
+name, or one part of an address, counts as a leak (details under "Scans and photos" below).
 
 **Totals (23 files): fields 223 / 260 (86%) · PII values hidden 117 / 117 · classified correctly 22 / 23.**
 
