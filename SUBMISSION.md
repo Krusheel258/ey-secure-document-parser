@@ -18,7 +18,7 @@ Built over 13–14 December 2026 in thin end-to-end iterations; the commit histo
 - **Persistence & Ops (`app/storage/`, `docker compose up`):** PostgreSQL 18 (`documents`, `vault_keys`, `vault_ciphertexts`, `jobs` with `FOR UPDATE SKIP LOCKED`, `llm_calls`, `audit_events`), configurable retention sweeper, standalone `python -m app.worker` scaling option.
 - **UI & API docs:** one-page upload/review UI at `/` (same API, API key in the tab only) and Swagger at `/docs` with an Authorize button.
 - **Bonus items done:** image-level redaction of scans with a before/after sample ([EVALUATION.md §4](EVALUATION.md#4-privacy--end-to-end-redaction-proofs)); the simple UI showing redacted vs rehydrated output.
-- **Tests, Eval & Docs:** 144 passing unit/integration tests + 2 Postgres persistence tests (skipped unless `TEST_DATABASE_URL` is set), `eval/run_eval.py` & `eval/classifier_eval.py`, `README.md`, `DESIGN.md`, `EVALUATION.md`, `SUBMISSION.md`, and a [`docs/`](docs/README.md) section (architecture diagrams, decisions, assumptions, research, walkthrough answers, build log).
+- **Tests, Eval & Docs:** 147 unit/integration tests + 2 Postgres persistence tests (skipped unless `TEST_DATABASE_URL` is set), `eval/run_eval.py` & `eval/classifier_eval.py`, `README.md`, `DESIGN.md`, `EVALUATION.md`, `SUBMISSION.md`, and a [`docs/`](docs/README.md) section (architecture diagrams, decisions, assumptions, research, walkthrough answers, build log).
 
 ## What Was Not Completed (Intentional Scope / Future)
 Bonus items not built: local LLM route for `RESTRICTED` documents, human-in-the-loop review queue, regional-language OCR, cross-document linking.
