@@ -62,9 +62,9 @@ class PostgresJobQueue:
         return None
 
     def done(self, doc_id: str) -> None:
-        """Delete the completed job row for ``doc_id``."""
+        """Delete the completed job row for ``doc_id``, unless a retry has queued it again meanwhile."""
         with self._pool.connection() as conn:
-            conn.execute("DELETE FROM jobs WHERE doc_id = %s", (doc_id,))
+            conn.execute("DELETE FROM jobs WHERE doc_id = %s AND claimed_at IS NOT NULL", (doc_id,))
 
     def nack(self, doc_id: str, delay_s: float = 0.0) -> None:
         """Release a lease so ``doc_id`` becomes eligible again after ``delay_s``."""

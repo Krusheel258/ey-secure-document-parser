@@ -191,6 +191,26 @@ def test_a_name_running_into_an_office_line_is_cut_not_dropped():
     assert [text[h.start:h.end] for h in kept] == ["Ramesh Kumar"]
 
 
+def test_a_name_wrapped_over_two_lines_is_hidden_in_full():
+    text = "from Sri. YELLAPRAGADA VENKATA\n           RAMANA, S/o. late"
+    hit = RecognizerResult("PERSON", 10, text.index(","), 0.85)
+    assert [text[h.start:h.end] for h in filter_hits([hit], text, Tokens())] == ["YELLAPRAGADA VENKATA", "RAMANA"]
+
+
+def test_a_known_name_is_hidden_however_it_is_punctuated_or_cased():
+    tokens = Tokens()
+    tokens.hidden["Channabasavaiah H.R."] = "<PERSON_1>"
+    assert pii.replace_known("Party: CHANNABASAVAIAH H R AND OTHER", tokens) == "Party: <PERSON_1> AND OTHER"
+    assert pii.replace_known("Channabasavaiah H.R. signs", tokens) == "<PERSON_1> signs"
+
+
+def test_an_ocr_misspelling_of_an_extracted_name_is_hidden_too():
+    tokens = Tokens()
+    token = tokens("PERSON", "GIRITAMMA")
+    text, _ = pii.redact_pages(["SELLERS: 2. (GIRIJAMMA) of Hoskote"], tokens)
+    assert "GIRIJAMMA" not in text[0] and token in text[0] and "GIRIJAMMA" in tokens.hidden
+
+
 def test_the_shared_analyzer_gives_the_same_hits_under_concurrent_threads():
     import concurrent.futures as cf
 

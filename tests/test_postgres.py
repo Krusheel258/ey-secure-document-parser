@@ -71,3 +71,25 @@ def test_queue_hands_each_job_to_one_worker_and_re_picks_a_dead_ones(settings):
         conn.execute("UPDATE jobs SET claimed_at = now() - interval '11 minutes' WHERE doc_id = 'd2'")
     assert a.dequeue() == ("d2", 2)  # second attempt: the worker gives up after MAX_ATTEMPTS
     pool.close()
+
+
+def test_several_workers_can_start_together_on_an_empty_database(settings):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with psycopg.connect(URL, autocommit=True) as conn:
+        conn.execute("DROP SCHEMA public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    with ThreadPoolExecutor(6) as pool:
+        for opened in pool.map(lambda _: postgres.connect(URL), range(6)):
+            opened.close()
+
+
+def test_finishing_a_job_does_not_drop_a_retry_queued_meanwhile(settings):
+    pool = postgres.connect(URL)
+    jobs = postgres.PostgresJobQueue(pool)
+    jobs.enqueue("d1")
+    assert jobs.dequeue().doc_id == "d1"
+    jobs.enqueue("d1")  # the user retries before the worker reports the first run as finished
+    jobs.done("d1")
+    assert jobs.dequeue().doc_id == "d1"
+    pool.close()

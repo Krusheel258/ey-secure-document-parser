@@ -2,7 +2,7 @@
 
 How the service is put together: the high-level design (containers and the trust boundary), then the low-level
 design (worker components, one document's sequence, the contracts and strategies, PII zones, states, data model).
-[`../DESIGN.md`](../DESIGN.md) covers the threat model, trade-offs and scaling.
+[`DESIGN.md`](DESIGN.md) covers the threat model, trade-offs and scaling.
 
 ## High-level design (HLD)
 

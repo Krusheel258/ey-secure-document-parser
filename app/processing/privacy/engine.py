@@ -1,5 +1,6 @@
 """Presidio/spaCy PII recognizer engine, shape filters, and column-level heuristics."""
 
+import copy
 import re
 import threading
 from collections import Counter
@@ -202,9 +203,9 @@ def has_shape(hit: RecognizerResult, text: str) -> bool:
 
 def filter_hits(hits: list[RecognizerResult], text: str, tokens: Tokens) -> list[RecognizerResult]:
     """Filter out full-span locations, organization names, malformed shapes, and keep-listed names."""
-    # Cut at the line break first: a name NER runs into "Board Office" on the next line must not be dropped as an org.
+    # Judge each line by itself: "Ramesh Kumar\nBoard Office" keeps the name, "VENKATA\nRAMANA" keeps both halves.
     return [
-        h for h in (_one_line(h, text) for h in hits)
+        h for hit in hits for h in _by_line(hit, text)
         if not (h.entity_type == "LOCATION" and _covers(h, text))
         and not _is_org_name(h, text)
         and has_shape(h, text) and text[h.start:h.end].strip() not in tokens.keep
@@ -215,10 +216,14 @@ def _covers(hit: RecognizerResult, text: str) -> bool:
     return hit.end - hit.start >= 0.8 * len(text.strip())
 
 
-def _one_line(hit: RecognizerResult, text: str) -> RecognizerResult:
-    if (cut := text.find("\n", hit.start, hit.end)) != -1:
-        hit.end = cut
-    return hit
+def _by_line(hit: RecognizerResult, text: str) -> list[RecognizerResult]:
+    """Split a hit that runs over a line break into one hit per line, without the surrounding spaces."""
+    pieces = []
+    for m in re.finditer(r"\S(?:[^\n]*\S)?", text[hit.start:hit.end]):
+        piece = copy.copy(hit)
+        piece.start, piece.end = hit.start + m.start(), hit.start + m.end()
+        pieces.append(piece)
+    return pieces
 
 
 def _is_org_name(hit: RecognizerResult, text: str) -> bool:
