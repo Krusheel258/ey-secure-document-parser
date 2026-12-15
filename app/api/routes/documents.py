@@ -62,10 +62,10 @@ def get_document(
 
 
 def view(doc, include: str | None) -> DocumentView:
-    """Drop the full redacted text unless asked: it can be far bigger than the fields."""
+    """Leave the full redacted text null unless asked: it can be far bigger than the fields."""
     out = DocumentView.of(doc)
     if include != "text" and out.result:
-        out.result = {k: v for k, v in out.result.items() if k != "redacted_text"}
+        out.result.redacted_text = None
     return out
 
 

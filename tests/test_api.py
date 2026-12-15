@@ -123,7 +123,7 @@ def test_reuploading_a_failed_document_retries_it(tmp_path):
         calls.append(1)
         if len(calls) == 1:
             raise TimeoutError()  # e.g. the LLM was down
-        return {"ok": True}, {}, None
+        return {"document_type": "UNKNOWN", "sensitivity_level": "RESTRICTED"}, {}, None
 
     with make_client(tmp_path, pipeline=fails_first_time) as client:
         doc_id = upload(client).json()["document_id"]
@@ -166,7 +166,7 @@ def test_rehydrate_needs_the_rehydrator_role_and_returns_originals(client):
 
 def test_full_text_only_when_asked(client):
     doc_id = upload(client).json()["document_id"]
-    assert "redacted_text" not in wait_until_finished(client, doc_id, timeout=30)["result"]
+    assert wait_until_finished(client, doc_id, timeout=30)["result"]["redacted_text"] is None
     text = client.get(f"/documents/{doc_id}?include=text").json()["result"]["redacted_text"]
     assert "BESCOM" in text[0] and "<PERSON_1>" in text[0]
     assert client.get(f"/documents/{doc_id}?include=everything").status_code == 422
