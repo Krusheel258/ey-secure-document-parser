@@ -1,171 +1,73 @@
-"""PostgreSQL durable job queue with ``LISTEN``/``NOTIFY`` wakeups and retry backoff."""
+"""``JobQueue`` on the pgmq extension: SQS-style messages inside Postgres."""
 
-import logging
-import os
-import select
 import threading
-from contextlib import contextmanager
-from datetime import timedelta
 
 import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from app.storage.protocols import Job
-
-log = logging.getLogger(__name__)
+from app.storage.protocols import Job, JobQueue
 
 
-class PostgresJobQueue:
-    """Durable multi-worker ``JobQueue`` using ``FOR UPDATE SKIP LOCKED``.
+class PgmqJobQueue(JobQueue):
+    """One message per job; each worker thread keeps one connection that listens for new messages."""
 
-    Uses Postgres ``LISTEN``/``NOTIFY`` to wake idle workers immediately on
-    enqueue while retaining a periodic fallback poll for delayed retries and
-    visibility-lease expiration recovery.
-    """
+    QUEUE = "documents"  # created in schema.sql
+    CHANNEL = f"pgmq.q_{QUEUE}.INSERT"  # pgmq notifies here on every new message
+    VISIBILITY_S = 600  # a message read by a crashed worker comes back after this long
+    WAIT_S = 2.0  # delayed and expired messages send no notification, so look again this often
 
-    CHANNEL = "jobs_available"
-    FALLBACK_POLL_S = 2.0
-    VISIBILITY = timedelta(minutes=10)  # longer than any document takes (OCR of 50 pages < 2 min)
-
-    def __init__(self, pool: ConnectionPool, listen_url: str | None = None) -> None:
-        """Bind the queue to ``pool`` and optional dedicated ``listen_url``."""
-        self._pool = pool
-        self._listen_url = listen_url
+    def __init__(self, pool: ConnectionPool, url: str) -> None:
+        """``url`` is for the workers' listening connections; ``schema.sql`` creates the queue."""
+        self._pool, self._url = pool, url
         self._closed = threading.Event()
-        self._cv = threading.Condition()
-        self._listener: threading.Thread | None = None
-        self._wake_r: int | None = None
-        self._wake_w: int | None = None
+        self._worker = threading.local()  # .conn and .msg_id: one job at a time per worker thread
 
     def enqueue(self, doc_id: str) -> None:
-        """Insert or reset a queued job for ``doc_id`` and notify listeners."""
+        """Send a message for ``doc_id``."""
         with self._pool.connection() as conn:
-            conn.execute(
-                "INSERT INTO jobs (doc_id) VALUES (%s) "
-                "ON CONFLICT (doc_id) DO UPDATE "
-                "SET claimed_at = NULL, available_at = now(), attempts = 0",
-                (doc_id,),
-            )
-            conn.execute("SELECT pg_notify(%s, %s)", (self.CHANNEL, doc_id))
+            conn.execute("SELECT pgmq.send(%s, %s)", (self.QUEUE, Jsonb({"doc_id": doc_id})))
 
     def dequeue(self) -> Job | None:
-        """Block until a ready job is claimed via ``SKIP LOCKED`` or closed."""
-        while not self._closed.is_set():
-            if job := self._claim():
-                return job
-            self._ensure_listener()
-            wait_s = self._next_wait()
-            with self._cv:
-                if self._closed.is_set():
-                    return None
-                self._cv.wait(timeout=wait_s)
+        """Wait for the next message and hide it from other workers; ``None`` once closed."""
+        try:
+            conn = self._listening_connection()
+            while not self._closed.is_set():
+                row = conn.execute("SELECT * FROM pgmq.read(%s, %s, 1)", (self.QUEUE, self.VISIBILITY_S)).fetchone()
+                if row:
+                    self._worker.msg_id = row["msg_id"]
+                    return Job(row["message"]["doc_id"], row["read_ct"])
+                for _ in conn.notifies(timeout=self.WAIT_S, stop_after=1):
+                    pass
+        except psycopg.Error:
+            self._disconnect()  # the worker backs off and calls again: reconnect then
+            raise
+        self._disconnect()
         return None
 
     def done(self, doc_id: str) -> None:
-        """Delete the completed job row for ``doc_id``."""
+        """Delete the message this worker thread is holding."""
         with self._pool.connection() as conn:
-            conn.execute("DELETE FROM jobs WHERE doc_id = %s", (doc_id,))
+            conn.execute("SELECT pgmq.delete(%s, %s::bigint)", (self.QUEUE, self._worker.msg_id))
 
     def nack(self, doc_id: str, delay_s: float = 0.0) -> None:
-        """Release a lease so ``doc_id`` becomes eligible again after ``delay_s``."""
-        delay = max(0.0, delay_s)
+        """Make the message this worker thread is holding visible again after ``delay_s``."""
         with self._pool.connection() as conn:
-            conn.execute(
-                "UPDATE jobs SET claimed_at = NULL, "
-                "available_at = now() + make_interval(secs => %s) "
-                "WHERE doc_id = %s",
-                (delay, doc_id),
-            )
-            if delay == 0:
-                conn.execute("SELECT pg_notify(%s, %s)", (self.CHANNEL, doc_id))
+            conn.execute("SELECT pgmq.set_vt(%s, %s::bigint, %s::integer)",
+                         (self.QUEUE, self._worker.msg_id, round(max(0.0, delay_s))))
 
     def close(self) -> None:
-        """Wake sleeping workers and stop the ``LISTEN`` background thread."""
+        """Stop the workers; each returns within ``WAIT_S``."""
         self._closed.set()
-        if self._wake_w is not None:
-            try:
-                os.write(self._wake_w, b"\x01")
-            except OSError:
-                pass
-        with self._cv:
-            self._cv.notify_all()
-        if self._listener is not None and self._listener.is_alive():
-            self._listener.join(timeout=2.0)
-        for fd in (self._wake_r, self._wake_w):
-            if fd is not None:
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
-        self._wake_r = self._wake_w = None
 
-    def _claim(self) -> Job | None:
-        with self._pool.connection() as conn:
-            row = conn.execute(
-                "UPDATE jobs SET claimed_at = now(), attempts = attempts + 1 WHERE doc_id = ("
-                " SELECT doc_id FROM jobs "
-                " WHERE available_at <= now() AND (claimed_at IS NULL OR claimed_at < now() - %s)"
-                " ORDER BY available_at, enqueued_at FOR UPDATE SKIP LOCKED LIMIT 1"
-                ") RETURNING doc_id, attempts",
-                (self.VISIBILITY,),
-            ).fetchone()
-        return Job(row["doc_id"], row["attempts"]) if row else None
+    def _listening_connection(self) -> psycopg.Connection:
+        if getattr(self._worker, "conn", None) is None:
+            self._worker.conn = psycopg.connect(self._url, autocommit=True, row_factory=dict_row)
+            self._worker.conn.execute(f'LISTEN "{self.CHANNEL}"')
+        return self._worker.conn
 
-    def _next_wait(self) -> float:
-        with self._pool.connection() as conn:
-            row = conn.execute(
-                "SELECT EXTRACT(EPOCH FROM (min(available_at) - now())) AS delay "
-                "FROM jobs WHERE claimed_at IS NULL AND available_at > now()"
-            ).fetchone()
-        delay = row["delay"] if row else None
-        if delay is None:
-            return self.FALLBACK_POLL_S
-        return min(self.FALLBACK_POLL_S, max(0.05, float(delay)))
-
-    def _ensure_listener(self) -> None:
-        with self._cv:
-            if self._listener is not None or self._closed.is_set():
-                return
-            self._wake_r, self._wake_w = os.pipe()
-            self._listener = threading.Thread(target=self._listen_loop, name="pg-job-listener", daemon=True)
-            self._listener.start()
-
-    @contextmanager
-    def _listen_connection(self):
-        if self._listen_url:
-            with psycopg.connect(self._listen_url, autocommit=True) as conn:
-                yield conn
-            return
-        with self._pool.connection() as conn:
-            prev = conn.autocommit
-            conn.autocommit = True
-            try:
-                yield conn
-            finally:
-                try:
-                    conn.execute("UNLISTEN *")
-                except psycopg.Error:
-                    pass
-                conn.autocommit = prev
-
-    def _listen_loop(self) -> None:
-        while not self._closed.is_set():
-            try:
-                with self._listen_connection() as conn:
-                    conn.execute(f"LISTEN {self.CHANNEL}")
-                    # Wake waiters once LISTEN is armed to close any startup enqueue race.
-                    with self._cv:
-                        self._cv.notify_all()
-                    while not self._closed.is_set():
-                        readable, _, _ = select.select([conn.fileno(), self._wake_r], [], [], self.FALLBACK_POLL_S)
-                        if self._closed.is_set():
-                            return
-                        if conn.fileno() in readable:
-                            list(conn.notifies(timeout=0))
-                        with self._cv:
-                            self._cv.notify_all()
-            except Exception as e:  # noqa: BLE001 Reconnect after transient DB interruptions.
-                if self._closed.is_set():
-                    return
-                log.warning("job listener error, reconnecting: %s", type(e).__name__)
-                self._closed.wait(0.5)
+    def _disconnect(self) -> None:
+        if (conn := getattr(self._worker, "conn", None)) is not None:
+            conn.close()
+            self._worker.conn = None

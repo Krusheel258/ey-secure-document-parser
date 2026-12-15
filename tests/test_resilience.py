@@ -24,7 +24,6 @@ from app.services.document_service import DocumentService
 from app.storage.crypto import generate_key
 from app.storage.file_store import LocalFileStore
 from app.storage.memory import InMemoryDocumentRepository, InMemoryJobQueue, InMemoryVault
-from app.storage.postgres.queue import PostgresJobQueue
 from synthetic.eb_bills import bescom_pdf, scanned
 
 KEYS = {"k-rehydrate": "rehydrator", "k-view": "viewer"}
@@ -231,45 +230,6 @@ def test_concurrent_duplicate_uploads_stay_idempotent(tmp_path):
             ids = {f.result().json()["document_id"] for f in futures}
         assert len(ids) == 1
         assert len(client.get("/documents").json()) == 1
-
-
-def test_postgres_queue_issues_notify_and_nack_backoff():
-    executed = []
-
-    class FakeResult:
-        def __init__(self, row=None):
-            self._row = row
-
-        def fetchone(self):
-            return self._row
-
-    class FakeConn:
-        def execute(self, sql, params=None):
-            executed.append((sql, params))
-            if "RETURNING doc_id, attempts" in sql:
-                return FakeResult({"doc_id": "d1", "attempts": 1})
-            return FakeResult(None)
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-    class FakePool:
-        def connection(self):
-            return FakeConn()
-
-    q = PostgresJobQueue(FakePool())
-    q.enqueue("d1")
-    assert any("pg_notify" in sql and params == (q.CHANNEL, "d1") for sql, params in executed)
-    assert q.dequeue() == ("d1", 1)
-    executed.clear()
-    q.nack("d1", delay_s=4.0)
-    assert any("available_at" in sql and params == (4.0, "d1") for sql, params in executed)
-    executed.clear()
-    q.nack("d1", delay_s=0.0)
-    assert any("pg_notify" in sql and params == (q.CHANNEL, "d1") for sql, params in executed)
 
 
 def test_phase_refinements_across_reading_tables_deed_notice_and_llm(monkeypatch):

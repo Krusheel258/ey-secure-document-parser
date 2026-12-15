@@ -185,6 +185,12 @@ def process_text(pages: list[str], method: str = "pdf_text_layer", tokens: pii.T
     else:
         filled = llm_assist(spec, extracted_fields, redacted_text, text, sensitivity_level,
                             doc_id, gateway or LlmGateway(MockProvider()), trace)  # 6. LLM, by policy
+        if trace[-1].get("outcome") == "document_too_long":
+            warnings.append("the document is too long for the LLM: only the fields found by rules are filled")
+        if filled:  # "billing_period: not found" covers billing_period_start and _end
+            empty = tuple(name for name, value in extracted_fields.items() if value is None)
+            warnings = [w for w in warnings if not w.endswith(": not found")
+                        or any(name.startswith(w.removesuffix(": not found")) for name in empty)]
     if filled and spec is not None and spec.revalidate is not None and extracted_fields is not None:
         validation_errors = spec.revalidate(extracted_fields)
 
