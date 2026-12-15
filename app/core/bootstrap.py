@@ -12,9 +12,9 @@ from app.processing.classification import classifier
 from app.processing.extraction.electricity_bill import extractor as electricity_bill
 from app.processing.extraction.public_notice import extractor as public_notice
 from app.processing.extraction.sale_deed import extractor as sale_deed
-from app.processing.llm import gateway
 from app.processing.llm.gateway import LlmGateway
 from app.processing.llm.providers import from_settings
+from app.processing.llm.steps import live_versions, load_step
 from app.processing.pipeline import run_pipeline
 from app.processing.privacy import pii, sensitivity
 from app.processing.worker import Pipeline
@@ -49,11 +49,11 @@ def check_rule_files() -> None:
         pii.rules,
         pii.redaction,
         sensitivity.rules,
-        gateway.steps,
+        live_versions,
     ):
         load()
-    for name in gateway.steps():
-        gateway.load_step(name)
+    for name in live_versions():
+        load_step(name)
 
 
 def master_key(settings: Settings) -> bytes:

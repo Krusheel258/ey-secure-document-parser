@@ -12,7 +12,7 @@ Short answers to the six walkthrough topics in the brief, each pointing to the c
 | Extract | Worker memory: sellers, buyers, witnesses, PAN, Aadhaar, address, survey number, consideration | `extraction/sale_deed/extractor.py` |
 | Detect + tokenize | Originals go to the **vault** (encrypted, per-document key), except Aadhaar, which is masked and never stored. Fields and text now hold `<PERSON_1>`-style tokens | `privacy/pii.py`, `privacy/tokens.py` |
 | Sensitivity | PAN/Aadhaar expected for deeds → **RESTRICTED**, even if the detectors found none | `privacy/sensitivity.py` |
-| LLM | **Nothing leaves.** RESTRICTED gets no external call, so deeds are extracted by local rules | `llm/policy.py` |
+| LLM | **Nothing leaves.** RESTRICTED gets no external call, so deeds are extracted by local rules | `llm/guards/policy.py` |
 | Redacted file | A PDF with the text removed (not covered), scrubbed, and re-read before it is kept | `privacy/document_redaction.py` |
 | Store | `documents.result` holds tokens only; the original file stays encrypted; the vault stays encrypted | `storage/postgres/` |
 | Read API | Tokens by default; full text only with `?include=text`. `?rehydrate=true` needs the rehydrator role and writes an audit event; Aadhaar stays masked | `api/routes/documents.py` |
@@ -40,7 +40,7 @@ What happens: the value stays in the text as plain text. How the damage is limit
 - **Self-hosted model** when the PII **is** the answer (extracting names, IDs, addresses), when the level is RESTRICTED, or
   when the text is so dense with PII that tokens leave nothing to reason about.
 - **Neither** when rules reach the target accuracy, which is the default for us: they cost $0 and are deterministic.
-- In code, this is one policy line per level (`llm/policy.py`) and one provider setting (`LLM_BASE_URL` pointed at Ollama or vLLM).
+- In code, this is one policy line per level (`llm/guards/policy.py`) and one provider setting (`LLM_BASE_URL` pointed at Ollama or vLLM).
 
 ## 4. A data subject asks for all their data to be deleted (DPDP right to erasure)
 

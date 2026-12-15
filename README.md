@@ -223,7 +223,7 @@ Measured end-to-end on this codebase (`eval/run_eval.py`, Apple Silicon CPU, `en
 
 ## 5. Assumptions & Known Limitations
 
-- **Sale Deed Sensitivity (`RESTRICTED`):** Treated as `RESTRICTED` (local rules only, no external LLM) because registered deeds carry PAN/Aadhaar, signatures, and photographs; configurable in `app/processing/privacy/sensitivity.yaml` and `llm/policy.py`.
+- **Sale Deed Sensitivity (`RESTRICTED`):** Treated as `RESTRICTED` (local rules only, no external LLM) because registered deeds carry PAN/Aadhaar, signatures, and photographs; configurable in `app/processing/privacy/sensitivity.yaml` and `llm/guards/policy.py`.
 - **Out-of-Enum Document Types & HTML:** Rental/gift deeds, encumbrance certificates, and non-EB invoices classify as `UNKNOWN` → `RESTRICTED` (no fields, no external LLM, and no full text or redacted file: only type, level and redaction counts, because detectors cannot be checked against an unknown layout). HTML uploads are not accepted (`ALLOWED_TYPES` matches §4.1).
 - **Aadhaar Test Data & Masking:** Synthetic datasets use invalid-checksum Aadhaar numbers per §3; positive Verhoeff unit tests use UIDAI's published sandbox number `9999 4105 7058`. All 12 digits are masked (`XXXX XXXX XXXX`) per `privacy/redaction.yaml` (`XXXX-XXXX-1234` is a 1-function change if last-4 display is ever required).
 - **Confidence Scoring:** `field_confidence` values (`0.95` deterministic, `0.80` OCR rule, `0.70` LLM, `<=0.50` validation failure) are heuristic reliability indicators, not calibrated probabilities.

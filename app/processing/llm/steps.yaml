@@ -1,14 +1,5 @@
-# One entry per LLM task. The gateway reads this; code never hard-codes a prompt or its settings.
-# The prompt is prompts/<step>/<version>.txt. Never edit a live prompt file: new wording = new file (v2) + bump
-# `version` here; the old one stays, so every logged call (step + version + prompt hash) traces to the exact words.
-steps:
-  notice-summary:
-    version: v1
-    schema: NoticeSummary
-    temperature: 0.0  # extraction, not creativity: same input → same answer
-    max_tokens: 600
-  eb-bill-fill:
-    version: v1
-    schema: EbBillFill
-    temperature: 0.0  # extraction, not creativity: same input → same answer
-    max_tokens: 400
+# LLM task → the prompt version in use: prompts/<step>/<version>.yaml holds the words, the reply schema and settings.
+# Never edit a version that has run: add v3.yaml and change the number here, so every trace points to its exact words.
+live:
+  notice-summary: v2
+  eb-bill-fill: v2
