@@ -6,6 +6,7 @@ hand from each page), every labelled value is scored exactly, as in eval/run_eva
     .venv/bin/python -m eval.local_real_eval
 """
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ import pymupdf
 from app.domain.document import Document
 from app.processing import pipeline
 from app.processing.privacy import pii
+from app.processing.reading import reader
 from eval.run_eval import _flat, same
 
 REAL_DIR = Path(sys.argv[1] if len(sys.argv) > 1 else "data/real-samples")  # e.g. `samples` (committed synthetic set)
@@ -30,6 +32,32 @@ def _clip_pdf(raw: bytes) -> bytes:
         out = pymupdf.open()
         out.insert_pdf(src, from_page=0, to_page=MAX_TEST_PAGES - 1)
         return out.tobytes()
+
+
+GENERIC = {"flat", "house", "plot", "road", "cross", "street", "society", "gardens", "enclave", "gali"}  # not personal alone
+
+
+def leaks(values: list[str], text: str) -> list[str]:
+    """Return every personal value of which any identifying part survives in ``text``.
+
+    Name: any word of 4+ letters. ID or phone: its characters, however they are spaced. Address (has digits and
+    words): any part before the city, so "Flat No. 104, Laxmi Enclave" leaks if either half is readable.
+    """
+    text = " ".join(text.casefold().split())
+    words, packed = set(re.findall(r"[^\W\d_]+", text)), re.sub(r"[\W_]", "", text)
+    out = []
+    for value in values:
+        v = " ".join(value.casefold().split())
+        if not re.search(r"\d", v):
+            found = any(w in words for w in re.findall(r"[^\W\d_]{4,}", v) if w not in GENERIC)
+        elif re.search(r"\d.*[a-z]{4}|[a-z]{4}.*\d", v) and " " in v:
+            parts = [x.strip() for x in v.split(",")]
+            found = any(len(x) >= 8 and x in text for x in (parts[:-1] or parts))
+        else:
+            found = re.sub(r"[\W_]", "", v) in packed
+        if found or v in text:
+            out.append(value)
+    return out
 
 
 def main() -> None:
@@ -66,9 +94,11 @@ def main() -> None:
                       **_flat(want.get("fields", {}))}
             row["misses"] = {k: [got.get(k), v] for k, v in labels.items() if not same(got.get(k), v)}
             row["score"] = f"{len(labels) - len(row['misses'])}/{len(labels)}"
-            # every raw personal value printed on the page must be absent from the redacted result (incl. full text)
-            shown = " ".join(json.dumps(res, ensure_ascii=False).casefold().split())
-            row["pii_leaked"] = [v for v in want.get("pii", []) if " ".join(v.casefold().split()) in shown]
+            # what a viewer can get: the whole result (fields, full text, trace) and the redacted file, read back
+            shown = json.dumps(res, ensure_ascii=False).replace("\\n", " ")
+            if red is not None:
+                shown += " " + " ".join(reader.text_of(p) for p in reader.read(red)[0])
+            row["pii_leaked"] = leaks(want.get("pii", []), shown)
             row["pii_hidden"] = f"{len(want.get('pii', [])) - len(row['pii_leaked'])}/{len(want.get('pii', []))}"
         rows.append(row)
         print(
