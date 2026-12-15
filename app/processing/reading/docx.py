@@ -1,6 +1,7 @@
 """Bounded DOCX paragraph extraction and PDF conversion using stdlib XML/ZIP."""
 
 import io
+import textwrap
 import zipfile
 from xml.etree import ElementTree
 
@@ -8,7 +9,8 @@ import pymupdf
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MAX_XML_BYTES = 20 * 1024 * 1024  # a zip bomb inflates far past this; real documents stay well under
-LINES_PER_PAGE = 60
+LINES_PER_PAGE = 50
+LINE_CHARS = 85  # fits the page width at 9 pt, so the text box never wraps a line by itself
 
 
 class BadDocx(ValueError):
@@ -39,9 +41,11 @@ def paragraphs(content: bytes) -> list[str]:
 
 def to_pdf(content: bytes) -> bytes:
     """Render extracted DOCX paragraphs into an A4 multi-page PDF."""
-    lines = paragraphs(content)
+    lines = [line for p in paragraphs(content) for line in textwrap.wrap(p, LINE_CHARS) or [""]]
     doc = pymupdf.open()
     for i in range(0, max(len(lines), 1), LINES_PER_PAGE):
         page = doc.new_page()
-        page.insert_textbox(pymupdf.Rect(50, 50, 545, 800), "\n".join(lines[i:i + LINES_PER_PAGE]), fontsize=9)
+        left = page.insert_textbox(pymupdf.Rect(50, 50, 545, 800), "\n".join(lines[i:i + LINES_PER_PAGE]), fontsize=9)
+        if left < 0:  # PyMuPDF writes nothing at all when the text does not fit: fail instead of losing the page
+            raise BadDocx("text does not fit the page")
     return doc.tobytes()

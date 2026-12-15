@@ -90,8 +90,7 @@ class DocumentService:
         doc = self._repo.add(new_doc)
         if doc is not new_doc:  # same bytes uploaded before: keep the old document, drop our extra copy
             self._files.delete(new_doc.id)
-            if self._repo.requeue_failed(doc.id):  # re-uploading a failed document retries it
-                self._jobs.enqueue(doc.id)
+            if self._requeue(doc.id):  # re-uploading a failed document retries it
                 return self.get(doc.id)
             return doc
         try:
@@ -119,13 +118,26 @@ class DocumentService:
     def retry(self, doc_id: str, actor: str | None = None) -> Document:
         """Re-queue a ``FAILED`` document and record an audit event."""
         doc = self.get(doc_id)
-        # compare-and-set in the store: two API replicas retrying at once queue the job only once
-        if not self._repo.requeue_failed(doc_id):
+        if not self._requeue(doc_id):
             raise InvalidStateError(f"Only FAILED documents can be retried (current status: {doc.status})")
-        self._jobs.enqueue(doc_id)
         if actor:
             self._repo.audit("retry", doc_id, actor)
         return self.get(doc_id)
+
+    def _requeue(self, doc_id: str) -> bool:
+        """Queue a FAILED document again; False if it was not FAILED."""
+        # compare-and-set in the store: two API replicas retrying at once queue the job only once
+        if not self._repo.requeue_failed(doc_id):
+            return False
+        try:
+            self._jobs.enqueue(doc_id)
+        except Exception:
+            # back to FAILED, so it can be retried: QUEUED without a job would wait forever
+            doc = self.get(doc_id)
+            doc.status, doc.error = Status.FAILED, "EnqueueFailed"
+            self._repo.update(doc)
+            raise
+        return True
 
     def redacted_file(self, doc_id: str) -> bytes:
         """Load the redacted PDF artifact for a completed document."""
@@ -155,17 +167,21 @@ class DocumentService:
     def delete_expired(self, retention: timedelta, now: datetime | None = None) -> int:
         """Delete documents older than ``retention`` and purge expired vault keys."""
         ref_now = now or datetime.now(UTC)
-        expired = self._repo.created_before(ref_now - retention)
-        for doc_id in expired:
-            self._files.delete(doc_id)
-            self._files.delete(redacted_key(doc_id))
-            self._vault.delete(doc_id)
-            self._repo.delete(doc_id)
-            self._repo.audit("retention_delete", doc_id, "system")
+        deleted = 0
+        for doc_id in self._repo.created_before(ref_now - retention):
+            try:
+                self._files.delete(doc_id)
+                self._files.delete(redacted_key(doc_id))
+                self._vault.delete(doc_id)
+                self._repo.delete(doc_id)
+                self._repo.audit("retention_delete", doc_id, "system")
+                deleted += 1
+            except Exception as e:  # noqa: BLE001 One bad document must not stop the others from being erased.
+                log.error("retention: document %s not deleted: %s", doc_id, type(e).__name__)
         self._vault.purge_expired(ref_now)
-        if expired:
-            log.info("retention: deleted %d document(s)", len(expired))
-        return len(expired)
+        if deleted:
+            log.info("retention: deleted %d document(s)", deleted)
+        return deleted
 
     def stats(self) -> dict:
         """Return aggregate repository and queue counters."""

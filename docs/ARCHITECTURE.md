@@ -2,7 +2,7 @@
 
 How the service is put together: the high-level design (containers and the trust boundary), then the low-level
 design (worker components, one document's sequence, the contracts and strategies, PII zones, states, data model).
-[`../DESIGN.md`](../DESIGN.md) covers the threat model, trade-offs and scaling.
+[`DESIGN.md`](DESIGN.md) covers the threat model, trade-offs and scaling.
 
 ## High-level design (HLD)
 
@@ -34,17 +34,20 @@ This is the C4 component view inside the worker process. `pipeline.py` calls eac
 
 ### 4. Contracts and strategies
 
-![Class diagram: DocumentService and ProcessingWorker depend on four storage contracts](diagrams/4-class-storage.svg)
+The service, the worker and the pipeline depend only on protocols (`typing.Protocol`). Storage and the
+LLM provider are chosen from the settings in [`app/core/bootstrap.py`](../app/core/bootstrap.py); the classifier stages are
+listed in [`classifier.py`](../app/processing/classification/classifier.py).
 
-The service and the worker depend only on contracts (`typing.Protocol`). Postgres adapters (and `InMemory*` adapters
-for tests) implement the repository, queue and vault; files always go to the encrypted `LocalFileStore`.
+| Protocol | In production | Alternative |
+|---|---|---|
+| `DocumentRepository` | `PostgresDocumentRepository` | `InMemoryDocumentRepository` (tests) |
+| `JobQueue` | `PgmqJobQueue` | `InMemoryJobQueue` (tests) |
+| `Vault` | `PostgresVault` | `InMemoryVault` (tests) |
+| `FileStore` | `LocalFileStore` (encrypted files) | object storage, not built |
+| `Provider` | `ChatCompletionsProvider` (any OpenAI-compatible endpoint) | `MockProvider` (offline default) |
+| `Classifier` | `RuleClassifier`, scored by `KeywordSignal`, `HeadingSignal` and `LayoutSignal` | a local model stage, not built; a stage that does not run locally is refused at start-up |
 
-![Class diagram: LlmGateway uses a Provider; ClassificationPipeline aggregates local Classifier stages scored by Signals](diagrams/5-class-processing.svg)
-
-Two strategy seams: the LLM vendor is a `Provider` picked by config, and classification is a list of local `Classifier`
-stages scored by `Signal`s. A stage that does not run locally is refused at start-up.
-
-Diagram sources (Archify JSON, each node pinned to the source lines it claims) are in [`diagrams/src/`](diagrams/src).
+The editable Excalidraw sources of diagrams 1 to 3 are in [`diagrams/src/`](diagrams/src).
 
 ### 5. Where PII exists and where it does not
 
@@ -119,7 +122,7 @@ be known before any external call, so asking an LLM first would be circular.
 ```mermaid
 stateDiagram-v2
     [*] --> QUEUED: upload (new bytes)
-    QUEUED --> PROCESSING: worker claims (SKIP LOCKED)
+    QUEUED --> PROCESSING: worker reads the message (pgmq)
     PROCESSING --> DONE: pipeline ok
     PROCESSING --> FAILED: error (type name only)
     PROCESSING --> QUEUED: transient error, backoff
@@ -134,7 +137,7 @@ stateDiagram-v2
 erDiagram
     documents ||--o| vault_keys : "wrapped per-document key"
     documents ||--o| vault_ciphertexts : "encrypted token map"
-    documents ||--o| jobs : "pending work"
+    documents ||--o{ pgmq_q_documents : "pending work"
     documents ||--o{ llm_calls : "gateway calls"
     documents ||--o{ audit_events : "rehydrate, retry, retention delete"
     documents {
@@ -153,11 +156,11 @@ erDiagram
       text doc_id PK
       bytea ciphertext
     }
-    jobs {
-      text doc_id PK
-      timestamptz available_at "backoff"
-      timestamptz claimed_at
-      int attempts
+    pgmq_q_documents {
+      bigint msg_id PK
+      jsonb message "document id only"
+      timestamptz vt "hidden from other workers until"
+      int read_ct "attempts"
     }
     llm_calls {
       text doc_id
@@ -174,7 +177,7 @@ erDiagram
     }
 ```
 
-Source: [`app/storage/postgres/schema.sql`](../app/storage/postgres/schema.sql) (only the privacy-relevant columns are shown). Keys and ciphertexts are in separate tables, so deleting a key makes its ciphertext unreadable.
+Source: [`app/storage/postgres/schema.sql`](../app/storage/postgres/schema.sql) (only the privacy-relevant columns are shown). `pgmq.q_documents` is created and owned by the pgmq extension. Keys and ciphertexts are in separate tables, so deleting a key makes its ciphertext unreadable.
 
 ## Code map
 

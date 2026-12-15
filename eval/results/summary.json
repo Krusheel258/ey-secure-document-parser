@@ -12,7 +12,7 @@
       "total": 14,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 0.79,
+      "time_s": 0.72,
       "errors": 0
     },
     {
@@ -23,7 +23,7 @@
       "total": 14,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 0.72,
+      "time_s": 0.84,
       "errors": 0
     },
     {
@@ -34,7 +34,7 @@
       "total": 14,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 0.71,
+      "time_s": 0.72,
       "errors": 0
     },
     {
@@ -45,7 +45,7 @@
       "total": 14,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 1.11,
+      "time_s": 1.06,
       "errors": 0
     },
     {
@@ -60,7 +60,7 @@
         "taxes"
       ],
       "punctuation_only": [],
-      "time_s": 2.02,
+      "time_s": 1.85,
       "errors": 0
     },
     {
@@ -71,7 +71,7 @@
       "total": 14,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 3.0,
+      "time_s": 2.94,
       "errors": 0
     },
     {
@@ -86,7 +86,7 @@
       "punctuation_only": [
         "property_description.extent"
       ],
-      "time_s": 1.27,
+      "time_s": 1.31,
       "redacted_pdf": true
     },
     {
@@ -97,7 +97,7 @@
       "total": 23,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 1.42,
+      "time_s": 1.48,
       "redacted_pdf": true
     },
     {
@@ -108,7 +108,7 @@
       "total": 23,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 1.38,
+      "time_s": 1.43,
       "redacted_pdf": true
     },
     {
@@ -127,7 +127,7 @@
         "buyers[0].address",
         "property_description.extent"
       ],
-      "time_s": 4.29,
+      "time_s": 4.88,
       "redacted_pdf": true
     },
     {
@@ -138,7 +138,7 @@
       "total": 5,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 0.32
+      "time_s": 0.37
     },
     {
       "doc": "Title Notice",
@@ -148,7 +148,7 @@
       "total": 5,
       "misses": [],
       "punctuation_only": [],
-      "time_s": 0.26
+      "time_s": 0.29
     }
   ],
   "pii": {
@@ -162,11 +162,11 @@
   },
   "benchmark": {
     "pages": 5,
-    "ocr_read_s": 2.47,
-    "classify_extract_ner_s": 1.29,
-    "redact_verify_s": 2.2,
-    "total_5page_scan_s": 5.96,
+    "ocr_read_s": 3.01,
+    "classify_extract_ner_s": 1.4,
+    "redact_verify_s": 2.18,
+    "total_5page_scan_s": 6.59,
     "redacted_produced": true,
-    "digital_3page_deed_s": 1.27
+    "digital_3page_deed_s": 1.22
   }
 }

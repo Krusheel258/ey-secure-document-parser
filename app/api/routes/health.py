@@ -21,7 +21,7 @@ def ready(request: Request) -> JSONResponse:
     if request.app.state.settings.run_worker:
         checks["worker"] = request.app.state.worker.alive
     try:
-        request.app.state.document_service.stats()
+        request.app.state.repo.get("readiness-probe")  # one key lookup: /ready is open and polled every few seconds
         checks["database"] = True
     except Exception:  # noqa: BLE001 Any backend error means the store is not ready.
         checks["database"] = False
