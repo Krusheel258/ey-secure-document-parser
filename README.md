@@ -52,7 +52,7 @@ VAULT_MASTER_KEY=<paste here>
 docker compose up --build
 ```
 
-The first build downloads the language models and can take 20 minutes.
+The first build downloads the language models and takes about 5 to 10 minutes.
 
 **5. Open** `http://localhost:8000/` and drop in a file from [`samples/`](samples/). The key `demo-viewer` is already filled in.
 Swagger is at `http://localhost:8000/docs`: press **Authorize** and enter a key first.

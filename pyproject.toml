@@ -16,6 +16,7 @@ dependencies = [
     "pymupdf>=2.2",
     "python-multipart>=0.0.34",
     "pyyaml>=6.0.4",
+    "torch>=2.15.0",  # used by the name model; listed here only to pick the CPU build below
     "uvicorn>=0.56.0",
 ]
 
@@ -36,6 +37,12 @@ filterwarnings = ["ignore:.*swig.*:DeprecationWarning"]  # PyMuPDF's C bindings,
 [tool.uv.sources]
 en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
 en-core-web-trf = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_trf-3.8.0/en_core_web_trf-3.8.0-py3-none-any.whl" }
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"  # no GPU libraries: the default Linux build adds several GB of them
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.ruff]
 line-length = 120
