@@ -63,6 +63,8 @@ class ChatCompletionsProvider:
         return content, {
             "input_tokens": usage.get("prompt_tokens", 0),
             "output_tokens": usage.get("completion_tokens", 0),
+            "finish_reason": choice.get("finish_reason"),
+            "response_model": data.get("model"),  # the exact model that answered; an alias can move
         }
 
     def _post(self, payload: bytes) -> dict:

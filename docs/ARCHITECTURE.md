@@ -165,6 +165,7 @@ erDiagram
       text route
       text prompt_sha256 "never the text"
       text outcome
+      jsonb trace "every step with timing, never the text"
     }
     audit_events {
       text doc_id
@@ -187,7 +188,7 @@ Source: [`app/storage/postgres/schema.sql`](../app/storage/postgres/schema.sql) 
 | `processing/classification/` | signals + scoring, one YAML per type | `pipeline.py`, `types/*.yaml` |
 | `processing/extraction/` | one folder per type, rules in its `rules.yaml` | `electricity_bill/` |
 | `processing/privacy/` | detectors, tokens, redaction policy, sensitivity, PDF redaction | `pii.py`, `redaction.yaml` |
-| `processing/llm/` | gateway, policy, prompts, schemas, providers | `gateway.py` |
+| `processing/llm/` | `gateway.py` (the flow), `guards/` (policy, injection, PII scan), `steps.py` + `steps.yaml` + `prompts/*.yaml` (versioned prompts), `trace.py` (one trace per call), `providers/` | `gateway.py` |
 | `app/storage/` | protocols + in-memory and Postgres adapters, crypto | `protocols.py` |
 | `eval/` | accuracy, PII precision/recall, classifier, NER bake-off | `run_eval.py` |
 

@@ -15,8 +15,9 @@ from app.main import create_app
 from app.processing import pipeline
 from app.processing.extraction import tables
 from app.processing.extraction.electricity_bill import extractor as eb_extractor
-from app.processing.llm.gateway import LlmGateway, Step
+from app.processing.llm.gateway import LlmGateway
 from app.processing.llm.providers.mock import MockProvider
+from app.processing.llm.steps import Step
 from app.processing.privacy import pii
 from app.processing.reading import docx
 from app.storage.crypto import derive_subkey

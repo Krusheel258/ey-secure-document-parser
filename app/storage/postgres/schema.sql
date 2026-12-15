@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     output_tokens INT,
     latency_ms    INT
 );
+-- the full call trace (spans, errors, findings); added later, so existing databases get it too
+ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS trace JSONB;
 CREATE INDEX IF NOT EXISTS llm_calls_doc_id ON llm_calls (doc_id);
 
 CREATE TABLE IF NOT EXISTS audit_events (

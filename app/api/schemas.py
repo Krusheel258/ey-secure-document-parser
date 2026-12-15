@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from app.domain.document import Document, Status
+from app.processing.models import ProcessingResult
 
 
 class UploadResponse(BaseModel):
@@ -44,7 +45,7 @@ class DocumentView(BaseModel):
     file_type: str
     size_bytes: int
     status: Status
-    result: dict | None
+    result: ProcessingResult | None
     error: str | None
     created_at: datetime
 

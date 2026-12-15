@@ -4,8 +4,6 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel
-
 from app.domain.document import Document, DocumentType, SensitivityLevel
 from app.processing.classification import classifier
 from app.processing.classification.model import DocumentContext, Layout
@@ -13,9 +11,9 @@ from app.processing.extraction import tables
 from app.processing.extraction.electricity_bill import extractor as electricity_bill
 from app.processing.extraction.public_notice import extractor as public_notice
 from app.processing.extraction.sale_deed import extractor as sale_deed
-from app.processing.llm.gateway import LlmGateway, load_step
+from app.processing.llm.gateway import LlmGateway
 from app.processing.llm.providers.mock import MockProvider
-from app.processing.llm.schemas import EbBillFill, NoticeSummary
+from app.processing.llm.steps import load_step
 from app.processing.models import FieldConfidence, ProcessingResult
 from app.processing.privacy import document_redaction, pii, sensitivity
 from app.processing.reading import reader
@@ -26,7 +24,6 @@ class TypeSpec:
     """Declarative per-document-type wiring: extraction, optional LLM gap-fill, and post-LLM validation."""
     extract: Callable[[str, pii.Tokens], tuple[dict, list[dict]]]
     llm_step: str | None = None
-    llm_schema: type[BaseModel] | None = None
     fill_missing_only: bool = False
     field_map: dict[str, str] = field(default_factory=dict)
     revalidate: Callable[[dict], list[str]] | None = None
@@ -41,7 +38,6 @@ TYPES: dict[DocumentType, TypeSpec] = {
     DocumentType.EB_BILL: TypeSpec(
         extract=electricity_bill.extract,
         llm_step="eb-bill-fill",
-        llm_schema=EbBillFill,
         fill_missing_only=True,
         revalidate=_revalidate_eb_bill,
     ),
@@ -49,7 +45,6 @@ TYPES: dict[DocumentType, TypeSpec] = {
     DocumentType.PUBLIC_NOTICE: TypeSpec(
         extract=public_notice.extract,
         llm_step="notice-summary",
-        llm_schema=NoticeSummary,
         field_map={"notice_date": "date"},
     ),
 }
@@ -110,14 +105,15 @@ def llm_assist(spec: TypeSpec | None, fields: dict | None, redacted_text: list[s
     """Invoke the configured LLM step to populate missing fields without overwriting rule outputs."""
     if spec is None or not spec.llm_step or not fields:
         return set()
+    step = load_step(spec.llm_step)
     variables: dict[str, str] = {}
-    if spec.fill_missing_only and spec.llm_schema is not None:
-        missing = [k for k in spec.llm_schema.model_fields if fields.get(spec.field_map.get(k, k)) is None]
+    if spec.fill_missing_only:
+        missing = [k for k in step.schema.model_fields if fields.get(spec.field_map.get(k, k)) is None]
         if not missing:
             trace.append({"stage": "llm", "step": spec.llm_step, "outcome": "not_needed", "llm_used": False})
             return set()
         variables["fields"] = ", ".join(missing)
-    reply, step_trace = gateway.run(load_step(spec.llm_step), doc_id, sensitivity_level,
+    reply, step_trace = gateway.run(step, doc_id, sensitivity_level,
                                     "\n".join(redacted_text), raw_text=raw_text, **variables)
     trace.append(step_trace)
     filled = set()

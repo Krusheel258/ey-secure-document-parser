@@ -5,11 +5,11 @@
   "types": [
     {"id": "gw", "label": "LlmGateway", "kind": "class", "sublabel": "the only way to an LLM", "row": 0, "col": 0.5,
      "methods": [{"name": "run", "parameters": "step, doc_id, level, text", "returns": "(reply, trace)"}],
-     "sources": [{"path": "app/processing/llm/gateway.py", "line": 91, "end_line": 155}]},
+     "sources": [{"path": "app/processing/llm/gateway.py", "line": 40, "end_line": 133}]},
     {"id": "provider", "label": "Provider", "kind": "interface", "row": 1, "col": 0.5,
      "attributes": [{"name": "name", "type": "str"}, {"name": "model", "type": "str"}],
      "methods": [{"name": "complete", "parameters": "system, user, schema, params", "returns": "(str, dict)", "abstract": true}],
-     "sources": [{"path": "app/processing/llm/gateway.py", "line": 26, "end_line": 36}]},
+     "sources": [{"path": "app/processing/llm/gateway.py", "line": 21, "end_line": 29}]},
     {"id": "chat", "label": "ChatCompletionsProvider", "kind": "class", "sublabel": "any OpenAI-compatible vendor", "row": 2, "col": 0,
      "sources": [{"path": "app/processing/llm/providers/chat_completions.py", "line": 31, "end_line": 90}]},
     {"id": "mock", "label": "MockProvider", "kind": "class", "sublabel": "offline · records prompts", "row": 2, "col": 1,

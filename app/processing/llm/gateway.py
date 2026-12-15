@@ -1,24 +1,19 @@
-"""The only door to any LLM (brief §4.5): policy → prompt → pre-send scan → call → validate + response scan → log."""
+"""The only door to any LLM (brief §4.5): policy → prompt → PII scan → call → check the reply. Every call is traced."""
 
 import hashlib
 import json
 import logging
-import time
-from dataclasses import dataclass, field
-from functools import cache
-from pathlib import Path
-from string import Template
 from typing import Protocol
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, ValidationError
 
-from app.core.rules import Rules, load
 from app.domain.document import SensitivityLevel
-from app.processing.llm import injection, policy, presend_scan
+from app.processing.llm.guards import injection, pii_scan, policy
 from app.processing.llm.providers.chat_completions import ProviderError
-from app.processing.llm.schemas import SCHEMAS
+from app.processing.llm.steps import Step
+from app.processing.llm.trace import CallTrace
 
-LLM_DIR = Path(__file__).parent
+MAX_ATTEMPTS = 2  # one retry when the reply does not match the schema
 
 log = logging.getLogger(__name__)
 
@@ -34,58 +29,12 @@ class Provider(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class Step:
-    """Versioned prompt template and response schema for one LLM task."""
+class _Stopped(Exception):
+    """The call ends here without a result; ``outcome`` says why."""
 
-    name: str
-    version: str
-    system: str
-    template: str
-    schema: type[BaseModel]
-    params: dict = field(default_factory=dict)
-
-    def render(self, document: str, **variables: str) -> str:
-        """Spot-light untrusted document text inside sanitized ``<document>`` delimiters."""
-        block = f"<document>\n{injection.defuse(document)}\n</document>"
-        return Template(self.template).substitute(variables, document=block)
-
-
-class StepSpec(Rules):
-    """Configuration entry loaded from ``llm/steps.yaml``."""
-
-    version: str
-    schema_name: str = Field(alias="schema")
-    temperature: float
-    max_tokens: int
-
-    @field_validator("schema_name")
-    @classmethod
-    def _known(cls, name: str) -> str:
-        if name not in SCHEMAS:
-            raise ValueError(f"unknown reply schema {name!r}, expected one of {sorted(SCHEMAS)}")
-        return name
-
-
-class StepsFile(Rules):
-    """Root container model for ``llm/steps.yaml``."""
-
-    steps: dict[str, StepSpec]
-
-
-def steps() -> dict[str, StepSpec]:
-    """Load configured LLM step metadata."""
-    return load("llm/steps.yaml", StepsFile).steps
-
-
-@cache
-def load_step(name: str) -> Step:
-    """Load and cache the prompt template and schema for step ``name``."""
-    spec = steps()[name]
-    text = (LLM_DIR / "prompts" / name / f"{spec.version}.txt").read_text()
-    system, user = text.split("[user]\n", 1)
-    return Step(name, spec.version, system.removeprefix("[system]\n").strip(), user.strip(),
-                SCHEMAS[spec.schema_name], {"temperature": spec.temperature, "max_tokens": spec.max_tokens})
+    def __init__(self, outcome: str) -> None:
+        super().__init__(outcome)
+        self.outcome = outcome
 
 
 class LlmGateway:
@@ -97,59 +46,88 @@ class LlmGateway:
 
     def run(self, step: Step, doc_id: str, sensitivity: SensitivityLevel, redacted_text: str,
             raw_text: str | None = None, **variables: str) -> tuple[BaseModel | None, dict]:
-        """Run ``step`` if permitted by sensitivity policy and PII checks."""
-        trace = {"stage": "llm", "step": step.name, "version": step.version, "provider": self._provider.name,
-                 "model": self._provider.model, "sensitivity": sensitivity}
-        # 1. policy: the sensitivity decides which text may leave (raw / redacted / none)
-        route = policy.route(sensitivity)
-        trace["route"] = route
-        if route is None:
-            return self._done(None, trace, doc_id, "blocked_by_policy")
+        """Run ``step`` and return ``(reply or None, trace)``; a failed call never raises."""
+        trace = CallTrace(step=step.name, version=step.version, provider=self._provider.name,
+                          model=self._provider.model, sensitivity=sensitivity)
+        try:
+            route = self._route(sensitivity, trace)
+            user = self._prompt(step, raw_text if route == "raw" and raw_text is not None else redacted_text,
+                                variables, trace)
+            self._scan_prompt(f"{step.system}\n{user}", route, trace)
+            result, outcome = self._ask(step, user, route, trace), "ok"
+        except _Stopped as stop:
+            result, outcome = None, stop.outcome
+        record = trace.close(outcome)
+        log.info("llm_call %s", json.dumps({"doc_id": doc_id, **record}))
+        return result, record
 
-        # 2. versioned prompt; the document is a delimited data block, injection phrases are flagged
-        document = raw_text if route == "raw" and raw_text is not None else redacted_text
-        if found := injection.flags(document):
-            trace["injection_flags"] = found
-        user = step.render(document, **variables)
-        trace["prompt_sha256"] = hashlib.sha256(f"{step.system}\n{user}".encode()).hexdigest()
-        # 3. pre-send scan on every call: raw PII left in the prompt = blocked (on raw, places are allowed)
-        scan_entities = presend_scan.raw_checked_entities() if route == "raw" else None
-        if found := presend_scan.findings(f"{step.system}\n{user}", entities=scan_entities):
-            trace["presend_findings"] = found  # entity types only, never values
-            return self._done(None, trace, doc_id, "blocked_presend_scan")
-
-        # 4. provider call: any error = no result, never a crash; the caller keeps its rules-only answer
-        start, schema = time.perf_counter(), step.schema.model_json_schema()
-        for attempt in (1, 2):
-            try:
-                reply, usage = self._provider.complete(step.system, user, schema, step.params)
-            except ProviderError as e:
-                trace["error"] = str(e)  # our adapters' messages never carry the prompt (status / reason only)
-                return self._done(None, trace, doc_id, "provider_error")
-            except Exception as e:  # noqa: BLE001
-                trace["error"] = type(e).__name__  # only the type: other messages can echo the prompt
-                return self._done(None, trace, doc_id, "provider_error")
-            trace |= {"attempts": attempt, "latency_ms": round((time.perf_counter() - start) * 1000), **usage}
-            # 5. reply must match the step's schema, and must not echo PII; one retry names the error places only
-            try:
-                validated = step.schema.model_validate_json(reply)
-                if route != "raw" and (out_findings := presend_scan.findings(
-                    reply, entities=presend_scan.raw_checked_entities(),
-                )):
-                    trace["response_findings"] = out_findings
-                    return self._done(None, trace, doc_id, "blocked_response_scan")
-                return self._done(validated, trace, doc_id, "ok")
-            except ValidationError as e:
-                # where and what kind of error only: no input values go back (they could be anything the model wrote)
-                problems = "; ".join(f"{'.'.join(map(str, err['loc'])) or 'reply'}: {err['type']}"
-                                     for err in e.errors())
-                user = (f"{user}\n\nYour previous reply did not match the schema ({problems}). "
-                        "Reply with valid JSON only.")
-        return self._done(None, trace, doc_id, "invalid_output")
-
-    # 6. one log line per call: step, version, provider, route, prompt SHA-256, outcome; never the text
     @staticmethod
-    def _done(result: BaseModel | None, trace: dict, doc_id: str, outcome: str) -> tuple[BaseModel | None, dict]:
-        trace |= {"outcome": outcome, "llm_used": outcome == "ok"}
-        log.info("llm_call %s", json.dumps({"doc_id": doc_id, **trace}))
-        return result, trace
+    def _route(sensitivity: SensitivityLevel, trace: CallTrace) -> str:
+        """Decide which text may leave: raw, redacted, or none."""
+        with trace.span("policy") as span:
+            route = policy.route(sensitivity)
+            trace.attributes["route"] = span["route"] = route
+            if route is None:
+                span["status"] = "blocked"
+                raise _Stopped("blocked_by_policy")
+            return route
+
+    @staticmethod
+    def _prompt(step: Step, document: str, variables: dict[str, str], trace: CallTrace) -> str:
+        """Render the prompt; injection phrases in the document are flagged, not blocked."""
+        with trace.span("build_prompt") as span:
+            if found := injection.flags(document):
+                trace.attributes["injection_flags"] = span["injection_flags"] = found
+            user = step.render(document, **variables)
+            digest = hashlib.sha256(f"{step.system}\n{user}".encode()).hexdigest()
+            trace.attributes["prompt_sha256"] = digest
+            span["prompt_chars"] = len(step.system) + len(user)
+            return user
+
+    @staticmethod
+    def _scan_prompt(prompt: str, route: str, trace: CallTrace) -> None:
+        """Block the call when personal data is still in the prompt (on raw, places are allowed)."""
+        with trace.span("presend_scan") as span:
+            entities = pii_scan.raw_checked_entities() if route == "raw" else None
+            if found := pii_scan.findings(prompt, entities):
+                trace.attributes["presend_findings"] = span["findings"] = found  # entity types only, never values
+                span["status"] = "blocked"
+                raise _Stopped("blocked_presend_scan")
+
+    def _ask(self, step: Step, user: str, route: str, trace: CallTrace) -> BaseModel:
+        """Call the model and check its reply, with one retry that names only the schema errors."""
+        prompt = user
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            reply = self._generate(step, prompt, attempt, trace)
+            with trace.span("check_reply", attempt=attempt) as span:
+                try:
+                    validated = step.schema.model_validate_json(reply)
+                except ValidationError as e:
+                    # where and what kind of error only: the model's own values never go back or into the trace
+                    problems = "; ".join(f"{'.'.join(map(str, err['loc'])) or 'reply'}: {err['type']}"
+                                         for err in e.errors())
+                    span["status"] = "invalid"
+                    span["errors"] = len(e.errors())
+                    prompt = (f"{user}\n\nYour previous reply did not match the schema ({problems}). "
+                              "Reply with valid JSON only.")
+                    continue
+                if route != "raw" and (found := pii_scan.findings(reply, pii_scan.raw_checked_entities())):
+                    trace.attributes["response_findings"] = span["findings"] = found
+                    span["status"] = "blocked"
+                    raise _Stopped("blocked_response_scan")
+                return validated
+        raise _Stopped("invalid_output")
+
+    def _generate(self, step: Step, prompt: str, attempt: int, trace: CallTrace) -> str:
+        """One provider call; any error means no result, and the caller keeps its rules-only answer."""
+        with trace.span("generate", attempt=attempt, **step.params) as span:
+            try:
+                reply, usage = self._provider.complete(step.system, prompt, step.schema.model_json_schema(),
+                                                       step.params)
+            except Exception as e:  # noqa: BLE001
+                # our adapters' messages carry status or reason only; any other message could echo the prompt
+                error = str(e) if isinstance(e, ProviderError) else type(e).__name__
+                trace.attributes["error"] = span["error"] = error
+                raise _Stopped("provider_error") from None
+            span |= usage
+            return reply
