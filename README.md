@@ -1,55 +1,122 @@
 # EY Secure Document Parser
 
-Privacy-aware document ingestion, classification, extraction, PII redaction/pseudonymization, and LLM gateway service for structured (`CSV`, `XLSX`, `JSON`), semi-structured (Electricity Board bills), and unstructured documents (Sale Deeds, Public Notices) across digital PDF, scanned PDF, image (`PNG`/`JPG`), and `DOCX` inputs.
+Upload a bill, a sale deed, a public notice or a spreadsheet. The service finds its type, extracts the fields, hides the
+personal data and decides whether any text may go to an LLM. It reads PDF (digital or scanned), PNG, JPG, DOCX, CSV, XLSX and
+JSON.
 
-> **LLM Provider Notice:** By default (`LLM_PROVIDER=""`), the service runs against the offline `MockProvider`. Any OpenAI-compatible external or self-hosted endpoint (`gemini`, `openai`, `groq`, `openrouter`, `mistral`, `ollama`, or custom `LLM_BASE_URL`) can be enabled strictly via environment variables — no code changes required.
+By default no real LLM is called: an offline mock answers. Any OpenAI-compatible provider can be switched on with the
+[`LLM_*` settings](#environment-variables-envexample).
 
 ![Architecture](docs/diagrams/1-system-containers.svg)
 
-**Documentation:** [design](DESIGN.md) · [evaluation](EVALUATION.md) · [submission](SUBMISSION.md) · [all docs](docs/README.md) (architecture diagrams, decisions, assumptions, research, walkthrough, build log).
+### Documentation
 
-### Where each deliverable is
+This README covers setup, sample requests, performance and limitations. Everything else is in [`docs/`](docs):
 
-| Brief (§7, §9, §11) | Where |
+| Read | For |
 |---|---|
-| Setup, sample requests/responses, assumptions + limitations | This file: [§1](#1-quick-start-one-command), [§2](#2-sample-api-requests--responses), [§5](#5-assumptions--known-limitations) |
-| DESIGN.md: architecture, PII data flow, threat model, trade-offs, scaling to ~1M docs/month | [DESIGN.md](DESIGN.md) (more diagrams in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)) |
-| Synthetic dataset: 3+ EB bills from 2+ states with 1+ scanned, 2 deeds, 1 structured file, 1 public document | [`synthetic/samples/`](synthetic/samples/): BESCOM (KA), TANGEDCO (TN), MSEDCL (MH) bills + `bescom_scanned.pdf`, `tangedco_noisy_scan.pdf`; `ka_sale_deed.pdf/.docx`; `customers.csv`, `tariff.json`; `gazette_notification.pdf`. Plus 23 realistic files in [`samples/`](samples/): 5 bills, 5 deeds (one scanned, one DOCX), 5 notices, 4 structured (CSV/XLSX/JSON), 4 out-of-scope negatives |
-| Unit tests for PII detectors, incl. Aadhaar checksum and false positives | [`tests/test_pii.py`](tests/test_pii.py) (e.g. `test_aadhaar_needs_the_checksum_or_its_label`, `test_words_dates_and_serial_numbers_are_not_pii`) |
-| Integration test: no sensitive value reaches the LLM (spy provider) | [`tests/test_no_pii_reaches_the_llm.py`](tests/test_no_pii_reaches_the_llm.py) |
-| Extraction tests on the dataset | [`tests/test_electricity_bill.py`](tests/test_electricity_bill.py), [`tests/test_sale_deed.py`](tests/test_sale_deed.py) |
-| Evaluation: field accuracy, PII precision/recall | [EVALUATION.md](EVALUATION.md) |
-| Hours, done / not done, AI use | [SUBMISSION.md](SUBMISSION.md) |
-| Bonus: image redaction with before/after, simple UI | [EVALUATION.md §4](EVALUATION.md#4-privacy--end-to-end-redaction-proofs), [Try it in the browser](#try-it-in-the-browser) |
+| [`DESIGN.md`](docs/DESIGN.md) | Architecture, where personal data goes, threats, trade-offs, [scaling](docs/DESIGN.md#6-scaling-to-1-million-documents-a-month) |
+| [`EVALUATION.md`](docs/EVALUATION.md) | Accuracy, leak checks, speed, what still fails |
+| [`SUBMISSION.md`](docs/SUBMISSION.md) | Hours, done and not done, AI use |
+| [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Diagrams, and where to start reading the code |
+| [`DECISIONS.md`](docs/DECISIONS.md) | What we chose and what we rejected |
+| [`ASSUMPTIONS.md`](docs/ASSUMPTIONS.md) | How we read unclear parts of the brief; known limitations |
+| [`WALKTHROUGH.md`](docs/WALKTHROUGH.md) | Answers to the brief's six discussion topics |
+| [`RESEARCH.md`](docs/RESEARCH.md) | What we checked before choosing |
 
 ---
 
-## 1. Quick Start (One Command)
+## 1. Quick Start
 
-### Option A — Docker Compose (PostgreSQL 18 + API + Worker)
+### Option A: Docker Compose (recommended)
+
+You need Docker with at least 6 GB of memory. It starts PostgreSQL, the API and a worker.
+
+**Step 1. Create your settings file**
 
 ```bash
 cp .env.example .env
-# Generate a 32-byte AES-256 master key (required when DATABASE_URL is set):
-python -c "import os,base64; print(base64.b64encode(os.urandom(32)).decode())"
-# Put the generated key into VAULT_MASTER_KEY in .env, then start:
+```
+
+**Step 2. Create a master key**
+
+This key encrypts the uploaded files and the original values. The command prints 44 random characters:
+
+```bash
+python3 -c "import os,base64; print(base64.b64encode(os.urandom(32)).decode())"
+```
+
+**Step 3. Put the key in `.env`**
+
+Open `.env`, find `VAULT_MASTER_KEY=` and paste the whole output after the `=`, without quotes or spaces:
+
+```
+VAULT_MASTER_KEY=<paste the 44 characters here>
+```
+
+Nothing else has to change. The demo API keys are already in the file, and the LLM is an offline mock until you
+[choose a real one](#use-a-real-llm-optional).
+
+**Step 4. Start it**
+
+```bash
 docker compose up --build
 ```
 
-Then open the UI at `http://localhost:8000/` (see [Try it in the browser](#try-it-in-the-browser)). Swagger is at `/docs` (use **Authorize** with your `X-API-Key`), readiness at `/ready`.
+The first build downloads the language models and can take 20 minutes. Later starts are much faster.
 
-To run dedicated horizontal worker processes separately from API replicas:
+**Step 5. Check it and open it**
+
 ```bash
-RUN_WORKER=false docker compose --profile scaled up --build --scale worker=4
+curl http://localhost:8000/ready
 ```
 
-### Option B — Local Development (`uv`, In-Memory Mode)
+When it answers, open one of these:
+
+| Address | What it is |
+|---|---|
+| `http://localhost:8000/` | The UI: see [Try it in the browser](#try-it-in-the-browser) |
+| `http://localhost:8000/docs` | Swagger: press **Authorize** and enter `demo-viewer` |
+
+Stop it with `Ctrl+C`, then `docker compose down`. Your documents are kept for the next start.
+
+**More workers.** This runs the API without its own worker, plus two separate workers. Each process needs about 3 GB of memory
+while starting and 1.5 GB after, so give Docker 10 GB or more:
+
+```bash
+RUN_WORKER=false docker compose --profile scaled up --build --scale worker=2
+```
+
+### Option B: without Docker
+
+You need [uv](https://docs.astral.sh/uv/) and Tesseract (`brew install tesseract`, or `apt install tesseract-ocr`). Documents are kept
+in memory and are gone when you stop the app, so no master key is needed.
 
 ```bash
 uv sync
-cp .env.example .env    # gives the two demo API keys below
-.venv/bin/uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
+cp .env.example .env
+uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
 ```
+
+To keep documents in PostgreSQL instead, run `docker compose up -d db`, then set `VAULT_MASTER_KEY` (steps 2 and 3 above) and this
+in `.env`:
+
+```
+DATABASE_URL=postgresql://parser:parser@localhost:5432/parser
+```
+
+### Use a real LLM (optional)
+
+Set these in `.env` and restart. For Gemini:
+
+```
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-3.8-flash
+LLM_API_KEY=your-gemini-key
+LLM_EXTRA_BODY={"reasoning_effort": "low"}
+```
+
+`.env.example` has the same block for OpenAI, Ollama and any other OpenAI-compatible server. Known providers need no address.
 
 ### Try it in the browser
 
@@ -70,27 +137,26 @@ Every `/documents` route needs a key; change these in `.env` (`API_KEYS`) before
 
 Expandable panels show the redacted full text (`?include=text`), the processing steps, and the raw JSON.
 
-Run the test suite, classifier eval, and full evaluation/benchmark:
+### Run the tests and the evaluation
+
 ```bash
-.venv/bin/pytest -q
-.venv/bin/python -m eval.classifier_eval
-.venv/bin/python -m eval.run_eval
+uv run pytest -q
+uv run python -m eval.classifier_eval
+uv run python -m eval.run_eval
 ```
 
-Postgres (compose `db`, local port only): `postgresql://parser:parser@localhost:5432/parser` (user, password and database
-are all `parser`; set `POSTGRES_PASSWORD` in `.env` to change it). To run Option B against it instead of in-memory, set
-`DATABASE_URL` to that URL and `VAULT_MASTER_KEY` in `.env`.
+Five tests need PostgreSQL and are skipped without it. To include them:
 
-With Postgres running (`docker compose up -d db`):
 ```bash
-TEST_DATABASE_URL=postgresql://parser:parser@localhost:5432/parser .venv/bin/pytest -q tests/test_postgres.py
+docker compose up -d db
+TEST_DATABASE_URL=postgresql://parser:parser@localhost:5432/parser uv run pytest -q
 ```
 
 ### Environment Variables (`.env.example`)
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DATABASE_URL` | `""` | Postgres connection string; empty uses in-memory stores (dev/tests) |
+| `DATABASE_URL` | `""` | Postgres connection string (the server needs the [pgmq](https://github.com/pgmq/pgmq) extension, included in the compose image); empty uses in-memory stores (dev/tests) |
 | `STORAGE_DIR` | `data/uploads` | Encrypted original & redacted PDF directory |
 | `VAULT_MASTER_KEY` | `""` | Base64-encoded 32-byte key (mandatory when `DATABASE_URL` is set); split via HKDF for file store vs vault |
 | `API_KEYS` | `{}` | JSON map of `key -> role` (`viewer`, `rehydrator`) |
@@ -116,7 +182,7 @@ All `/documents*` and `/metrics` routes require `X-API-Key`; `/health` and `/rea
 ```bash
 curl -s -X POST http://localhost:8000/documents \
   -H "X-API-Key: demo-viewer" \
-  -F "file=@synthetic/samples/bescom_bill.pdf"
+  -F "file=@samples/bescom_print_style.pdf"
 ```
 ```json
 {
@@ -134,7 +200,7 @@ curl -s http://localhost:8000/documents/2c8d3f6a-1b42-4c8d-9b3e-52f8c7a90123 \
 {
   "document_id": "2c8d3f6a-1b42-4c8d-9b3e-52f8c7a90123",
   "file_type": ".pdf",
-  "size_bytes": 2418,
+  "size_bytes": 11341,
   "status": "DONE",
   "result": {
     "document_type": "EB_BILL",
@@ -144,33 +210,34 @@ curl -s http://localhost:8000/documents/2c8d3f6a-1b42-4c8d-9b3e-52f8c7a90123 \
       "state": "Karnataka",
       "consumer_number": "<ACCOUNT_NUMBER_1>",
       "consumer_name": "<PERSON_1>",
-      "service_address": "<ADDRESS_1>",
-      "billing_period_start": "2026-10-15",
-      "billing_period_end": "2026-11-14",
-      "bill_date": "2026-11-16",
-      "due_date": "2026-11-30",
-      "units_consumed": "268",
-      "previous_reading": "4521",
-      "current_reading": "4789",
-      "tariff_category": "LT-2a",
-      "fixed_charges": "220.00",
-      "energy_charges": "1756.00",
-      "taxes": "177.84",
-      "total_amount": "2153.84",
-      "other_charges": []
+      "service_address": null,
+      "billing_period_start": "2026-11-01",
+      "billing_period_end": "2026-11-30",
+      "bill_date": "2026-12-01",
+      "due_date": "2026-12-15",
+      "units_consumed": "164",
+      "previous_reading": "15238",
+      "current_reading": "15402",
+      "tariff_category": "LT2a(i)",
+      "fixed_charges": "290.00",
+      "energy_charges": "1093.80",
+      "taxes": "124.83",
+      "total_amount": "1554.63",
+      "other_charges": [{"label": "FAC", "amount": "46.00"}]
     },
     "field_confidence": {
       "consumer_name": {"confidence": 0.95, "source": "deterministic"},
       "total_amount": {"confidence": 0.95, "source": "deterministic"}
     },
     "validation_errors": [],
-    "warnings": [],
-    "redaction_counts": {"PERSON": 1, "ACCOUNT_NUMBER": 1, "ADDRESS": 1},
+    "warnings": ["service_address: not found"],
+    "redaction_counts": {"PERSON": 1, "ACCOUNT_NUMBER": 1, "ADDRESS": 1, "LOCATION": 1, "IN_VEHICLE_REGISTRATION": 1},
+    "redacted_text": null,
     "processing_trace": [
-      {"stage": "extract_text", "method": "pdf_text_layer", "pages": 1, "chars": 412},
+      {"stage": "extract_text", "method": "pdf_text_layer", "pages": 1, "chars": 2346},
       {"stage": "classify", "document_type": "EB_BILL", "decision_source": "rules"},
-      {"stage": "extract_fields", "method": "value first (Presidio recognizers) + label context", "llm_used": false, "found": 15, "of": 15},
-      {"stage": "sensitivity", "level": "CONFIDENTIAL", "rule": "found: personal data: ['ACCOUNT_NUMBER', 'ADDRESS']"},
+      {"stage": "extract_fields", "method": "value first (Presidio recognizers) + label context", "llm_used": false, "found": 14, "of": 15},
+      {"stage": "sensitivity", "level": "CONFIDENTIAL", "rule": "found: personal data: ['ACCOUNT_NUMBER', 'ADDRESS', 'IN_VEHICLE_REGISTRATION']"},
       {"stage": "redact_document", "produced": true, "verified": true, "methods": ["pdf_redaction"]}
     ]
   },
@@ -178,14 +245,28 @@ curl -s http://localhost:8000/documents/2c8d3f6a-1b42-4c8d-9b3e-52f8c7a90123 \
   "created_at": "2026-12-14T09:30:00Z"
 }
 ```
-Trimmed for length: the real response has a `field_confidence` entry for every field and a few more trace steps.
+Trimmed for length: the real response lists two more zero charges, has a `field_confidence` entry for every field and a few more trace steps.
 
 ### Rehydrate Originals (Authorized Role Only, Audited)
 ```bash
 curl -s "http://localhost:8000/documents/2c8d3f6a-1b42-4c8d-9b3e-52f8c7a90123?rehydrate=true" \
   -H "X-API-Key: demo-rehydrator"
 ```
-Returns the exact `DocumentView` with `<PERSON_1>`, `<ACCOUNT_NUMBER_1>`, and `<ADDRESS_1>` restored from the encrypted vault, and records `("rehydrate", doc_id, "rehydrator:<key_id>")` in `audit_events`. Aadhaar numbers are **never** vaulted and always remain masked (`XXXX XXXX XXXX`).
+Returns the exact `DocumentView` with `<PERSON_1>` and `<ACCOUNT_NUMBER_1>` restored from the encrypted vault, and records `("rehydrate", doc_id, "rehydrator:<key_id>")` in `audit_events`. Aadhaar numbers are **never** vaulted and always remain masked (`XXXX XXXX XXXX`).
+
+### `include=text` and `rehydrate=true` are two different switches
+
+`include=text` decides **how much** you get. `rehydrate=true` decides **whether the values are real**.
+
+| Request | Fields | Full page text | Who |
+|---|---|---|---|
+| `/documents/{id}` | `<PERSON_1>` | Not included | Any key |
+| `?include=text` | `<PERSON_1>` | With tokens | Any key |
+| `?rehydrate=true` | `Ramesh Kumar` | Not included | `rehydrator` only, audited |
+| `?rehydrate=true&include=text` | `Ramesh Kumar` | With real values | `rehydrator` only, audited |
+
+Aadhaar stays masked in all four. If a document was withheld (for example type `UNKNOWN`), there is no text to return. With
+`rehydrate=true` the text field is still called `redacted_text`, although it then holds real values.
 
 ### Additional Endpoints
 - `GET /documents/{id}?include=text` — Also return `redacted_text` (full tokenized text, one entry per page). Left out by default because it can be far larger than the fields; combines with `?rehydrate=true`
@@ -197,36 +278,58 @@ Returns the exact `DocumentView` with `<PERSON_1>`, `<ACCOUNT_NUMBER_1>`, and `<
 
 ---
 
-## 3. DPDP Act, 2023 Compliance Alignment
+## 3. DPDP Act, 2023
 
-- **Purpose Limitation:** Original filenames (e.g. `Ramesh_Aadhaar.pdf`) are discarded at ingest; raw PII is isolated to encrypted storage and only rehydrated when an authorized `rehydrator` role explicitly requests `?rehydrate=true` (audited with hashed `key_id`).
-- **Data Minimisation:** Deterministic parsers handle `CSV`/`XLSX`/`JSON` and rule-complete EB bills without invoking any LLM. Only `PUBLIC` (verified PII-free) or tokenized/redacted `INTERNAL`/`CONFIDENTIAL` text reaches the gateway; `RESTRICTED` and `UNKNOWN` documents never leave to an external LLM.
-- **Storage Limitation:** `RETENTION_DAYS` (default `30`) governs automatic background shredding of originals, redacted files, vault keys/ciphertexts, and document records (`DocumentService.delete_expired` + `Vault.purge_expired`).
-- **Aadhaar Storage & Display Restrictions (Aadhaar Act / UIDAI):** Aadhaar numbers (`IN_AADHAAR`, caught by Verhoeff checksum *and* `"Aadhaar/UID"` context rules for invalid-checksum fake inputs) are irreversibly masked (`XXXX XXXX XXXX`), **never** placed in the token vault, and stay masked even on `?rehydrate=true`.
+- **Purpose limitation:** filenames are dropped at upload. Real values are seen only through `?rehydrate=true`, by an allowed
+  role, and each view is audited.
+- **Data minimisation:** spreadsheets, deeds and complete bills never use an LLM. Other documents send tokens only, unless the
+  document is public and has no personal data.
+- **Storage limitation:** originals, redacted files, vault entries and results are deleted after `RETENTION_DAYS` (30 by default).
+- **Aadhaar:** all 12 digits are masked, never stored in the vault, and stay masked on rehydrate.
 
 ---
 
 ## 4. Performance & Cost
 
-Measured end-to-end on this codebase (`eval/run_eval.py`, Apple Silicon CPU, `en_core_web_trf` + Tesseract 300 DPI):
-- **3-page digital Sale Deed PDF:** **`1.29 s`** total (`~3 ms/page` text extraction).
-- **1-page digital EB Bill:** **`0.69–1.08 s`** (`0` LLM calls).
-- **5-page scanned PDF (150 DPI, skewed):** **`5.99 s`** total (`1.20 s/page`):
-  - OCR + projection-profile deskew (`reader.read`): `2.44 s` (**41%** — primary bottleneck: Tesseract CPU)
-  - Classification + extraction + transformer NER (`process_text`): `1.50 s` (**25%**)
-  - Pixel redaction + `scrub()` + re-OCR verification (`document_redaction.redact`): `2.05 s` (**34%**)
-- **Per-Document LLM Cost:**
-  - `STRUCTURED_DATA`, `SALE_DEED`, `UNKNOWN`, and rule-complete `EB_BILL`s: **\$0.00 / doc** (0 external LLM calls).
-  - `PUBLIC_NOTICE` summary / partial `EB_BILL` gap-fill (~600–1,200 input tokens + ~150–300 output tokens): **~\$0.0001–\$0.0004 / doc** on flash-tier models (`gemini-2.5-flash` / `gpt-4o-mini` pricing), capped by `max_tokens` (`400`–`600`) and `temperature=0.0`.
+Measured with `eval/run_eval.py` on one Apple Silicon laptop, CPU only. The bottleneck is OCR; details are in
+[EVALUATION.md](docs/EVALUATION.md#6-speed).
+
+| Document | Time |
+|---|---|
+| 1-page digital bill | 0.7–1.0 s |
+| 3-page digital deed | 1.2 s |
+| 5-page scan, 150 dpi, tilted | 6.5 s (1.3 s a page) |
+
+| Document | LLM cost |
+|---|---|
+| Spreadsheets, deeds, unknown types, complete bills | $0: no LLM call |
+| Public notices, bills with missing fields | about $0.0001–$0.0004 each (estimate at `gemini-2.5-flash` / `gpt-4o-mini` prices) |
 
 ---
 
 ## 5. Assumptions & Known Limitations
 
-- **Sale Deed Sensitivity (`RESTRICTED`):** Treated as `RESTRICTED` (local rules only, no external LLM) because registered deeds carry PAN/Aadhaar, signatures, and photographs; configurable in `app/processing/privacy/sensitivity.yaml` and `llm/guards/policy.py`.
-- **Out-of-Enum Document Types & HTML:** Rental/gift deeds, encumbrance certificates, and non-EB invoices classify as `UNKNOWN` → `RESTRICTED` (no fields, no external LLM, and no full text or redacted file: only type, level and redaction counts, because detectors cannot be checked against an unknown layout). HTML uploads are not accepted (`ALLOWED_TYPES` matches §4.1).
-- **Aadhaar Test Data & Masking:** Synthetic datasets use invalid-checksum Aadhaar numbers per §3; positive Verhoeff unit tests use UIDAI's published sandbox number `9999 4105 7058`. All 12 digits are masked (`XXXX XXXX XXXX`) per `privacy/redaction.yaml` (`XXXX-XXXX-1234` is a 1-function change if last-4 display is ever required).
-- **Confidence Scoring:** `field_confidence` values (`0.95` deterministic, `0.80` OCR rule, `0.70` LLM, `<=0.50` validation failure) are heuristic reliability indicators, not calibrated probabilities.
-- **Regional OCR & Skew:** OCR supports English (`eng`) and deskews within `±3°`; Tamil/Kannada/Marathi/Hindi/Telugu script packs are described in [DESIGN.md](DESIGN.md).
-- **Crypto-Shredding on Single Postgres:** `vault_keys` and `vault_ciphertexts` reside in separate tables within one Postgres database; full backup-level cryptographic erasure requires an external KMS/key DB in production.
-- **DOCX Parser Scope:** `reading/docx.py` extracts paragraphs and table cells from `word/document.xml` using stdlib `zipfile` + `ElementTree`; embedded images and headers/footers inside `.docx` are not parsed.
+- Deeds are `RESTRICTED`, so they are read by local rules and never sent to an external LLM.
+- Types outside the brief (rental deeds, tax receipts) become `UNKNOWN`: no text and no redacted file are released.
+- OCR is English only and corrects tilt up to 3°. Blurry or sideways pages lose most fields.
+- Two partial address leaks remain in 17 test scans and photos: [what still fails](docs/EVALUATION.md#5-what-still-fails).
+- Confidence values are simple scores, not probabilities.
+- Vault keys and encrypted values share one database; complete erasure from backups needs a separate key service.
+
+The full list is in [ASSUMPTIONS.md](docs/ASSUMPTIONS.md).
+
+---
+
+## 6. Where each deliverable is
+
+| Brief (§7, §9, §11) | Where |
+|---|---|
+| Setup, sample requests/responses, assumptions + limitations | This file: [§1](#1-quick-start), [§2](#2-sample-api-requests--responses), [§5](#5-assumptions--known-limitations) |
+| DESIGN.md: architecture, PII data flow, threat model, trade-offs, scaling to ~1M docs/month | [DESIGN.md](docs/DESIGN.md) (more diagrams in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)) |
+| Synthetic dataset: 3+ EB bills from 2+ states with 1+ scanned, 2 deeds, 1 structured file, 1 public document | [`samples/`](samples/), 23 files: 5 bills (Karnataka, Tamil Nadu, Telangana, Maharashtra), 5 deeds (one scanned, one DOCX), 5 notices, 4 structured files, 4 out-of-scope files. [`samples-scanned/`](samples-scanned/): 17 scans and photos of them |
+| Unit tests for PII detectors, incl. Aadhaar checksum and false positives | [`tests/test_pii.py`](tests/test_pii.py) (e.g. `test_aadhaar_needs_the_checksum_or_its_label`, `test_words_dates_and_serial_numbers_are_not_pii`) |
+| Integration test: no sensitive value reaches the LLM (spy provider) | [`tests/test_no_pii_reaches_the_llm.py`](tests/test_no_pii_reaches_the_llm.py) |
+| Extraction tests on the dataset | [`tests/test_electricity_bill.py`](tests/test_electricity_bill.py), [`tests/test_sale_deed.py`](tests/test_sale_deed.py) |
+| Evaluation: field accuracy, PII precision/recall | [EVALUATION.md](docs/EVALUATION.md) |
+| Hours, done / not done, AI use | [SUBMISSION.md](docs/SUBMISSION.md) |
+| Bonus: image redaction with before/after, simple UI | [EVALUATION.md §4](docs/EVALUATION.md#4-proof-that-personal-data-does-not-leak), [Try it in the browser](#try-it-in-the-browser) |
