@@ -83,7 +83,7 @@ def build_storage(settings: Settings, key: bytes):
     if settings.database_url:
         pool = postgres.connect(settings.database_url)
         repo = postgres.PostgresDocumentRepository(pool)
-        jobs = postgres.PostgresJobQueue(pool, listen_url=settings.database_url)
+        jobs = postgres.PgmqJobQueue(pool, settings.database_url)
         vault = postgres.PostgresVault(pool, vault_key, retention)
         return pool, repo, jobs, vault, files
     logging.getLogger(__name__).warning("DATABASE_URL not set: records, vault and queue live in memory (dev only)")
