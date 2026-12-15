@@ -84,6 +84,14 @@ def retry_document(document_id: str, request: Request) -> UploadResponse:
     return UploadResponse(document_id=doc.id, status=doc.status)
 
 
+@router.delete("/documents/{document_id}", status_code=204)
+def delete_document(document_id: str, request: Request) -> None:
+    """Delete a document, its files and its original values for good. Needs a `rehydrator` key."""
+    if request.state.role != REHYDRATOR:
+        raise HTTPException(403, "This key may not delete documents")
+    service(request).delete(document_id, actor=f"{request.state.role}:{request.state.key_id}")
+
+
 @router.get("/documents/{document_id}/redacted")
 def get_redacted_file(document_id: str, request: Request) -> Response:
     """Download the redacted PDF copy of a processed document."""

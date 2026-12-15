@@ -164,16 +164,28 @@ class DocumentService:
             self._repo.audit("rehydrate", doc_id, actor)
         return replace(doc, result=pii.restore_tokens(doc.result, originals))
 
+    def delete(self, doc_id: str, actor: str | None = None) -> None:
+        """Erase one document now; refused while a worker is still writing its results."""
+        if self.get(doc_id).status == Status.PROCESSING:
+            raise InvalidStateError("This document is being processed: delete it when it has finished")
+        self._erase(doc_id)
+        if actor:
+            self._repo.audit("delete", doc_id, actor)
+
+    def _erase(self, doc_id: str) -> None:
+        """Remove both files, the vault entry and the record; the record goes last, so a failure can be retried."""
+        self._files.delete(doc_id)
+        self._files.delete(redacted_key(doc_id))
+        self._vault.delete(doc_id)
+        self._repo.delete(doc_id)
+
     def delete_expired(self, retention: timedelta, now: datetime | None = None) -> int:
         """Delete documents older than ``retention`` and purge expired vault keys."""
         ref_now = now or datetime.now(UTC)
         deleted = 0
         for doc_id in self._repo.created_before(ref_now - retention):
             try:
-                self._files.delete(doc_id)
-                self._files.delete(redacted_key(doc_id))
-                self._vault.delete(doc_id)
-                self._repo.delete(doc_id)
+                self._erase(doc_id)
                 self._repo.audit("retention_delete", doc_id, "system")
                 deleted += 1
             except Exception as e:  # noqa: BLE001 One bad document must not stop the others from being erased.

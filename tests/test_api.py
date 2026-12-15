@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from app.domain.document import Status
 from app.main import create_app
 from synthetic.eb_bills import bescom_pdf, photo_png
 
@@ -239,4 +240,24 @@ def test_ui_page_and_swagger_with_api_key_auth(client):
     assert "Secure Document Parser" in client.get("/").text
     spec = client.get("/openapi.json").json()
     assert "X-API-Key" in str(spec["components"]["securitySchemes"])
-    assert "delete" not in spec["paths"]["/documents/{document_id}"]
+
+
+def test_delete_removes_everything_and_needs_the_rehydrator_key(client, tmp_path):
+    doc_id = upload(client).json()["document_id"]
+    wait_until_finished(client, doc_id)
+    admin = {"X-API-Key": "k-rehydrate"}
+    assert client.delete(f"/documents/{doc_id}").status_code == 403  # a viewer may not delete
+    repo = client.app.state.repo
+    doc = repo.get(doc_id)
+    doc.status = Status.PROCESSING
+    repo.update(doc)
+    assert client.delete(f"/documents/{doc_id}", headers=admin).status_code == 409  # a worker is still writing
+    doc.status = Status.DONE
+    repo.update(doc)
+
+    assert client.delete(f"/documents/{doc_id}", headers=admin).status_code == 204
+    assert client.get(f"/documents/{doc_id}").status_code == 404 and not list(tmp_path.glob(f"{doc_id}*"))
+    assert client.app.state.document_service._vault.get(doc_id) is None
+    assert repo.audit_events[-1][:2] == ("delete", doc_id)
+    assert client.delete(f"/documents/{doc_id}", headers=admin).status_code == 404
+    assert upload(client).json()["document_id"] != doc_id  # the same file can be uploaded again
